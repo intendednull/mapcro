@@ -12,15 +12,19 @@ jobs:
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
+      - name: Rust formatting check
+        run: nix develop -c just fmt
       - name: Clippy, warnings as errors
         run: nix develop -c just clippy
       - name: Rust tests and 1,000 simulation seeds
         run: nix develop -c just test
       - name: Web client against the real server
         run: nix develop -c bash -c 'cd web && npm ci && cd .. && just web-test'
+      - name: Soak and perf type check
+        run: nix develop -c bash -c 'cd web && npx tsc -p soak --noEmit && npx tsc -p perf --noEmit'
       - name: Protocol model (random simulation)
         run: nix develop -c bash -c 'cd model && npm ci && cd .. && just model-sim 5000'
       - name: NixOS service VM test
         run: nix build .#checks.x86_64-linux.service -L
       - name: Generated TypeScript types are current
-        run: nix develop -c just ts && git diff --exit-code web/src/gen
+        run: nix develop -c just ts-check

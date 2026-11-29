@@ -66,7 +66,12 @@ reader-check rev=reader seeds="40":
     cp crates/sim/examples/load_stored.rs "$src/crates/sim/examples/load_stored.rs"
     (cd "$src" && CARGO_TARGET_DIR="$root/target/reader/build-$(git rev-parse --short {{rev}})" cargo run -q --release --offline -p mapcro-sim --example load_stored -- "$out" {{seeds}})
 
-# Lints, warnings as errors (gated: just check, CI; docs/tech-debt.md rule 4).
+# Formatting check across the workspace and desktop app (gated: just check, CI, lead-gate.sh; TD-2/TD-3).
+fmt:
+    cargo fmt --all -- --check
+    cargo fmt --manifest-path desktop/app/Cargo.toml --all -- --check
+
+# Lints, warnings as errors (gated: just check, CI, lead-gate.sh; docs/tech-debt.md rule 4).
 clippy:
     cargo clippy -q --workspace --all-targets -- -D warnings
 
@@ -88,6 +93,18 @@ sim *args:
 ts:
     rm -rf web/src/gen
     cargo test -q -p mapcro-schema -p mapcro-engine --features ts export_bindings
+
+# Verify generated TypeScript types in web/src/gen match the Rust definitions (gated: just check, CI, lead-gate.sh; TD-3).
+ts-check: ts
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git diff --exit-code -- web/src/gen
+    u=$(git ls-files --others --exclude-standard -- web/src/gen)
+    if [ -n "$u" ]; then
+      echo "ts-check: untracked generated TS files in web/src/gen:" >&2
+      echo "$u" >&2
+      exit 1
+    fi
 
 # Record the map-state rows this build has as deployed (crates/schema/rows.lock). Run at each
 # deploy, after it is live, on the deployed commit, and commit the file: a row may be written
@@ -257,7 +274,8 @@ dev port="8094": wasm
     cd web && MAPCRO_PORT={{port}} npx vite
 
 # Everything CI runs, locally.
-check: clippy test web-test e2e
+check: fmt clippy test web-test ts-check e2e
+    cd web && npx tsc -p soak --noEmit && npx tsc -p perf --noEmit
     just model-sim 5000
     nix build .#checks.x86_64-linux.service
 

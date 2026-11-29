@@ -1073,10 +1073,18 @@ fn every_route_is_in_a_kind_table() {
     };
     let mut routes = Vec::new();
     for f in ["main.rs", "replays.rs"] {
-        for line in src(f).lines() {
-            if let Some(rest) = line.trim().strip_prefix(".route(\"") {
-                routes.push(rest.split('"').next().expect("path").to_owned());
+        let code: String = src(f)
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut rest = code.as_str();
+        while let Some((_, after)) = rest.split_once(".route(") {
+            let trimmed = after.trim_start();
+            if let Some(quoted) = trimmed.strip_prefix('"') {
+                routes.push(quoted.split('"').next().expect("path").to_owned());
             }
+            rest = trimmed;
         }
     }
     assert!(routes.len() > 20, "{routes:?}");

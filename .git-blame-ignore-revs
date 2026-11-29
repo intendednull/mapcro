@@ -1,0 +1,3 @@
+# Pure formatting commits skipped by `git blame --ignore-revs-file .git-blame-ignore-revs`
+# TD-2: workspace + desktop/app cargo fmt (2026-11-29)
+8250293fd4776fd5dd4573e465f911415292d9d3
