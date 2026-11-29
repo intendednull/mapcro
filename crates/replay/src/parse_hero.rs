@@ -608,6 +608,7 @@ impl HeroTracker {
                     continue;
                 };
                 let mut words = [0u64; 8];
+                debug_assert!(k.mask.len() <= words.len());
                 for (dst, w) in words.iter_mut().zip(&k.mask) {
                     *dst = p.get_i64(*w) as u64;
                 }

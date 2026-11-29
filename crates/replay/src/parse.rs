@@ -1780,6 +1780,11 @@ mod tests {
             10.0,
             &mut a
         ));
+        assert!(!door_changes(
+            &[dt(100, 1, 10.0, 3, [1.0, 2.0], None)],
+            12.0,
+            &mut a
+        ));
         assert!(door_changes(
             &[
                 dt(100, 1, 10.0, 3, [1.0, 2.0], Some(200)),
@@ -1788,37 +1793,77 @@ mod tests {
             20.0,
             &mut a,
         ));
-        // Order B: both spawn linked on the exact same tick (door1 references 200 before 200 is visited).
-        let mut b = DoorTracker::default();
-        door_changes(
-            &[
-                dt(100, 1, 20.0, 3, [1.0, 2.0], Some(200)),
-                dt(200, 1, 20.0, 3, [3.0, 4.0], Some(100)),
-            ],
-            20.0,
-            &mut b,
+        assert!(door_changes(&[], 35.0, &mut a));
+        assert!(a.active.is_empty());
+        assert_eq!(a.raw.len(), 2);
+        assert_eq!(
+            (a.raw[0].partner, a.raw[0].link_s, a.raw[0].end_s),
+            (Some(1), Some(20.0), Some(35.0))
         );
-        assert_eq!(a.raw[0].partner, Some(1));
-        assert_eq!(a.raw[1].partner, Some(0));
-        assert_eq!(a.raw[0].link_s, Some(20.0));
-        assert_eq!(a.raw[1].link_s, Some(20.0));
-        assert_eq!(b.raw[0].partner, Some(1));
-        assert_eq!(b.raw[1].partner, Some(0));
+        assert_eq!(
+            (a.raw[1].partner, a.raw[1].link_s, a.raw[1].end_s),
+            (Some(0), Some(20.0), Some(35.0))
+        );
 
-        // Same-tick entity slot reuse: slot 100 gets a new serial & create_time while 200 disappears.
+        // Order B: door2 has a smaller entity index and appears BEFORE door1 on the link tick,
+        // and both spawn on the exact same tick.
+        let mut b = DoorTracker::default();
         assert!(door_changes(
-            &[dt(100, 2, 55.0, 3, [9.0, 9.0], None)],
-            55.0,
-            &mut a
+            &[
+                dt(50, 1, 15.0, 2, [5.0, 6.0], Some(300)),
+                dt(300, 1, 15.0, 2, [7.0, 8.0], Some(50)),
+            ],
+            15.0,
+            &mut b,
         ));
-        assert_eq!(a.raw.len(), 3);
-        assert_eq!(a.raw[0].end_s, Some(55.0));
-        assert_eq!(a.raw[1].end_s, Some(55.0));
-        assert_eq!(a.raw[2].start_s, 55.0);
-        assert_eq!(a.raw[2].end_s, None);
+        assert_eq!(b.raw.len(), 2);
+        assert_eq!((b.raw[0].partner, b.raw[0].link_s), (Some(1), Some(15.0)));
+        assert_eq!((b.raw[1].partner, b.raw[1].link_s), (Some(0), Some(15.0)));
 
-        // Close open doors at match end.
-        a.close_open(90.0);
-        assert_eq!(a.raw[2].end_s, Some(90.0));
+        // Entity index 50 reused on the exact same tick (new create_time / serial) starts a fresh seq_id.
+        assert!(door_changes(
+            &[dt(50, 2, 40.0, 2, [9.0, 10.0], None)],
+            40.0,
+            &mut b
+        ));
+        assert_eq!(b.raw.len(), 3);
+        assert_eq!(b.raw[0].end_s, Some(40.0));
+        assert_eq!(b.raw[1].end_s, Some(40.0));
+        assert_eq!(
+            (b.raw[2].start_s, b.raw[2].partner, b.raw[2].end_s),
+            (40.0, None, None)
+        );
+
+        // Match-end closing closes any still-active door.
+        b.close_open(120.0);
+        assert_eq!(b.raw[2].end_s, Some(120.0));
+        assert!(b.active.is_empty());
+
+        // Relinking: if door 0 (linked to door 1) relinks to live door 2, door 1's stale partner
+        // is cleared cleanly and door 0 <-> door 2 becomes the new symmetric pair.
+        let mut r = DoorTracker::default();
+        assert!(door_changes(
+            &[
+                dt(10, 1, 5.0, 3, [0.0, 0.0], Some(20)),
+                dt(20, 1, 5.0, 3, [10.0, 0.0], Some(10)),
+            ],
+            5.0,
+            &mut r,
+        ));
+        assert_eq!((r.raw[0].partner, r.raw[1].partner), (Some(1), Some(0)));
+        assert!(door_changes(
+            &[
+                dt(10, 1, 5.0, 3, [0.0, 0.0], Some(30)),
+                dt(20, 1, 5.0, 3, [10.0, 0.0], None),
+                dt(30, 1, 12.0, 3, [20.0, 0.0], Some(10)),
+            ],
+            12.0,
+            &mut r,
+        ));
+        assert_eq!((r.raw[0].partner, r.raw[0].link_s), (Some(2), Some(12.0)));
+        assert_eq!((r.raw[1].partner, r.raw[1].link_s), (None, None));
+        assert_eq!((r.raw[2].partner, r.raw[2].link_s), (Some(0), Some(12.0)));
+        r.close_open(50.0);
+        assert!(r.active.is_empty());
     }
 }

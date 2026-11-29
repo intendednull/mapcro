@@ -207,6 +207,8 @@ impl LiveEntities {
         sers: &boon::SerializerContainer,
         breakable_sub: K,
     ) {
+        // Re-seed if `ClassInfo` was replaced (e.g. a new segment in `memory_probe spliced`),
+        // matching `parse::Keys` / `parse_hero::Keys`'s single-schema-per-session assumption.
         let same_schema = match (class_info.classes().first(), &self.seed_marker) {
             (Some(first), Some(marker)) => self.seeded && Arc::ptr_eq(&first.network_name, marker),
             (None, None) => self.seeded,
@@ -342,10 +344,8 @@ impl LiveEntities {
                         self.dirty.tough_crate = true;
                     }
                 }
-                boon::EntityChangeKind::Created
-                | boon::EntityChangeKind::Updated
-                | boon::EntityChangeKind::Reactivated
-                | _ => {
+                // Created, Updated, Reactivated (and any future EntityChangeKind variant).
+                _ => {
                     let is_tough = ents
                         .get(index)
                         .filter(|e| e.class_name.as_ref() == BREAKABLE)
@@ -655,6 +655,7 @@ mod tests {
             ClassEntry::new(6, TROOPER, TROOPER),
             ClassEntry::new(7, TEAM, TEAM),
             ClassEntry::new(8, "CNPC_Boss_Tier2", "CNPC_Boss_Tier2"),
+            ClassEntry::new(9, DOORWAY, DOORWAY),
         ])
         .expect("class info")
     }
@@ -870,5 +871,76 @@ mod tests {
         assert!(pm.refresh(&pc, &[2], Some(PAWN_KEY), Some(TEAM_KEY), true, 64));
         assert_eq!(pm.get_slot(100, 64), None);
         assert_eq!(pm.get_slot(105, 64), Some((2, 2)));
+    }
+
+    #[test]
+    fn doorway_tracks_create_update_pvs_delete_and_slot_reuse() {
+        let info = demo_class_info();
+        let sers = SerializerContainer::default();
+        let mut c = EntityContainer::new();
+        c.clear_tick_changes();
+
+        let mut live = LiveEntities::default();
+        live.sync(&c, &info, &sers, Some(SUB_KEY));
+        let _ = live.take_dirty();
+        assert!(live.doorways.is_empty());
+
+        // Created out of order: ascending index order and dirty.doorway maintained.
+        c.insert(make_entity(200, 1, 9, DOORWAY, true, None))
+            .expect("insert");
+        c.insert(make_entity(50, 1, 9, DOORWAY, true, None))
+            .expect("insert");
+        live.sync(&c, &info, &sers, Some(SUB_KEY));
+        assert_eq!(live.doorways, [50, 200]);
+        assert!(live.take_dirty().doorway);
+        c.clear_tick_changes();
+
+        // Quiet tick: dirty.doorway stays false.
+        live.sync(&c, &info, &sers, Some(SUB_KEY));
+        assert!(!live.take_dirty().doorway);
+
+        // Updated, LeftPvs, and Reactivated keep the slotted index and set dirty.doorway so
+        // `door_tick` observes link-handle updates and PVS dormancy/re-entry.
+        for kind in [
+            boon::EntityChangeKind::Updated,
+            boon::EntityChangeKind::LeftPvs,
+            boon::EntityChangeKind::Reactivated,
+        ] {
+            live.apply_change(&c, &sers, Some(SUB_KEY), kind, 50, 9, DOORWAY);
+            assert_eq!(live.doorways, [50, 200]);
+            assert!(live.take_dirty().doorway);
+        }
+
+        // Same-slot reuse by another doorway (Deleted + Created) keeps the slot indexed and dirty.
+        c.insert(make_entity(50, 2, 9, DOORWAY, true, None))
+            .expect("insert");
+        live.sync(&c, &info, &sers, Some(SUB_KEY));
+        assert_eq!(live.doorways, [50, 200]);
+        assert!(live.take_dirty().doorway);
+        c.clear_tick_changes();
+
+        // Cross-class slot reuse (slot 50 replaced by HEAL) removes 50 from doorways and marks
+        // both doorway and heal dirty.
+        c.insert(make_entity(50, 3, 4, HEAL, true, None))
+            .expect("insert");
+        live.sync(&c, &info, &sers, Some(SUB_KEY));
+        assert_eq!(live.doorways, [200]);
+        assert_eq!(live.heals, [50]);
+        let d = live.take_dirty();
+        assert!(d.doorway && d.heal);
+        c.clear_tick_changes();
+
+        // Deleted removes the remaining doorway and sets dirty.doorway.
+        live.apply_change(
+            &c,
+            &sers,
+            Some(SUB_KEY),
+            boon::EntityChangeKind::Deleted,
+            200,
+            9,
+            DOORWAY,
+        );
+        assert!(live.doorways.is_empty());
+        assert!(live.take_dirty().doorway);
     }
 }
