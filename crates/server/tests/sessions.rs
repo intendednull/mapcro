@@ -1031,7 +1031,7 @@ async fn owner_is_never_delegated_and_view_stays_view() {
     assert_eq!(s, 403, "a Grant credential isn't a session link");
 }
 
-/// Every route in the router table (main.rs and replays.rs) is listed here, so a new route
+/// Every route in the router table (main.rs and replays/mod.rs) is listed here, so a new route
 /// without a kind assertion fails this test until it's added.
 const SESSION_ROUTES: &[(&str, &str, bool)] = &[
     ("POST", "/api/sessions/{b}/grants", true),
@@ -1072,7 +1072,7 @@ fn every_route_is_in_a_kind_table() {
         std::fs::read_to_string(format!("{}/src/{f}", env!("CARGO_MANIFEST_DIR"))).expect("source")
     };
     let mut routes = Vec::new();
-    for f in ["main.rs", "replays.rs"] {
+    for f in ["main.rs", "replays/mod.rs"] {
         let code: String = src(f)
             .lines()
             .filter(|l| !l.trim_start().starts_with("//"))
