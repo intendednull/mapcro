@@ -23,10 +23,12 @@ REPO = Path(__file__).resolve().parents[2]
 SITE = "https://mapcro.dmgdeadlock.com/healthz"
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "mapcro-watch"
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "mapcro-watch.json"
-# The lead to alert: ~/.config/mapcro-watch/lead (a Paseo agent id), else this default.
+# The lead and concierge to alert: ~/.config/mapcro-watch/{lead,concierge} (Paseo agent ids),
+# else these defaults.
 DEFAULT_LEAD = "b80fcb35-3ec8-462e-bfa1-2fd9408e02f2"
-CONCIERGE = "89f02356-e7ef-4821-aeb5-eda251c387a0"
+DEFAULT_CONCIERGE = "af0207ba-1cb6-44d5-bd6a-4251df13cca5"
 WINDOW = "20m"  # a little over the 15 min cadence, so nothing falls between runs
+FEEDBACK_WINDOW = "24h"  # catch an expired GitHub feedback token even on low feedback volume
 REPEAT_S = 6 * 3600
 LIMIT_FRACTION = 0.85
 # A stored quantity past this share of its cap, or on course to reach the cap within PLAN_DAYS at
@@ -83,6 +85,24 @@ def checks() -> dict[str, str]:
     if ours:
         lines = "; ".join(f"{f['kind']}/{f['code']} ×{f['count']} ({f['message']})" for f in ours[:6])
         problems["failures"] = f"{sum(f['count'] for f in ours)} failure(s) on our side: {lines}"
+    # Feedback GitHub token expiry check over 24h (backlog: "Alert when the feedback token stops working"):
+    # a single failed submission outside the 20m window still signals an expired fine-grained PAT.
+    summary_24h = stats("summary", "--since", FEEDBACK_WINDOW) or {}
+    gh_errors = ((summary_24h.get("usage") or {}).get("feedback_rejected") or {}).get("reason=github_error") or 0
+    failures_24h = stats("failures", "--since", FEEDBACK_WINDOW) or []
+    gh_failures = [
+        f
+        for f in failures_24h
+        if f.get("kind") == "github" or str(f.get("message", "")).startswith("github issues")
+    ]
+    gh_fail_count = sum(f.get("count", 0) for f in gh_failures)
+    if gh_errors > 0 or gh_fail_count > 0:
+        count = max(int(gh_errors), int(gh_fail_count))
+        detail = "; ".join(f"{f.get('code')} ×{f.get('count')}" for f in gh_failures[:4])
+        extra = f" [{detail}]" if detail else ""
+        problems["feedback_token"] = (
+            f"feedback GitHub token failing ({count} github_error(s) in last {FEEDBACK_WINDOW}{extra}); token may have expired"
+        )
     for lim in (stats("limits") or {}).get("limits", []):
         cap, now, ago = lim.get("cap"), lim.get("now"), lim.get("week_ago")
         if not cap or now is None:
@@ -114,6 +134,7 @@ def send(agent: str, text: str, dry: bool) -> None:
 def main() -> int:
     dry = "--dry-run" in sys.argv
     lead = (CONF / "lead").read_text().strip() if (CONF / "lead").exists() else DEFAULT_LEAD
+    concierge = (CONF / "concierge").read_text().strip() if (CONF / "concierge").exists() else DEFAULT_CONCIERGE
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     now = time.time()
     problems = checks()
@@ -136,7 +157,7 @@ def main() -> int:
         text = "\n".join(parts)
         send(lead, text, dry)
         if "site_down" in problems and (opened or repeated):
-            send(CONCIERGE, "[mapcro prod-watch] mapcro.dmgdeadlock.com/healthz is down; the mapcro lead has been alerted.", dry)
+            send(concierge, "[mapcro prod-watch] mapcro.dmgdeadlock.com/healthz is down; the mapcro lead has been alerted.", dry)
     elif dry:
         print("all clear")
     if not dry:
