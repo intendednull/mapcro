@@ -233,6 +233,11 @@ fn requests_count_by_route_template_and_never_by_id() {
         v["health"]
     );
     assert!(text.contains("mapcro_server_rss_peak_bytes "), "{text}");
+    assert!(
+        text.contains("mapcro_cache_max_bytes{cache=\"replays\"} ")
+            && text.contains("mapcro_cache_max_bytes{cache=\"matches\"} "),
+        "{text}"
+    );
     let (text, code) = s.stats(&["summary"]);
     assert_eq!(code, 0);
     assert!(
@@ -248,6 +253,18 @@ fn requests_count_by_route_template_and_never_by_id() {
         text.contains("memory rss peak, server") && text.contains("memory anon, server"),
         "{text}"
     );
+    let limits_json = s.stats_json(&["limits"]);
+    let lims = limits_json["limits"].as_array().expect("limits array");
+    for name in ["replay cache", "match cache"] {
+        let row = lims
+            .iter()
+            .find(|r| r["name"] == name)
+            .unwrap_or_else(|| panic!("missing {name} in {limits_json:#}"));
+        assert!(
+            row["cap"].as_f64().is_some_and(|c| c > 0.0),
+            "{name} must report a positive cap: {row:#}"
+        );
+    }
 }
 
 #[test]

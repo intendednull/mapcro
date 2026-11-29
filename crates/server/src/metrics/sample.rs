@@ -138,6 +138,10 @@ pub async fn sample(app: &AppState, cpu: &mut Cpu) {
     m.db_bytes.set((), app.store.bytes() as f64);
     m.db_max_bytes.set((), app.config.max_storage_bytes as f64);
     m.boards_max.set((), app.config.max_boards as f64);
+    m.cache_max_bytes
+        .set((Cache::Replays,), crate::replays::max_cache_bytes() as f64);
+    m.cache_max_bytes
+        .set((Cache::Matches,), crate::matches::max_cache_bytes() as f64);
     if let Ok(n) = app.store.board_count().await {
         m.boards_stored.set((), n as f64);
     }

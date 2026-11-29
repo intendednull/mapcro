@@ -38,7 +38,14 @@ struct Settings {
     per_client: usize,
     window: Duration,
     max_bytes: u64,
+    /// Byte cap of `DATA_DIR/matches` (summaries + previews; oldest go first past it, TD-17).
+    max_cache_bytes: u64,
     timeout: Duration,
+}
+
+/// Byte cap of the match summary/preview cache (`MATCH_MAX_CACHE_BYTES`, default 512 MiB).
+pub fn max_cache_bytes() -> u64 {
+    settings().max_cache_bytes
 }
 
 /// deadlock-api's key, if the operator gave one: read once from the file `DEADLOCK_API_KEY_FILE`
@@ -93,6 +100,9 @@ fn settings() -> &'static Settings {
             window: Duration::from_secs(num("MATCH_PER_CLIENT_WINDOW_S", 3600.0) as u64),
             // A 35-minute match is ~1.2 MB of JSON.
             max_bytes: num("MATCH_MAX_BYTES", (16 * 1024 * 1024) as f64) as u64,
+            max_cache_bytes: var("MATCH_MAX_CACHE_BYTES")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(512 * 1024 * 1024),
             timeout: Duration::from_secs(num("MATCH_TIMEOUT_S", 20.0) as u64),
         }
     })
@@ -1047,6 +1057,77 @@ fn write_cache(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Past the match cache's byte cap, evict the oldest `.json` / `.preview.json` files first
+/// (matching `replays/cache.rs::trim_cache`, TD-17). Mode `.refused` markers (~10 bytes each)
+/// and hidden in-flight `.tmp` files are preserved; when a summary `<id>.json` is evicted, its
+/// companion `<id>.preview.json` goes with it.
+fn trim_cache(dir: &std::path::Path, max: u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut total: u64 = 0;
+    let mut evictable: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    for e in rd.flatten() {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(meta) = e.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let len = meta.len();
+        total = total.saturating_add(len);
+        if name.ends_with(".json") {
+            let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            evictable.push((mtime, len, e.path()));
+        }
+    }
+    if total <= max {
+        return;
+    }
+    evictable.sort();
+    let mut removed: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    for (_, len, path) in evictable {
+        if total <= max {
+            break;
+        }
+        if removed.contains(&path) {
+            continue;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(len);
+            removed.insert(path.clone());
+            // When evicting `<id>.json`, remove its companion `<id>.preview.json` together.
+            if let Some(stem) = path
+                .file_name()
+                .and_then(|f| f.to_str())
+                .and_then(|n| n.strip_suffix(".json"))
+                .filter(|s| !s.ends_with(".preview"))
+            {
+                let preview = dir.join(format!("{stem}.preview.json"));
+                if !removed.contains(&preview)
+                    && let Ok(pm) = std::fs::metadata(&preview)
+                    && std::fs::remove_file(&preview).is_ok()
+                {
+                    total = total.saturating_sub(pm.len());
+                    removed.insert(preview);
+                }
+            }
+        }
+    }
+}
+
+/// Write a match cache file atomically and trim the cache directory if over cap.
+fn write_and_trim(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_cache(path, bytes)?;
+    if let Some(dir) = path.parent() {
+        trim_cache(dir, max_cache_bytes());
+    }
+    Ok(())
+}
+
 pub fn valid_id(id: &str) -> bool {
     (1..=12).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) && !id.starts_with('0')
 }
@@ -1213,7 +1294,7 @@ async fn summary(
     };
     let to_write = bytes.clone();
     let reanchored = timeline.reanchored;
-    match tokio::task::spawn_blocking(move || write_cache(&path, &to_write)).await {
+    match tokio::task::spawn_blocking(move || write_and_trim(&path, &to_write)).await {
         Ok(Ok(())) => tracing::info!(match_id = id, reanchored, "match imported"),
         _ => tracing::warn!(match_id = id, "match cache not written"),
     }
@@ -1332,7 +1413,7 @@ pub async fn preview(
         return err(StatusCode::INTERNAL_SERVER_ERROR, "internal");
     };
     let to_write = out.clone();
-    if tokio::task::spawn_blocking(move || write_cache(&path, &to_write))
+    if tokio::task::spawn_blocking(move || write_and_trim(&path, &to_write))
         .await
         .map_or(true, |r| r.is_err())
     {
@@ -1488,5 +1569,32 @@ mod tests {
         assert_eq!(map[60], 65); // and the offset holds after it
         let (_, clean) = anchors(&[35], &health, 70);
         assert!(!clean);
+    }
+
+    #[test]
+    fn trim_cache_evicts_oldest_json_and_companion_preview_and_keeps_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let p = dir.path();
+        // Write oldest match (summary + preview), a refused marker, a hidden temp file, and a newer match.
+        std::fs::write(p.join("100.json"), vec![b'a'; 600]).expect("100.json");
+        std::fs::write(p.join("100.preview.json"), vec![b'p'; 100]).expect("100.preview.json");
+        std::fs::write(p.join("999.refused"), b"brawl").expect("refused");
+        std::fs::write(p.join(".inflight.tmp"), vec![b't'; 500]).expect("tmp");
+        // Ensure distinct mtime for the newer match.
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(p.join("200.json"), vec![b'b'; 600]).expect("200.json");
+        std::fs::write(p.join("200.preview.json"), vec![b'q'; 100]).expect("200.preview.json");
+
+        // Total non-hidden = 600 + 100 + 5 + 600 + 100 = 1405. Cap at 800 -> evicts 100.json + 100.preview.json (leaving 705).
+        trim_cache(p, 800);
+        assert!(!p.join("100.json").exists(), "oldest summary evicted");
+        assert!(
+            !p.join("100.preview.json").exists(),
+            "companion preview evicted with its summary"
+        );
+        assert!(p.join("200.json").exists(), "newer summary kept");
+        assert!(p.join("200.preview.json").exists(), "newer preview kept");
+        assert!(p.join("999.refused").exists(), "refused marker preserved");
+        assert!(p.join(".inflight.tmp").exists(), "hidden tmp preserved");
     }
 }
