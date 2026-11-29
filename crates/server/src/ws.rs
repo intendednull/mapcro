@@ -244,7 +244,7 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
     let base = match base {
         Some(crate::room::FreshBase::Snapshot(seq, doc)) => Some((doc, seq)),
         Some(crate::room::FreshBase::Stored) => match app.store.base_json(board.clone()).await {
-            Ok((doc, seq)) => Some((doc.into(), seq)),
+            Ok((doc, seq)) => Some((std::sync::Arc::new(doc), seq)),
             Err(e) => {
                 tracing::error!(board, error = %e, "base document read failed");
                 let _ = room.send(RoomCmd::Leave { conn }).await;
@@ -309,6 +309,9 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
                     let sent = timeout(SEND_TIMEOUT, sink.send(Message::Text(frame.into()))).await;
                     drop(permit);
                     if !matches!(sent, Ok(Ok(()))) { break None; }
+                    // Waiting for a permit and sending a large rebase may take a while; the client
+                    // wasn't idle, we were busy (matches `Out::CatchUp` below).
+                    last_heard = Instant::now();
                 }
                 Some(Out::Closed(reason)) => {
                     let _ = sink.send(frame(&WireOut::Closed { reason })).await;

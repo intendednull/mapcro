@@ -385,8 +385,12 @@ impl futures_util::Stream for ExportStream {
     }
 }
 
-/// Stream `bytes` in [`EXPORT_CHUNK_BYTES`] chunks while holding `permit` until the response
-/// finishes, the client disconnects, or `send_timeout` expires (TD-44).
+/// Stream `bytes` in independent [`EXPORT_CHUNK_BYTES`] chunks while holding `permit` until the
+/// response finishes, the client disconnects, or `send_timeout` expires (TD-44).
+///
+/// Each chunk is copied into its own `Bytes` allocation and `bytes` is explicitly dropped as soon
+/// as the send loop exits (before waiting on `done_rx`), so a stalled socket never pins the full
+/// multi-megabyte buffer past `send_timeout` (at most two 64 KiB chunks stay in flight).
 fn export_body(
     bytes: Vec<u8>,
     permit: tokio::sync::OwnedSemaphorePermit,
@@ -398,24 +402,36 @@ fn export_body(
     let guard = PermitGuard::new(permit);
     let producer_guard = guard.clone_handle();
     tokio::spawn(async move {
-        let bytes = axum::body::Bytes::from(bytes);
         let mut offset = 0;
+        let mut disconnected = false;
+        let mut timed_out = false;
         while offset < bytes.len() {
             let end = (offset + EXPORT_CHUNK_BYTES).min(bytes.len());
-            let chunk = bytes.slice(offset..end);
+            let chunk = axum::body::Bytes::copy_from_slice(&bytes[offset..end]);
             offset = end;
             match tokio::time::timeout_at(deadline, tx.send(Ok(chunk))).await {
                 Ok(Ok(())) => {}
-                Ok(Err(_)) => return, // client disconnected; `ExportStream` dropped
+                Ok(Err(_)) => {
+                    disconnected = true;
+                    break;
+                }
                 Err(_) => {
-                    let _ = tx.try_send(Err(std::io::Error::new(
-                        std::io::ErrorKind::TimedOut,
-                        "export send timed out",
-                    )));
-                    producer_guard.release();
-                    return;
+                    timed_out = true;
+                    break;
                 }
             }
+        }
+        drop(bytes);
+        if disconnected {
+            return;
+        }
+        if timed_out {
+            let _ = tx.try_send(Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "export send timed out",
+            )));
+            producer_guard.release();
+            return;
         }
         // All chunks queued: close `tx` so the stream sees EOF after the last chunk is pulled,
         // and hold the permit until `ExportStream` finishes/drops or `deadline` expires.
@@ -1337,6 +1353,63 @@ mod tests {
             .err(),
             Some(Refusal::Invalid),
             "forged v6 carrying rows 40–41 is Invalid on Doorman R1",
+        );
+    }
+
+    #[tokio::test]
+    async fn export_body_yields_independent_chunks_and_releases_permit_on_timeout() {
+        use futures_util::StreamExt;
+
+        // 1. Chunks are independent allocations (not slices pinning the backing Vec) and round-trip.
+        let payload: Vec<u8> = (0..(EXPORT_CHUNK_BYTES * 3 + 123))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let backing_start = payload.as_ptr() as usize;
+        let backing_end = backing_start + payload.capacity();
+        let expected = payload.clone();
+
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(10));
+        let permit = sem.clone().try_acquire_many_owned(10).expect("permit");
+        let body = export_body(payload, permit, Duration::from_secs(5));
+        let mut stream = body.into_data_stream();
+        let mut got = Vec::new();
+        let mut chunks = 0usize;
+        while let Some(item) = stream.next().await {
+            let chunk = item.expect("chunk");
+            assert!(chunk.len() <= EXPORT_CHUNK_BYTES);
+            let ptr = chunk.as_ptr() as usize;
+            assert!(
+                !(backing_start..backing_end).contains(&ptr),
+                "chunk must be an independent allocation, not a slice of the original Vec"
+            );
+            got.extend_from_slice(&chunk);
+            chunks += 1;
+        }
+        assert_eq!(chunks, 4);
+        assert_eq!(got, expected);
+        assert_eq!(
+            sem.available_permits(),
+            10,
+            "permit released after stream EOF"
+        );
+
+        // 2. Stalling mid-stream past send_timeout releases the permit and returns an error.
+        let payload = vec![0x5au8; EXPORT_CHUNK_BYTES * 4];
+        let permit = sem.clone().try_acquire_many_owned(10).expect("permit");
+        let body = export_body(payload, permit, Duration::from_millis(80));
+        let mut stream = body.into_data_stream();
+        let first = stream.next().await.expect("first").expect("chunk");
+        assert_eq!(first.len(), EXPORT_CHUNK_BYTES);
+        assert_eq!(sem.available_permits(), 0, "permit held while streaming");
+        tokio::time::sleep(Duration::from_millis(140)).await;
+        assert_eq!(
+            sem.available_permits(),
+            10,
+            "permit released promptly when send_timeout expires"
+        );
+        assert!(
+            stream.next().await.is_some_and(|r| r.is_err()),
+            "stalled stream surfaces timeout error after deadline"
         );
     }
 }

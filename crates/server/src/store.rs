@@ -904,7 +904,10 @@ impl Store {
         let too_large =
             |what: &str, cap: usize| StoreError::TooLarge(format!("more than {cap} {what}"));
         self.read(move |c| {
-            let Some((base, base_codec, base_seq)) = c
+            // Single read transaction so `boards` and `ops` (plus rejections/clients/floor) see one
+            // consistent WAL snapshot even if a compaction runs concurrently (TD-55).
+            let t = c.transaction()?;
+            let Some((base, base_codec, base_seq)) = t
                 .query_row(
                     "SELECT base_doc, base_codec, base_seq FROM boards WHERE id = ?1",
                     [&id],
@@ -927,7 +930,7 @@ impl Store {
             // The base is the board at `base_seq`; replay what came after. Older rows still kept
             // (the tail compaction leaves for catch-up) are already in the base.
             let mut authority = Authority::from_snapshot(base, base_seq as u64, quota);
-            let mut stmt = c.prepare(
+            let mut stmt = t.prepare(
                 "SELECT seq, codec, tx FROM ops WHERE board = ?1 AND seq > ?2 ORDER BY seq",
             )?;
             let mut rows = stmt.query(params![id, base_seq])?;
@@ -963,7 +966,7 @@ impl Store {
             drop(rows);
             drop(stmt);
             let mut stmt =
-                c.prepare("SELECT client, cseq, reason FROM rejections WHERE board = ?1")?;
+                t.prepare("SELECT client, cseq, reason FROM rejections WHERE board = ?1")?;
             let mut n = 0;
             for row in stmt.query_map([&id], |r| {
                 Ok((
@@ -985,7 +988,8 @@ impl Store {
                     serde_json::from_str(&reason).map_err(corrupt)?,
                 );
             }
-            let mut stmt = c.prepare("SELECT client, secret_hash FROM clients WHERE board = ?1")?;
+            drop(stmt);
+            let mut stmt = t.prepare("SELECT client, secret_hash FROM clients WHERE board = ?1")?;
             let mut n = 0;
             for row in stmt.query_map([&id], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
@@ -1002,8 +1006,9 @@ impl Store {
                     .map_err(|_| StoreError::Corrupt("secret hash length".into()))?;
                 authority.replay_client(client, hash);
             }
+            drop(stmt);
             let mut stmt =
-                c.prepare("SELECT client, next_cseq FROM client_seqs WHERE board = ?1")?;
+                t.prepare("SELECT client, next_cseq FROM client_seqs WHERE board = ?1")?;
             for row in
                 stmt.query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
             {
@@ -1012,12 +1017,14 @@ impl Store {
                     serde_json::from_value(serde_json::Value::String(client)).map_err(corrupt)?;
                 authority.replay_next_cseq(client, next as u64);
             }
+            drop(stmt);
             // What's kept: catch-up is served from the oldest kept entry on; below it, a rebase.
-            let (min_seq, kept_bytes): (Option<i64>, i64) = c.query_row(
+            let (min_seq, kept_bytes): (Option<i64>, i64) = t.query_row(
                 "SELECT MIN(seq), COALESCE(SUM(length(tx)), 0) FROM ops WHERE board = ?1",
                 [&id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
+            drop(t);
             let floor = min_seq.map_or(base_seq, |m| (m - 1).min(base_seq));
             authority.compacted(floor as u64, kept_bytes as usize);
             Ok(Some(LoadedBoard {
@@ -1592,13 +1599,9 @@ impl Store {
         &self,
         now: i64,
         grace_s: i64,
+        quota: Quota,
     ) -> Result<Vec<(String, String)>, StoreError> {
         let sessions = self.sessions_with_grants().await?;
-        let quota = Quota {
-            max_log_ops: 100_000,
-            max_log_bytes: 20 * 1024 * 1024,
-            ..Quota::default()
-        };
         let caps = LoadCaps {
             ops: quota.max_log_ops,
             bytes: quota.max_log_bytes,
@@ -4000,10 +4003,11 @@ mod tests {
             .expect("del");
 
         let t0 = 1_700_000_000i64;
+        let q = Quota::default();
         // Day 0 sweep: marks removed + restored + orphan with unreferenced_since = t0; deletes nothing.
         assert!(
             store
-                .sweep_session_grants(t0, GRANT_RETENTION_S)
+                .sweep_session_grants(t0, GRANT_RETENTION_S, q)
                 .await
                 .expect("day 0")
                 .is_empty()
@@ -4011,7 +4015,7 @@ mod tests {
         // Day 29 sweep: still inside 30-day window; all grants stay intact.
         assert!(
             store
-                .sweep_session_grants(t0 + GRANT_RETENTION_S - 1, GRANT_RETENTION_S)
+                .sweep_session_grants(t0 + GRANT_RETENTION_S - 1, GRANT_RETENTION_S, q)
                 .await
                 .expect("day 29")
                 .is_empty()
@@ -4037,7 +4041,7 @@ mod tests {
             .expect("restore");
         assert!(
             store
-                .sweep_session_grants(t0 + GRANT_RETENTION_S - 1, GRANT_RETENTION_S)
+                .sweep_session_grants(t0 + GRANT_RETENTION_S - 1, GRANT_RETENTION_S, q)
                 .await
                 .expect("pre-30 after restore")
                 .is_empty()
@@ -4046,7 +4050,7 @@ mod tests {
         // Day 30 sweep: `g_removed` and `g_orphan` are swept (grants + links rows deleted);
         // `g_live` and `g_restored` stay!
         let mut swept = store
-            .sweep_session_grants(t0 + GRANT_RETENTION_S, GRANT_RETENTION_S)
+            .sweep_session_grants(t0 + GRANT_RETENTION_S, GRANT_RETENTION_S, q)
             .await
             .expect("day 30");
         swept.sort();

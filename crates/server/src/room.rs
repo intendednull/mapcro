@@ -95,6 +95,9 @@ pub enum RoomCmd {
     },
     /// Unload now if nobody is in the room (the server is at its open-room or memory cap).
     Unload,
+    /// The board or session was deleted: close every peer as `Revoked` and unload immediately
+    /// without racing separate `Revoke` and `Unload` commands (TD-54).
+    CloseDeleted,
 }
 
 /// Engine messages handled per durable write, at most (spec §9, group commit).
@@ -178,13 +181,14 @@ pub enum Out {
     /// Stream log entries `from..=to` here, reading them from storage (every one is durable by
     /// the time this is queued).
     CatchUp { from: u64, to: u64 },
-    /// A rebase: the whole board at `seq` as shared serialized JSON (`Arc<str>`), so concurrent
-    /// stale hellos share one copy instead of duplicating it per peer (TD-4). Not counted against
-    /// the per-peer outbox byte cap (which would drop clients on >4 MiB boards); counted once in
-    /// the room's memory weight, and serialized into the wire frame in `ws.rs` only while holding
-    /// a `base_sends` permit.
+    /// A rebase: the whole board at `seq` as shared serialized JSON (`Arc<String>`), so concurrent
+    /// stale hellos share one copy instead of duplicating it per peer (TD-4), and dropping the
+    /// last strong reference frees the `String`'s heap buffer even while a `Weak<String>` remains
+    /// tracked. Not counted against the per-peer outbox byte cap (which would drop clients on
+    /// boards over 4 MiB); counted once in the room's memory weight, and serialized into the wire
+    /// frame in `ws.rs` only while holding a `base_sends` permit.
     Rebase {
-        doc: Arc<str>,
+        doc: Arc<String>,
         seq: u64,
         decided_below: u64,
     },
@@ -199,7 +203,7 @@ enum Prepared {
         to: u64,
     },
     Rebase {
-        doc: Arc<str>,
+        doc: Arc<String>,
         seq: u64,
         decided_below: u64,
     },
@@ -303,11 +307,12 @@ struct Room {
     unload: bool,
     /// The last snapshot handed to a fresh client: the log position it's at and the document as
     /// JSON, or `None` if it was over `SNAPSHOT_MAX_BYTES`. Its size counts in the room's weight.
-    snapshot: Option<(u64, Option<Arc<str>>)>,
-    /// Shared serialized rebase snapshots still held by peer outboxes (weak refs so memory frees
-    /// once the last peer finishes sending, while `publish_weight` counts any in-flight rebase
+    snapshot: Option<(u64, Option<Arc<String>>)>,
+    /// Shared serialized rebase snapshots still held by peer outboxes (`Weak<String>`, not
+    /// `Weak<str>`, so dropping the last strong `Arc<String>` immediately frees the `String`'s
+    /// heap buffer while `publish_weight` prunes dead weak entries and counts any live rebase
     /// snapshot not already counted by `self.snapshot`, including docs over `SNAPSHOT_MAX_BYTES`).
-    rebase_docs: Vec<(u64, std::sync::Weak<str>)>,
+    rebase_docs: Vec<(u64, std::sync::Weak<String>)>,
     /// The log position the stored base document is at (the last compaction).
     base_seq: u64,
     /// After a failed compaction, the log length to try again at (so a persistent failure
@@ -322,7 +327,7 @@ struct Room {
 /// Where a fresh client starts.
 pub enum FreshBase {
     /// The board as it was at this log position, as JSON (spec §5, fresh join).
-    Snapshot(u64, Arc<str>),
+    Snapshot(u64, Arc<String>),
     /// The board is too big to send as one frame: the stored base, then catch-up from its seq.
     Stored,
 }
@@ -765,24 +770,22 @@ impl Rooms {
         if !deleted.deleted {
             return;
         }
-        match deleted.kind {
-            Some(crate::store::RoomKind::Session) => {
-                if !deleted.own_links.is_empty() {
-                    self.revoke_everywhere(&deleted.own_links);
-                }
-                for (target_board, link_hash) in &deleted.revoked_grants {
-                    self.revoke_in(target_board, vec![link_hash.clone()]);
-                }
-            }
-            Some(crate::store::RoomKind::Board) if !deleted.own_links.is_empty() => {
-                self.revoke_in(id, deleted.own_links.clone());
-            }
-            Some(crate::store::RoomKind::Board) | None => {}
-        }
-        if let Some(room) = self.lookup(id) {
+        // Remove the deleted room from the open registry synchronously so no concurrent lookup or
+        // join can reach it, then send a single `CloseDeleted` command so all peers close as
+        // `Revoked` and the room exits unconditionally (no race between separate Revoke/Unload).
+        let doomed = self.registry().open.remove(id).map(|h| h.tx);
+        if let Some(room) = doomed {
             tokio::spawn(async move {
-                let _ = room.send(RoomCmd::Unload).await;
+                let _ = room.send(RoomCmd::CloseDeleted).await;
             });
+        }
+        if deleted.kind == Some(crate::store::RoomKind::Session) {
+            if !deleted.own_links.is_empty() {
+                self.revoke_everywhere(&deleted.own_links);
+            }
+            for (target_board, link_hash) in &deleted.revoked_grants {
+                self.revoke_in(target_board, vec![link_hash.clone()]);
+            }
         }
     }
 
@@ -972,6 +975,14 @@ impl Room {
                 self.unload = self.peers.is_empty();
                 Ok(())
             }
+            RoomCmd::CloseDeleted => {
+                let gone: Vec<ConnId> = self.peers.keys().copied().collect();
+                for conn in gone {
+                    self.close(conn, CloseReason::Revoked);
+                }
+                self.unload = true;
+                Ok(())
+            }
         };
         if let Err(e) = &result {
             tracing::error!(board = self.id, error = %e, "storage write failed");
@@ -993,7 +1004,8 @@ impl Room {
         }
     }
 
-    /// A peer left: drop it from the engine and tell the others it's gone.
+    /// A peer left: drop it from the engine, tell the others it's gone, and refresh room weight
+    /// so disconnecting a slow peer immediately drops its backlog/rebase weight.
     fn forget_peer(&mut self, conn: ConnId) {
         self.authority.disconnect(conn);
         if let Some(peer) = self.peers.remove(&conn)
@@ -1002,6 +1014,7 @@ impl Room {
             self.mark_presence(conn, peer.role);
         }
         self.occupancy.store(self.peers.len(), Ordering::Relaxed);
+        self.publish_weight();
     }
 
     fn flush_presence(&mut self) {
@@ -1180,13 +1193,13 @@ impl Room {
         let fresh_enough = matches!(&self.snapshot, Some((seq, _)) if len - *seq <= stale);
         if !fresh_enough {
             let json = serde_json::to_string(self.authority.doc()).unwrap_or_default();
-            let doc = (json.len() <= SNAPSHOT_MAX_BYTES).then(|| Arc::<str>::from(json));
+            let doc = (json.len() <= SNAPSHOT_MAX_BYTES).then(|| Arc::new(json));
             self.snapshot = Some((len, doc));
             self.publish_weight();
         }
     }
 
-    fn track_rebase_doc(&mut self, seq: u64, doc: &Arc<str>) {
+    fn track_rebase_doc(&mut self, seq: u64, doc: &Arc<String>) {
         self.rebase_docs.retain(|(_, w)| w.strong_count() > 0);
         if !self
             .rebase_docs
@@ -1199,9 +1212,9 @@ impl Room {
 
     /// Shared serialized document JSON at `seq` for a rebase: reuses `self.snapshot` when it
     /// matches `seq` (and fits `SNAPSHOT_MAX_BYTES`), or any live oversized rebase snapshot at
-    /// `seq`, so concurrent stale hellos share one `Arc<str>` instead of duplicating the board
-    /// per peer (TD-4).
-    fn rebase_doc(&mut self, seq: u64) -> Arc<str> {
+    /// `seq`, otherwise serializes once and populates both `self.snapshot` (when within
+    /// `SNAPSHOT_MAX_BYTES`) and `self.rebase_docs` (TD-4).
+    fn rebase_doc(&mut self, seq: u64) -> Arc<String> {
         debug_assert_eq!(seq, self.authority.log_len());
         self.rebase_docs.retain(|(_, w)| w.strong_count() > 0);
         if let Some((snap_seq, Some(doc))) = &self.snapshot
@@ -1218,20 +1231,13 @@ impl Room {
         {
             return doc;
         }
-        self.snapshot_within(0);
-        if let Some((snap_seq, Some(doc))) = &self.snapshot
-            && *snap_seq == seq
-        {
-            let doc = doc.clone();
-            self.track_rebase_doc(seq, &doc);
-            return doc;
-        }
-        // Document exceeds `SNAPSHOT_MAX_BYTES`: serialize once for `seq` and share via weak
-        // cache so concurrent stale hellos still share one `Arc<str>`, freed once all peers send.
-        let doc: Arc<str> = serde_json::to_string(self.authority.doc())
-            .unwrap_or_default()
-            .into();
+        // Serialize once for `seq`: cache in `self.snapshot` if within `SNAPSHOT_MAX_BYTES`, and
+        // track via `Weak<String>` so concurrent stale hellos share one `Arc<String>` (including
+        // oversized docs) and dropping the last strong reference frees the heap buffer at once.
+        let doc = Arc::new(serde_json::to_string(self.authority.doc()).unwrap_or_default());
+        self.snapshot = Some((seq, (doc.len() <= SNAPSHOT_MAX_BYTES).then(|| doc.clone())));
         self.track_rebase_doc(seq, &doc);
+        self.publish_weight();
         doc
     }
 
@@ -1354,7 +1360,7 @@ impl Room {
         // The new base is also a fresh joiner's snapshot.
         self.snapshot = Some((
             len,
-            (json.len() <= SNAPSHOT_MAX_BYTES).then(|| Arc::<str>::from(json)),
+            (json.len() <= SNAPSHOT_MAX_BYTES).then(|| Arc::new(json)),
         ));
         tracing::info!(board = self.id, base = len, floor, kept, "compacted");
         Ok(())
@@ -1557,7 +1563,8 @@ impl Room {
     /// Publish the room's weight: its document and tables, plus the largest outbox backlog
     /// (live entries are shared, so that's about what all the outboxes hold together), plus the
     /// cached snapshot and any distinct in-flight rebase snapshot not already covered by it.
-    fn publish_weight(&self) {
+    fn publish_weight(&mut self) {
+        self.rebase_docs.retain(|(_, w)| w.strong_count() > 0);
         let backlog = self
             .peers
             .values()
@@ -1567,7 +1574,7 @@ impl Room {
         let snapshot_doc = self.snapshot.as_ref().and_then(|(_, doc)| doc.as_ref());
         let snapshot = snapshot_doc.map_or(0, |d| d.len());
         let mut rebase_extra = 0usize;
-        let mut counted: Vec<Arc<str>> = Vec::new();
+        let mut counted: Vec<Arc<String>> = Vec::new();
         for (_, weak) in &self.rebase_docs {
             if let Some(doc) = weak.upgrade()
                 && !snapshot_doc.is_some_and(|s| Arc::ptr_eq(s, &doc))
@@ -1886,10 +1893,44 @@ mod tests {
             Out::Frame(f) => assert!(f.contains("\"seq\":4") && f.contains("Title 4"), "{f}"),
             _ => panic!("expected Entry 4 after seq-3 Rebase"),
         }
+
+        // Advance `self.snapshot` to seq 4 while `docs` still holds the seq-3 `Arc<String>`:
+        // both seq-3 (via `rebase_docs`) and seq-4 (via `self.snapshot`) are counted in weight.
+        let (reply, rx) = oneshot::channel();
+        room_tx
+            .send(RoomCmd::DocBytes { reply })
+            .await
+            .expect("doc bytes");
+        let seq4_len = rx.await.expect("reply").expect("fits snapshot");
+        let with_old_rebase = rooms.resident();
+        assert!(
+            with_old_rebase >= base_weight + doc_len + seq4_len,
+            "live seq-3 rebase doc plus seq-4 snapshot both counted ({with_old_rebase} vs {base_weight} + {doc_len} + {seq4_len})"
+        );
+        // Drop every strong reference to the seq-3 rebase doc and disconnect a peer (`forget_peer`
+        // refreshes weight and prunes dead `Weak<String>` entries).
+        drop(docs);
+        room_tx
+            .send(RoomCmd::Leave { conn: conn_stale })
+            .await
+            .expect("leave");
+        // Sync on another lightweight command so `Leave` has been processed.
+        let (reply, rx) = oneshot::channel();
+        room_tx
+            .send(RoomCmd::DocBytes { reply })
+            .await
+            .expect("sync");
+        let _ = rx.await.expect("reply");
+        let after_drop = rooms.resident();
+        assert!(
+            after_drop <= with_old_rebase - doc_len,
+            "dropping strong Arc<String> and disconnecting peer must drop rebase weight ({after_drop} vs {with_old_rebase} - {doc_len})"
+        );
     }
 
-    /// TD-54: `Rooms::close_deleted` closes live peers in a deleted board room and unloads it.
-    #[tokio::test]
+    /// TD-54: `Rooms::close_deleted` disconnects all peers across multiple links and unloads the
+    /// room immediately under a multi-threaded runtime with no Revoke/Unload race.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn close_deleted_closes_live_peers_and_unloads_board_room() {
         let (rooms, _dir) = rooms();
         let mut n = 0u128;
@@ -1901,16 +1942,57 @@ mod tests {
             "Doomed",
         );
         let owner = crate::links::hash("o");
+        let editor_a = crate::links::hash("ea");
+        let viewer_b = crate::links::hash("vb");
         rooms
             .store
             .create_board("doomed".into(), doc, owner.clone(), 1, 10, u64::MAX)
             .await
             .expect("create");
-        let (_tx, joined) = rooms
-            .join("doomed", owner, None, LinkRole::Owner, false)
+        rooms
+            .store
+            .add_link(
+                "doomed".into(),
+                editor_a.clone(),
+                LinkRole::Edit,
+                "Editor".into(),
+                owner.clone(),
+                1,
+            )
             .await
-            .expect("join");
-        let (_conn, mut outbox, _, _, _) = joined.expect("joined");
+            .expect("link a");
+        rooms
+            .store
+            .add_link(
+                "doomed".into(),
+                viewer_b.clone(),
+                LinkRole::View,
+                "Viewer".into(),
+                owner.clone(),
+                1,
+            )
+            .await
+            .expect("link b");
+
+        // Repeat several rounds to exercise multi-threaded scheduling thoroughly.
+        let mut outboxes = Vec::new();
+        let mut room_tx = None;
+        for (hash, role) in [
+            (owner.clone(), LinkRole::Owner),
+            (editor_a.clone(), LinkRole::Edit),
+            (editor_a.clone(), LinkRole::Edit),
+            (viewer_b.clone(), LinkRole::View),
+            (viewer_b.clone(), LinkRole::View),
+        ] {
+            let (tx, joined) = rooms
+                .join("doomed", hash, None, role, false)
+                .await
+                .expect("join");
+            let (_conn, outbox, _, _, _) = joined.expect("joined");
+            room_tx = Some(tx);
+            outboxes.push(outbox);
+        }
+        let room_tx = room_tx.expect("room tx");
         assert!(rooms.lookup("doomed").is_some());
 
         let deleted = rooms
@@ -1920,19 +2002,27 @@ mod tests {
             .expect("delete");
         rooms.close_deleted("doomed", &deleted);
 
-        let closed = tokio::time::timeout(std::time::Duration::from_secs(2), outbox.recv())
-            .await
-            .expect("closed arrives")
-            .expect("out");
-        assert!(matches!(closed, Out::Closed(CloseReason::Revoked)));
-        // Room unloads once empty.
+        // Removed from registry synchronously.
+        assert!(
+            rooms.lookup("doomed").is_none(),
+            "deleted room must vanish from lookup immediately"
+        );
+        // Every connected peer across every link receives `Out::Closed(CloseReason::Revoked)`.
+        for mut outbox in outboxes {
+            let closed = tokio::time::timeout(std::time::Duration::from_secs(2), outbox.recv())
+                .await
+                .expect("closed arrives")
+                .expect("out");
+            assert!(matches!(closed, Out::Closed(CloseReason::Revoked)));
+        }
+        // The room task exits immediately without waiting for `IDLE_UNLOAD`.
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
-        while rooms.lookup("doomed").is_some() {
+        while !room_tx.is_closed() {
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "deleted room stayed open"
+                "deleted room task stayed alive after CloseDeleted"
             );
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     }
 }

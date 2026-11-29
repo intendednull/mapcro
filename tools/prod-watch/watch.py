@@ -93,7 +93,7 @@ def checks() -> dict[str, str]:
     gh_failures = [
         f
         for f in failures_24h
-        if f.get("kind") == "github" or str(f.get("message", "")).startswith("github issues")
+        if str(f.get("message", "")).startswith("github issues")
     ]
     gh_fail_count = sum(f.get("count", 0) for f in gh_failures)
     if gh_errors > 0 or gh_fail_count > 0:
@@ -131,21 +131,33 @@ def send(agent: str, text: str, dry: bool) -> None:
     subprocess.run(["paseo", "send", "--no-wait", agent, "--prompt", text], capture_output=True, timeout=60)
 
 
+def read_agent(name: str, default: str) -> str:
+    path = CONF / name
+    if path.exists():
+        text = path.read_text().strip()
+        if text:
+            return text
+    return default
+
+
 def main() -> int:
     dry = "--dry-run" in sys.argv
-    lead = (CONF / "lead").read_text().strip() if (CONF / "lead").exists() else DEFAULT_LEAD
-    concierge = (CONF / "concierge").read_text().strip() if (CONF / "concierge").exists() else DEFAULT_CONCIERGE
+    lead = read_agent("lead", DEFAULT_LEAD)
+    concierge = read_agent("concierge", DEFAULT_CONCIERGE)
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     now = time.time()
     problems = checks()
     opened, repeated, cleared = [], [], []
+    opened_keys, repeated_keys = set(), set()
     for key, desc in problems.items():
         seen = state.get(key)
         if seen is None:
             opened.append(desc)
+            opened_keys.add(key)
             state[key] = {"since": now, "sent": now}
         elif now - seen["sent"] >= REPEAT_S:
             repeated.append(f"{desc} (open {int((now - seen['since']) / 3600)} h)")
+            repeated_keys.add(key)
             seen["sent"] = now
     for key in [k for k in state if k not in problems]:
         cleared.append(key)
@@ -156,7 +168,7 @@ def main() -> int:
         parts.append("Check `just stats summary` / `just stats failures` in /storage/projects/mapcro.")
         text = "\n".join(parts)
         send(lead, text, dry)
-        if "site_down" in problems and (opened or repeated):
+        if "site_down" in opened_keys or "site_down" in repeated_keys:
             send(concierge, "[mapcro prod-watch] mapcro.dmgdeadlock.com/healthz is down; the mapcro lead has been alerted.", dry)
     elif dry:
         print("all clear")

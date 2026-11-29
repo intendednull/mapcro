@@ -77,7 +77,7 @@ class WatchChecksTest(unittest.TestCase):
         stub = make_stats_stub(
             failures_24h=[
                 {
-                    "kind": "github",
+                    "kind": "upstream",
                     "code": "refused",
                     "message": "github issues refused",
                     "count": 1,
@@ -249,6 +249,79 @@ class WatchMainLifecycleTest(unittest.TestCase):
 
     def test_default_concierge_id(self):
         self.assertEqual(watch.DEFAULT_CONCIERGE, "af0207ba-1cb6-44d5-bd6a-4251df13cca5")
+
+    def test_empty_config_files_fall_back_to_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / "conf"
+            conf.mkdir()
+            (conf / "lead").write_text("   \n\t ")
+            (conf / "concierge").write_text("")
+            with mock.patch.object(watch, "CONF", conf):
+                self.assertEqual(watch.read_agent("lead", watch.DEFAULT_LEAD), watch.DEFAULT_LEAD)
+                self.assertEqual(
+                    watch.read_agent("concierge", watch.DEFAULT_CONCIERGE),
+                    watch.DEFAULT_CONCIERGE,
+                )
+
+    def test_unrelated_alert_does_not_reping_concierge_during_site_down_cooldown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            conf = root / "conf"
+            conf.mkdir()
+            state_file = root / "state" / "watch.json"
+            sent = []
+
+            def fake_send(agent, text, dry):
+                sent.append((agent, text, dry))
+
+            t0 = 1_700_000_000.0
+            with (
+                mock.patch.object(watch, "CONF", conf),
+                mock.patch.object(watch, "STATE", state_file),
+                mock.patch.object(watch, "send", side_effect=fake_send),
+                mock.patch.object(sys, "argv", ["watch.py"]),
+            ):
+                # 1. site_down opens at t0 -> pings lead AND concierge.
+                with (
+                    mock.patch.object(watch.time, "time", return_value=t0),
+                    mock.patch.object(watch, "checks", return_value={"site_down": "down"}),
+                ):
+                    self.assertEqual(watch.main(), 0)
+                self.assertEqual([a for a, _, _ in sent], [watch.DEFAULT_LEAD, watch.DEFAULT_CONCIERGE])
+
+                # 2. 10 minutes later (within REPEAT_S), feedback_token opens while site_down
+                #    remains open -> alerts lead only, must NOT re-ping concierge.
+                sent.clear()
+                with (
+                    mock.patch.object(watch.time, "time", return_value=t0 + 600),
+                    mock.patch.object(
+                        watch,
+                        "checks",
+                        return_value={
+                            "site_down": "down",
+                            "feedback_token": "feedback GitHub token failing (1 github_error(s) in last 24h)",
+                        },
+                    ),
+                ):
+                    self.assertEqual(watch.main(), 0)
+                self.assertEqual([a for a, _, _ in sent], [watch.DEFAULT_LEAD])
+                self.assertIn("NEW: feedback GitHub token failing", sent[0][1])
+
+                # 3. Past REPEAT_S -> site_down repeats and pings concierge again.
+                sent.clear()
+                with (
+                    mock.patch.object(watch.time, "time", return_value=t0 + watch.REPEAT_S + 1),
+                    mock.patch.object(
+                        watch,
+                        "checks",
+                        return_value={
+                            "site_down": "down",
+                            "feedback_token": "feedback GitHub token failing (1 github_error(s) in last 24h)",
+                        },
+                    ),
+                ):
+                    self.assertEqual(watch.main(), 0)
+                self.assertEqual([a for a, _, _ in sent], [watch.DEFAULT_LEAD, watch.DEFAULT_CONCIERGE])
 
 
 if __name__ == "__main__":
