@@ -179,6 +179,11 @@ pub(crate) fn scope_of(board: &str) -> String {
     links::hash(board)[..16].to_owned()
 }
 
+/// Byte cap of the replay timeline cache (`REPLAY_MAX_CACHE_BYTES`, default 1 GiB).
+pub fn max_cache_bytes() -> u64 {
+    settings().max_cache_bytes
+}
+
 fn job_name(id: &str, scope: &str) -> String {
     format!("{id}-{scope}")
 }

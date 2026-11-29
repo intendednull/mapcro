@@ -710,9 +710,9 @@ fn want_route(method: &str, path: &str, role: Option<LinkRole>) -> u16 {
 }
 
 /// §9.2's role matrix: session role (owner, edit, view, revoked) × grant role (edit, view) ×
-/// grant state (live, revoked directly, revoked via cascade) × tab state (live, removed,
-/// restored), on the socket and on every board route, against `min(S, G)` or refusal. (Board
-/// expiry, §9a, isn't built: there is no expired board to try.)
+/// grant state (live, revoked directly, revoked via cascade, board deleted/expired) × tab state
+/// (live, removed, restored), on the socket and on every board route, against `min(S, G)` or
+/// refusal (TD-54, sessions spec §3.7).
 #[tokio::test(flavor = "multi_thread")]
 async fn role_matrix_session_role_by_grant_by_tab() {
     let server = Server::start(&[]);
@@ -725,13 +725,40 @@ async fn role_matrix_session_role_by_grant_by_tab() {
     // (grant role, grant state, tab state) → the tab.
     let mut cells = Vec::new();
     for g in ["edit", "view"] {
-        for gstate in ["live", "revoked", "cascade"] {
+        for gstate in ["live", "revoked", "cascade", "deleted"] {
             for tstate in ["live", "removed", "restored"] {
                 let a = add_board(&server, &session, &mut editor, g).await;
                 cells.push((g, gstate, tstate, a));
             }
         }
     }
+    let delete_board_sql = |board: &str| {
+        let mut c =
+            rusqlite::Connection::open(server._dir.path().join("mapcro.sqlite")).expect("open db");
+        c.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
+            .expect("pragmas");
+        let t = c.transaction().expect("tx");
+        t.execute("DELETE FROM session_grants WHERE board = ?1", [board])
+            .expect("grants");
+        t.execute("DELETE FROM ops WHERE board = ?1", [board])
+            .expect("ops");
+        t.execute("DELETE FROM rejections WHERE board = ?1", [board])
+            .expect("rejections");
+        t.execute("DELETE FROM clients WHERE board = ?1", [board])
+            .expect("clients");
+        t.execute("DELETE FROM client_seqs WHERE board = ?1", [board])
+            .expect("client_seqs");
+        t.execute(
+            "UPDATE links SET minted_by = NULL WHERE board = ?1",
+            [board],
+        )
+        .expect("unparent links");
+        t.execute("DELETE FROM links WHERE board = ?1", [board])
+            .expect("links");
+        t.execute("DELETE FROM boards WHERE id = ?1", [board])
+            .expect("board");
+        t.commit().expect("commit");
+    };
     for (_, gstate, tstate, a) in &cells {
         if *tstate != "live" {
             editor
@@ -752,6 +779,7 @@ async fn role_matrix_session_role_by_grant_by_tab() {
                 assert_eq!(server.revoke(&a.board, &a.owner, &ids[0]), 204);
             }
             "cascade" => assert_eq!(server.revoke(&a.board, &a.owner, &a.adder_id), 204),
+            "deleted" => delete_board_sql(&a.board),
             _ => {}
         }
     }
@@ -799,7 +827,7 @@ async fn role_matrix_session_role_by_grant_by_tab() {
             }
         }
     }
-    assert_eq!(checked, 4 * 18 * BOARD_ROUTES.len());
+    assert_eq!(checked, 4 * 24 * BOARD_ROUTES.len());
 }
 
 /// A small deterministic generator (xorshift), so the property test needs no new crate.
@@ -2712,4 +2740,90 @@ async fn add_grant_returns_the_boards_live_title() {
     assert_eq!(code, 200, "{renamed}");
     let want: String = long.chars().take(mapcro_schema::LIMITS.max_name).collect();
     assert_eq!(renamed["title"].as_str(), Some(want.as_str()));
+}
+
+/// TD-55 + TD-62: the background grant housekeeping task leaves live tabs alone, deletes
+/// removed-tab and orphan grants (plus their `links` rows on target boards) once past the
+/// retention window, and restoring a tab after sweep reads "No access".
+#[tokio::test(flavor = "multi_thread")]
+async fn grant_housekeeping_sweeps_removed_tab_and_orphan_grants_after_retention() {
+    let server = Server::start(&[("GRANT_SWEEP_EVERY_S", "1"), ("GRANT_RETENTION_S", "2")]);
+    let p = server.port;
+    let session = server.create_session("Housekeep", None);
+    let mut editor = Raw::open(p, &session.id, &session.owner, 0xf3).await;
+
+    let live = add_board(&server, &session, &mut editor, "edit").await;
+    let removed = add_board(&server, &session, &mut editor, "edit").await;
+    // TD-62 orphan grant: POST /grants succeeded, but no Tab record was ever written.
+    let (orphan_board, orphan_owner) = server.create_board();
+    let (_, _) = server.grant_ok(
+        &session.id,
+        &session.owner,
+        &orphan_board,
+        &orphan_owner,
+        None,
+    );
+
+    assert_eq!(server.grant_link_id(&live.board, &live.owner).len(), 1);
+    assert_eq!(
+        server.grant_link_id(&removed.board, &removed.owner).len(),
+        1
+    );
+    assert_eq!(server.grant_link_id(&orphan_board, &orphan_owner).len(), 1);
+
+    // Remove `removed`'s tab; keep `live` live.
+    editor
+        .submit(vec![mapcro_schema::Op::Delete { id: removed.tab }])
+        .await
+        .expect("remove tab");
+
+    // Wait for housekeeping (mark on tick ~1, sweep after retention 2 s) to clear both unreferenced
+    // grants from their boards' link lists.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    loop {
+        let rem_links = server.grant_link_id(&removed.board, &removed.owner);
+        let orph_links = server.grant_link_id(&orphan_board, &orphan_owner);
+        if rem_links.is_empty() && orph_links.is_empty() {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "housekeeping did not sweep expired grants: removed={rem_links:?}, orphan={orph_links:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // Live tab's grant and access stay untouched.
+    assert_eq!(server.grant_link_id(&live.board, &live.owner).len(), 1);
+    assert_eq!(
+        ws_via(p, &live.board, &session.id, &live.grant, &session.owner)
+            .await
+            .0,
+        Joined::Role(LinkRole::Edit)
+    );
+
+    // Restoring `removed`'s tab after sweep still reads "No access" (grant and link are gone).
+    editor
+        .submit(vec![mapcro_schema::Op::Restore { id: removed.tab }])
+        .await
+        .expect("restore tab");
+    assert_eq!(
+        ws_via(
+            p,
+            &removed.board,
+            &session.id,
+            &removed.grant,
+            &session.owner
+        )
+        .await
+        .0,
+        Joined::Closed(CloseReason::Unauthorized)
+    );
+    assert_eq!(
+        server.http_role(
+            &removed.board,
+            &grant_auth(&session.id, &removed.grant, &session.owner)
+        ),
+        None
+    );
 }

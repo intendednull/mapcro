@@ -947,8 +947,16 @@ fn an_import_is_refused_before_its_body_is_read() {
 fn a_stalled_import_times_out_and_imports_at_once_are_capped() {
     let server = Server::start(&[("CREATE_PER_HOUR", "1000")]);
     let started = std::time::Instant::now();
-    let mut held: Vec<_> = (0..4)
-        .map(|_| held_import(server.port, "", 4096, 100))
+    // Four distinct addresses fill the global IMPORTS_AT_ONCE (4) cap without hitting IMPORTS_PER_IP (2).
+    let mut held: Vec<_> = (1..=4)
+        .map(|i| {
+            held_import(
+                server.port,
+                &format!("x-forwarded-for: 10.0.0.{i}\r\n"),
+                4096,
+                100,
+            )
+        })
         .collect();
     std::thread::sleep(std::time::Duration::from_millis(500));
     let (status, body) = server.import(rich_file().to_string().as_bytes());
@@ -967,6 +975,127 @@ fn a_stalled_import_times_out_and_imports_at_once_are_capped() {
         "{waited:?}"
     );
     server.import_ok(&rich_file());
+}
+
+/// TD-44: one address stalling its per-IP import slots cannot exhaust the global import slots
+/// and starve a different client address.
+#[test]
+fn one_ip_stalling_imports_cannot_starve_another_ip() {
+    let server = Server::start(&[
+        ("CREATE_PER_HOUR", "1000"),
+        ("CREATE_GLOBAL_PER_HOUR", "1000"),
+    ]);
+    let import_from = |ip: &str, body: &[u8]| -> (u16, String) {
+        let mut r = ureq::post(&server.url("/api/boards/import"))
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", ip)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .send(body)
+            .expect("answer");
+        (
+            r.status().as_u16(),
+            r.body_mut().read_to_string().unwrap_or_default(),
+        )
+    };
+    let held: Vec<_> = (0..2)
+        .map(|_| held_import(server.port, "x-forwarded-for: 10.1.0.1\r\n", 4096, 100))
+        .collect();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // Third concurrent import from the same IP is refused with 503 busy.
+    let (status, body) = import_from("10.1.0.1", rich_file().to_string().as_bytes());
+    assert_eq!((status, error_of(&body).as_str()), (503, "busy"));
+    // Another IP still imports cleanly while 10.1.0.1 is stalled.
+    let (status, body) = import_from("10.1.0.2", rich_file().to_string().as_bytes());
+    assert_eq!(status, 201, "other IP must not be starved: {body}");
+    // Dropping the stalled sockets releases 10.1.0.1's per-IP slots.
+    drop(held);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let (status, _) = import_from("10.1.0.1", rich_file().to_string().as_bytes());
+        if status == 201 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "10.1.0.1 stayed busy after drop (status {status})"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// TD-44: an export holds its budget permit while the response streams to the client, releasing
+/// when the client finishes, disconnects, or exceeds the send deadline.
+#[test]
+fn export_budget_stays_held_for_slow_readers_and_releases_on_drop_or_timeout() {
+    use std::io::{Read, Write};
+    let server = Server::start(&[
+        ("BOARD_EXPORT_BUDGET_KIB", "16000"),
+        ("BOARD_EXPORT_SEND_MS", "2000"),
+    ]);
+    let (board, owner, _) = server.import_ok(&support::large_board_file(64 * 1024));
+
+    let start_slow_export = || -> std::net::TcpStream {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", server.port)).expect("connect");
+        write!(
+            s,
+            "GET /api/boards/{board}/export HTTP/1.1\r\nhost: x\r\nauthorization: Bearer {owner}\r\n\r\n"
+        )
+        .expect("head");
+        // Read just the response head + a sliver of the body, then stop reading so the 8 MiB
+        // response fills the TCP buffer and blocks mid-stream.
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .expect("timeout");
+        let mut head = [0u8; 256];
+        let n = s.read(&mut head).expect("head bytes");
+        let text = String::from_utf8_lossy(&head[..n]);
+        assert!(text.starts_with("HTTP/1.1 200 "), "{text}");
+        assert!(
+            text.to_ascii_lowercase().contains("content-length:"),
+            "Content-Length preserved: {text}"
+        );
+        s
+    };
+
+    // 1. Slow reader holds the budget -> second export gets 503 busy until slow reader drops.
+    let slow = start_slow_export();
+    let (status, body) = server.export(&board, &owner);
+    assert_eq!(
+        (status, error_of(&body).as_str()),
+        (503, "busy"),
+        "budget must stay held while slow reader hasn't drained response"
+    );
+    drop(slow);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let (status, _) = server.export(&board, &owner);
+        if status == 200 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "export stayed busy after slow reader dropped"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    // 2. Slow reader stalls past BOARD_EXPORT_SEND_MS (2s) -> permit releases automatically.
+    let _stalled = start_slow_export();
+    let (status, body) = server.export(&board, &owner);
+    assert_eq!((status, error_of(&body).as_str()), (503, "busy"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        let (status, _) = server.export(&board, &owner);
+        if status == 200 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "export budget was not released after send timeout"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 /// Security review F3: a point may be written `[0,0]`, which the board holds as

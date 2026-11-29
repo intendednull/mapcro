@@ -453,6 +453,13 @@ It lists the map-state rows the deployed build reads (`docs/specs/map-state.md` 
   - **Deploy note:** flipping rows 40–41 changes the schema sources, so the build id changes and
     open R1 tabs close as `Outdated` and reload. After R2 is live, verify `just rows-lock` stays
     unchanged at 42 rows and set `reader` in `justfile` to the deployed R2 commit (`539bbcd`).
+- **Session grant housekeeping (`GRANT_SWEEP`, store v20):** adds nullable
+  `session_grants.unreferenced_since INTEGER` for daily 30-day cleanup of removed-tab and orphan
+  grants (sessions spec §3.7, `TD-55`/`TD-62`). Store step 19 → 20 is `Step::Additive` (with an
+  idempotent `pragma_table_info` guard), keeping `compat_floor` at **18**.
+  - **Rollback target from v20:** v19 (`539bbcd`) and v18 (`d1db21f`). Older servers never read
+    `unreferenced_since` and `INSERT INTO session_grants` leaves it `NULL`, so rolling back to v19
+    or v18 opens the v20 database untouched. Back up SQLite (`pre-v20`) before deploying as usual.
 - **`just reader-check`** (in `just test`) loads what this build's server stores on the reader
   release's own code. Its reader is `reader` in the justfile: **set it to the deployed commit
   at each deploy that changes what is stored**, with `just rows-lock`.

@@ -3270,8 +3270,8 @@ async fn a_real_v4_database_migrates_and_its_board_compacts_and_rebases() {
             .expect("floor");
         assert_eq!(
             (v.as_str(), floor.as_str()),
-            ("19", "18"),
-            "migrated to v19 (floor 18)"
+            ("20", "18"),
+            "migrated to v20 (floor 18)"
         );
         let codecs: i64 = c
             .query_row(
@@ -3521,8 +3521,8 @@ async fn a_migration_interrupted_by_a_crash_still_boots() {
         .expect("f");
     assert_eq!(
         (v.as_str(), floor.as_str()),
-        ("19", "18"),
-        "migrated to v19 (floor 18)"
+        ("20", "18"),
+        "migrated to v20 (floor 18)"
     );
 }
 

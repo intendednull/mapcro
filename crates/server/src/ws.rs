@@ -244,7 +244,7 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
     let base = match base {
         Some(crate::room::FreshBase::Snapshot(seq, doc)) => Some((doc, seq)),
         Some(crate::room::FreshBase::Stored) => match app.store.base_json(board.clone()).await {
-            Ok((doc, seq)) => Some((doc.into(), seq)),
+            Ok((doc, seq)) => Some((std::sync::Arc::new(doc), seq)),
             Err(e) => {
                 tracing::error!(board, error = %e, "base document read failed");
                 let _ = room.send(RoomCmd::Leave { conn }).await;
@@ -295,13 +295,23 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
                     queued.fetch_sub(f.len(), std::sync::atomic::Ordering::Relaxed);
                     if !matches!(timeout(SEND_TIMEOUT, sink.send(Message::Text(f.as_ref().into()))).await, Ok(Ok(()))) { break None; }
                 }
-                Some(Out::Large(f)) => {
-                    // A rebase: the whole board, sent under the cap on big frames in flight.
-                    let kib = (2 * f.len() / 1024 + 1).min(BASE_SENDS_KIB) as u32;
+                Some(Out::Rebase {
+                    doc,
+                    seq,
+                    decided_below,
+                }) => {
+                    // A rebase: build the wire frame and send it only while holding the
+                    // server-wide cap on big frames in flight (TD-4).
+                    let kib = (2 * doc.len() / 1024 + 1).min(BASE_SENDS_KIB) as u32;
                     let permit = app.base_sends.clone().acquire_many_owned(kib).await.ok();
-                    let sent = timeout(SEND_TIMEOUT, sink.send(Message::Text(f.as_ref().into()))).await;
+                    let frame = crate::store::rebase_frame(&doc, seq, decided_below);
+                    drop(doc);
+                    let sent = timeout(SEND_TIMEOUT, sink.send(Message::Text(frame.into()))).await;
                     drop(permit);
                     if !matches!(sent, Ok(Ok(()))) { break None; }
+                    // Waiting for a permit and sending a large rebase may take a while; the client
+                    // wasn't idle, we were busy (matches `Out::CatchUp` below).
+                    last_heard = Instant::now();
                 }
                 Some(Out::Closed(reason)) => {
                     let _ = sink.send(frame(&WireOut::Closed { reason })).await;

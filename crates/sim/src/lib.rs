@@ -542,10 +542,19 @@ impl World {
         // A catch-up range is the log entries it names, delivered in its place (the server
         // streams them; here the link is a queue, so expanding them is the same thing).
         let log = &self.stored_log;
+        let doc = self.authority.doc();
         let out: Vec<(ConnId, ServerMsg)> = out
             .into_iter()
             .flat_map(|(to, o)| match o {
                 Outgoing::Msg(m) => vec![(to, m)],
+                Outgoing::Rebase { seq, decided_below } => vec![(
+                    to,
+                    ServerMsg::Rebase {
+                        doc: doc.clone(),
+                        seq,
+                        decided_below,
+                    },
+                )],
                 Outgoing::CatchUp { from, to: last } => (from..=last)
                     .map(|seq| {
                         (

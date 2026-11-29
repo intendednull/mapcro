@@ -970,8 +970,20 @@ fn limits_data(c: &Connection, now: i64) -> Res<Vec<Limit>> {
         cap("boards_max", "")?,
         false,
     )?;
-    add("replay cache", "cache_bytes", "cache=replays", None, true)?;
-    add("match cache", "cache_bytes", "cache=matches", None, true)?;
+    add(
+        "replay cache",
+        "cache_bytes",
+        "cache=replays",
+        cap("cache_max_bytes", "cache=replays")?,
+        true,
+    )?;
+    add(
+        "match cache",
+        "cache_bytes",
+        "cache=matches",
+        cap("cache_max_bytes", "cache=matches")?,
+        true,
+    )?;
     add(
         "queue bytes",
         "queue_bytes",

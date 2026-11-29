@@ -479,6 +479,7 @@ registry! {
     boards_stored: Gauge<()> = Gauge::new("boards_stored", "Boards stored."),
     boards_max: Gauge<()> = Gauge::new("boards_max", "The board cap (MAX_BOARDS)."),
     cache_bytes: Gauge<(Cache,)> = Gauge::new("cache_bytes", "Bytes in the match and replay caches."),
+    cache_max_bytes: Gauge<(Cache,)> = Gauge::new("cache_max_bytes", "Byte cap of the match and replay caches."),
     disk_free_bytes: Gauge<()> = Gauge::new("disk_free_bytes", "Free bytes on the state directory's filesystem."),
     disk_total_bytes: Gauge<()> = Gauge::new("disk_total_bytes", "Total bytes of the state directory's filesystem."),
     unit_memory_bytes: Gauge<(Unit,)> = Gauge::new("unit_memory_bytes", "A unit's cgroup memory.current."),
