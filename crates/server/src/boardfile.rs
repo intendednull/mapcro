@@ -67,17 +67,52 @@ pub const READS: u64 = VERSION;
 pub const MAX_BYTES: usize = crate::room::SNAPSHOT_MAX_BYTES;
 /// Nesting, in arrays and objects. The format's deepest value (a stroke's point) is at 7.
 pub const MAX_DEPTH: usize = 10;
-/// Downloads being built at once, server-wide, by what they hold in KiB: 32 MiB. One costs
-/// twice the board's JSON (its copy of the board, and the file); past the budget a download is
-/// refused ("busy"), not queued, so a burst of them never holds memory waiting. A board near
-/// [`MAX_BYTES`] takes half, so two of the largest run at once; a real board, a few hundred KiB.
+/// Downloads being built or streamed at once, server-wide, by what they hold in KiB: 32 MiB. One
+/// costs twice the board's JSON (its copy of the board, and the file); past the budget a download
+/// is refused ("busy"), not queued, so a burst of them never holds memory waiting. The permit
+/// stays held until the response stream finishes, drops, or hits [`EXPORT_SEND`] (TD-44). A board
+/// near [`MAX_BYTES`] takes half, so two of the largest run at once; a real board, a few hundred
+/// KiB.
 pub const EXPORT_BUDGET_KIB: usize = 32 * 1024;
+/// Chunk size when streaming an exported board file.
+pub const EXPORT_CHUNK_BYTES: usize = 64 * 1024;
+/// Maximum time an export response may hold its budget while streaming to the client (TD-44).
+pub const EXPORT_SEND: Duration = Duration::from_secs(30);
 /// Imports reading or parsing at once, server-wide: each holds up to [`MAX_BYTES`] of body and
 /// its parse. Past it, refused ("busy") before any of the body is read.
 pub const IMPORTS_AT_ONCE: usize = 4;
+/// In-flight imports per client key (`api::client_key`: IPv4 or IPv6 /64, TD-44). Two allows a
+/// legitimate NAT pair (two coaches on the same network) to import together while preventing one
+/// address from holding all [`IMPORTS_AT_ONCE`] global slots.
+pub const IMPORTS_PER_IP: usize = 2;
 /// An import's body must arrive within this. A real file is kilobytes; the largest takes this
 /// long at about 5 Mbit/s. A body that stalls holds its slot no longer.
 pub const IMPORT_READ: Duration = Duration::from_secs(15);
+
+/// Configured export budget in KiB (`BOARD_EXPORT_BUDGET_KIB` for tests, else [`EXPORT_BUDGET_KIB`]).
+pub fn export_budget_kib() -> usize {
+    static KIB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *KIB.get_or_init(|| {
+        std::env::var("BOARD_EXPORT_BUDGET_KIB")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|&k| k > 0)
+            .unwrap_or(EXPORT_BUDGET_KIB)
+    })
+}
+
+/// Configured export send deadline (`BOARD_EXPORT_SEND_MS` for tests, else [`EXPORT_SEND`]).
+pub fn export_send_timeout() -> Duration {
+    static D: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *D.get_or_init(|| {
+        std::env::var("BOARD_EXPORT_SEND_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&ms| ms > 0)
+            .map(Duration::from_millis)
+            .unwrap_or(EXPORT_SEND)
+    })
+}
 
 /// The file, as written and read.
 #[derive(Serialize, Deserialize)]
@@ -293,10 +328,144 @@ fn refuse(r: Refusal) -> Response {
     err(r.status(), r.code())
 }
 
+/// Releases an export budget permit once, from whichever finishes first: stream EOF/drop or
+/// the send deadline (TD-44).
+struct PermitGuard(std::sync::Arc<std::sync::Mutex<Option<tokio::sync::OwnedSemaphorePermit>>>);
+
+impl PermitGuard {
+    fn new(permit: tokio::sync::OwnedSemaphorePermit) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Some(permit))))
+    }
+
+    fn clone_handle(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn release(&self) {
+        drop(self.0.lock().unwrap_or_else(|e| e.into_inner()).take());
+    }
+}
+
+impl Drop for PermitGuard {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+struct ExportStream {
+    rx: tokio::sync::mpsc::Receiver<Result<axum::body::Bytes, std::io::Error>>,
+    deadline: tokio::time::Instant,
+    done: Option<tokio::sync::oneshot::Sender<()>>,
+    permit: PermitGuard,
+}
+
+impl futures_util::Stream for ExportStream {
+    type Item = Result<axum::body::Bytes, std::io::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        if tokio::time::Instant::now() >= self.deadline {
+            self.permit.release();
+            self.done.take();
+            return std::task::Poll::Ready(Some(Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "export send timed out",
+            ))));
+        }
+        match self.rx.poll_recv(cx) {
+            std::task::Poll::Ready(None) => {
+                self.permit.release();
+                self.done.take();
+                std::task::Poll::Ready(None)
+            }
+            other => other,
+        }
+    }
+}
+
+/// Stream `bytes` in [`EXPORT_CHUNK_BYTES`] chunks while holding `permit` until the response
+/// finishes, the client disconnects, or `send_timeout` expires (TD-44).
+fn export_body(
+    bytes: Vec<u8>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+    send_timeout: Duration,
+) -> Body {
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    let deadline = tokio::time::Instant::now() + send_timeout;
+    let guard = PermitGuard::new(permit);
+    let producer_guard = guard.clone_handle();
+    tokio::spawn(async move {
+        let bytes = axum::body::Bytes::from(bytes);
+        let mut offset = 0;
+        while offset < bytes.len() {
+            let end = (offset + EXPORT_CHUNK_BYTES).min(bytes.len());
+            let chunk = bytes.slice(offset..end);
+            offset = end;
+            match tokio::time::timeout_at(deadline, tx.send(Ok(chunk))).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => return, // client disconnected; `ExportStream` dropped
+                Err(_) => {
+                    let _ = tx.try_send(Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "export send timed out",
+                    )));
+                    producer_guard.release();
+                    return;
+                }
+            }
+        }
+        // All chunks queued: close `tx` so the stream sees EOF after the last chunk is pulled,
+        // and hold the permit until `ExportStream` finishes/drops or `deadline` expires.
+        drop(tx);
+        let _ = tokio::time::timeout_at(deadline, done_rx).await;
+        producer_guard.release();
+    });
+    Body::from_stream(ExportStream {
+        rx,
+        deadline,
+        done: Some(done_tx),
+        permit: guard,
+    })
+}
+
+/// Releases its per-IP import slot on drop (TD-44).
+struct ImportIpSlot(AppState, std::net::IpAddr);
+
+impl ImportIpSlot {
+    fn try_acquire(app: &AppState, ip: std::net::IpAddr) -> Option<Self> {
+        let mut m = app.imports_by_ip.lock().unwrap_or_else(|e| e.into_inner());
+        let n = m.entry(ip).or_insert(0);
+        if *n >= IMPORTS_PER_IP {
+            return None;
+        }
+        *n += 1;
+        Some(Self(app.clone(), ip))
+    }
+}
+
+impl Drop for ImportIpSlot {
+    fn drop(&mut self) {
+        let mut m = self
+            .0
+            .imports_by_ip
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = m.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                m.remove(&self.1);
+            }
+        }
+    }
+}
+
 /// `GET /api/boards/{board}/export`: the board's file. Any live link, view included, as for
 /// Clone: anyone who can see the board could copy it by hand. Its size is known before
 /// anything is copied (the room's snapshot), so a board too large for a file is refused first,
-/// and the copy and the file are built under the server-wide [`EXPORT_BUDGET_KIB`].
+/// and the copy and the file are built and streamed under the server-wide [`EXPORT_BUDGET_KIB`].
 pub async fn export(
     State(app): State<AppState>,
     Path(board): Path<String>,
@@ -311,8 +480,8 @@ pub async fn export(
         Ok(None) => return refuse(Refusal::TooLarge),
         Err(e) => return internal(e),
     };
-    let kib = (2 * json / 1024 + 1).min(EXPORT_BUDGET_KIB) as u32;
-    let Ok(_permit) = app.exports.clone().try_acquire_many_owned(kib) else {
+    let kib = (2 * json / 1024 + 1).min(export_budget_kib()) as u32;
+    let Ok(permit) = app.exports.clone().try_acquire_many_owned(kib) else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "busy");
     };
     let doc = match app.rooms.snapshot(&board).await {
@@ -329,16 +498,19 @@ pub async fn export(
     if bytes.len() > MAX_BYTES {
         return refuse(Refusal::TooLarge);
     }
+    let len = bytes.len();
+    let body = export_body(bytes, permit, export_send_timeout());
     (
         [
-            (header::CONTENT_TYPE, "application/json"),
-            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_TYPE, "application/json".to_owned()),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=\"board.mapcro.json\"",
+                "attachment; filename=\"board.mapcro.json\"".to_owned(),
             ),
+            (header::CONTENT_LENGTH, len.to_string()),
         ],
-        bytes,
+        body,
     )
         .into_response()
 }
@@ -392,10 +564,14 @@ pub async fn import(
     if length > MAX_BYTES {
         return refuse(Refusal::TooLarge);
     }
+    let ip = client_ip(peer, &headers);
+    let ip_key = crate::api::client_key(ip);
+    let Some(_ip_slot) = ImportIpSlot::try_acquire(&app, ip_key) else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "busy");
+    };
     let Ok(_slot) = app.imports.clone().try_acquire_owned() else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "busy");
     };
-    let ip = client_ip(peer, &headers);
     if !app.limiter.allow(
         ip,
         app.config.create_per_hour,

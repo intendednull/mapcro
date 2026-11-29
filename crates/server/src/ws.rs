@@ -295,11 +295,18 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
                     queued.fetch_sub(f.len(), std::sync::atomic::Ordering::Relaxed);
                     if !matches!(timeout(SEND_TIMEOUT, sink.send(Message::Text(f.as_ref().into()))).await, Ok(Ok(()))) { break None; }
                 }
-                Some(Out::Large(f)) => {
-                    // A rebase: the whole board, sent under the cap on big frames in flight.
-                    let kib = (2 * f.len() / 1024 + 1).min(BASE_SENDS_KIB) as u32;
+                Some(Out::Rebase {
+                    doc,
+                    seq,
+                    decided_below,
+                }) => {
+                    // A rebase: build the wire frame and send it only while holding the
+                    // server-wide cap on big frames in flight (TD-4).
+                    let kib = (2 * doc.len() / 1024 + 1).min(BASE_SENDS_KIB) as u32;
                     let permit = app.base_sends.clone().acquire_many_owned(kib).await.ok();
-                    let sent = timeout(SEND_TIMEOUT, sink.send(Message::Text(f.as_ref().into()))).await;
+                    let frame = crate::store::rebase_frame(&doc, seq, decided_below);
+                    drop(doc);
+                    let sent = timeout(SEND_TIMEOUT, sink.send(Message::Text(frame.into()))).await;
                     drop(permit);
                     if !matches!(sent, Ok(Ok(()))) { break None; }
                 }

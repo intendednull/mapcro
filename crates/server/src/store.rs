@@ -7,6 +7,7 @@ use mapcro_engine::{Authority, Quota};
 use mapcro_schema::{ClientId, Doc, Reject, Tx};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -139,6 +140,15 @@ pub fn entry_frame(seq: u64, tx_json: &str) -> String {
     format!(r#"{{"t":"msg","msg":{{"Entry":{{"seq":{seq},"tx":{tx_json}}}}}}}"#)
 }
 
+/// The `Rebase` frame around a shared serialized document JSON, built only while holding the
+/// server-wide `base_sends` permit so stale hellos never duplicate the board in peer outboxes
+/// (TD-4). A test checks it equals what serde writes.
+pub fn rebase_frame(doc_json: &str, seq: u64, decided_below: u64) -> String {
+    format!(
+        r#"{{"t":"msg","msg":{{"Rebase":{{"doc":{doc_json},"seq":{seq},"decided_below":{decided_below}}}}}}}"#
+    )
+}
+
 pub struct LinkRow {
     pub hash: String,
     pub board: String,
@@ -224,8 +234,28 @@ pub struct Store {
     bytes: Arc<AtomicU64>,
 }
 
+/// What deleting a board or session removed, so callers can close live connections (`TD-54`).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DeletedBoard {
+    /// Whether the board or session existed and was deleted.
+    pub deleted: bool,
+    /// What kind of room it was (`Board` or `Session`), if it existed.
+    pub kind: Option<RoomKind>,
+    /// Link hashes that belonged to the deleted room itself (for a board: both its own links and
+    /// any grant links on it; for a session: every session link, to close connections everywhere).
+    pub own_links: Vec<String>,
+    /// `(session_or_board, link_hash)` pairs whose grants were removed or revoked: for a deleted
+    /// board, `(session, link_hash)` of grants that pointed at it; for a deleted session,
+    /// `(target_board, link_hash)` of every grant link revoked on its target boards.
+    pub revoked_grants: Vec<(String, String)>,
+}
+
+/// How long a grant with no live `Tab` (removed tab or TD-62 orphan) is kept before
+/// housekeeping deletes it (sessions spec §3.7, TD-55): 30 days.
+pub const GRANT_RETENTION_S: i64 = 30 * 24 * 3600;
+
 /// Database schema version. Each step in `migrate` takes the database one version forward.
-const SCHEMA_VERSION: i64 = DOORS_WRITER;
+const SCHEMA_VERSION: i64 = GRANT_SWEEP;
 
 /// The reader of feedback #56, #59 and #60 (a scene name up to 48 characters, a comment's side,
 /// a stroke's colour as a field): deployed as ce1ec0c.
@@ -264,6 +294,11 @@ const DOORS_READER: i64 = 18;
 /// docs/specs/doorman-doors.md §4.2). No SQL; floor moves to [`DOORS_READER`] (18), so v17 and
 /// older refuse to start and R1 (v18) opens v19 untouched on rollback.
 const DOORS_WRITER: i64 = 19;
+/// Housekeeping for removed-tab and TD-62 orphan session grants (sessions spec §3.7, TD-55):
+/// adds nullable `unreferenced_since INTEGER` to `session_grants`. Additive: v18 and v19 servers
+/// never read this column and `INSERT INTO session_grants` leaves it NULL, so `compat_floor`
+/// stays at [`DOORS_READER`] (18).
+const GRANT_SWEEP: i64 = 20;
 
 /// What the step from `from` to `from + 1` asks of an older server (spec §9, docs/deploy.md
 /// "Rollbacks").
@@ -310,6 +345,7 @@ fn step(from: i64) -> Step {
         f if f + 1 == DOORS_WRITER => Step::NeedsReader {
             reader: DOORS_READER,
         },
+        f if f + 1 == GRANT_SWEEP => Step::Additive,
         _ => Step::Breaking,
     }
 }
@@ -466,6 +502,22 @@ fn migrate(conn: &Connection, from: i64, to: i64) -> Result<(), StoreError> {
             // reader (`DOORS_READER`, R1) loads them untouched and v17 and older refuse to start:
             // the floor is 18 (`Step::NeedsReader { reader: 18 }`).
             f if f + 1 == DOORS_WRITER => {}
+            // v19 → v20 (`GRANT_SWEEP`): additive `unreferenced_since` column on `session_grants`
+            // for 30-day removed-tab and TD-62 orphan grant housekeeping (sessions spec §3.7,
+            // TD-55). Floor stays at 18 so v18/v19 servers open v20 cleanly on rollback.
+            f if f + 1 == GRANT_SWEEP => {
+                // A database that went forward and back (a rollback) may have the column already.
+                let has_col: bool = t.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM pragma_table_info('session_grants') WHERE name = 'unreferenced_since')",
+                    [],
+                    |r| r.get(0),
+                )?;
+                if !has_col {
+                    t.execute_batch(
+                        "ALTER TABLE session_grants ADD COLUMN unreferenced_since INTEGER;",
+                    )?;
+                }
+            }
             other => {
                 return Err(StoreError::Corrupt(format!(
                     "no migration from schema {other}"
@@ -770,7 +822,7 @@ impl Store {
         self.with(move |c| {
             let t = c.transaction()?;
             let w = write_grant(&t, &g)?;
-            if w == GrantWrite::Written {
+            if matches!(w, GrantWrite::Written | GrantWrite::Existing(_)) {
                 t.commit()?;
             }
             Ok(w)
@@ -1339,6 +1391,240 @@ impl Store {
         })
         .await
     }
+
+    /// Delete a board or a session cleanly in a single transaction under `PRAGMA foreign_keys = ON`
+    /// (`TD-54`, sessions spec §3.7).
+    ///
+    /// - Deleting a **board** removes every `session_grants` row pointing at it, its ops,
+    ///   rejections, clients, client_seqs, links (including grant links), and the `boards` row.
+    /// - Deleting a **session** revokes every grant's `links` row on its target board (cascading
+    ///   if needed) before deleting `session_grants` and the session's own tables.
+    ///
+    /// Returns the deleted/revoked link hashes so callers can close live connections in open rooms.
+    #[allow(
+        dead_code,
+        reason = "TD-54 deletion primitive ready for §9a expiry / owner delete"
+    )]
+    pub async fn delete_board(&self, board: String, now: i64) -> Result<DeletedBoard, StoreError> {
+        self.with(move |c| {
+            let t = c.transaction()?;
+            let kind: Option<String> = t
+                .query_row("SELECT kind FROM boards WHERE id = ?1", [&board], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            let Some(kind) = kind else {
+                return Ok(DeletedBoard::default());
+            };
+            let kind = parse_kind(&kind)?;
+            let own_links: Vec<String> = {
+                let mut stmt = t.prepare("SELECT hash FROM links WHERE board = ?1")?;
+                stmt.query_map([&board], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?
+            };
+            let mut revoked_grants = Vec::new();
+            match kind {
+                RoomKind::Board => {
+                    {
+                        let mut stmt = t.prepare(
+                            "SELECT session, link_hash FROM session_grants WHERE board = ?1",
+                        )?;
+                        for row in stmt.query_map([&board], |r| Ok((r.get(0)?, r.get(1)?)))? {
+                            revoked_grants.push(row?);
+                        }
+                    }
+                    t.execute("DELETE FROM session_grants WHERE board = ?1", [&board])?;
+                    t.execute("DELETE FROM session_grants WHERE session = ?1", [&board])?;
+                }
+                RoomKind::Session => {
+                    let grants: Vec<(String, String)> = {
+                        let mut stmt = t.prepare(
+                            "SELECT board, link_hash FROM session_grants WHERE session = ?1",
+                        )?;
+                        stmt.query_map([&board], |r| Ok((r.get(0)?, r.get(1)?)))?
+                            .collect::<Result<_, _>>()?
+                    };
+                    for (target_board, link_hash) in grants {
+                        let hashes: Vec<String> = {
+                            let mut stmt = t.prepare(
+                                "WITH RECURSIVE sub(hash) AS (
+                                   SELECT ?1
+                                   UNION SELECT l.hash FROM links l JOIN sub ON l.minted_by = sub.hash
+                                 )
+                                 SELECT hash FROM sub",
+                            )?;
+                            stmt.query_map([&link_hash], |r| r.get(0))?
+                                .collect::<Result<_, _>>()?
+                        };
+                        for h in hashes {
+                            t.execute(
+                                "UPDATE links SET revoked_at = ?1 WHERE hash = ?2 AND revoked_at IS NULL",
+                                params![now, h],
+                            )?;
+                            revoked_grants.push((target_board.clone(), h));
+                        }
+                    }
+                    t.execute("DELETE FROM session_grants WHERE session = ?1", [&board])?;
+                    t.execute("DELETE FROM session_grants WHERE board = ?1", [&board])?;
+                }
+            }
+            t.execute("DELETE FROM ops WHERE board = ?1", [&board])?;
+            t.execute("DELETE FROM rejections WHERE board = ?1", [&board])?;
+            t.execute("DELETE FROM clients WHERE board = ?1", [&board])?;
+            t.execute("DELETE FROM client_seqs WHERE board = ?1", [&board])?;
+            // Break self-referencing `minted_by` foreign keys on this board before deleting links.
+            t.execute("UPDATE links SET minted_by = NULL WHERE board = ?1", [&board])?;
+            t.execute("DELETE FROM links WHERE board = ?1", [&board])?;
+            t.execute("DELETE FROM boards WHERE id = ?1", [&board])?;
+            t.commit()?;
+            Ok(DeletedBoard {
+                deleted: true,
+                kind: Some(kind),
+                own_links,
+                revoked_grants,
+            })
+        })
+        .await
+    }
+
+    /// Session ids that currently hold at least one row in `session_grants`.
+    pub async fn sessions_with_grants(&self) -> Result<Vec<String>, StoreError> {
+        self.read(|c| {
+            let mut stmt = c.prepare("SELECT DISTINCT session FROM session_grants")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
+    /// Housekeeping pass over `session_grants` given each session's live `(board, grant_id)` tabs
+    /// (sessions spec §3.7, TD-55, TD-62).
+    ///
+    /// - Grants referenced by a live `Tab` have `unreferenced_since` cleared (`NULL`).
+    /// - Grants not referenced by any live `Tab` (removed tab or TD-62 orphan) get
+    ///   `unreferenced_since = now` on first sighting; once `now - unreferenced_since >= grace_s`,
+    ///   the `session_grants` row is deleted and its `links` row is deleted (or revoked if any
+    ///   child link exists) in the same transaction.
+    ///
+    /// Returns `(board, link_hash)` for every swept grant so callers can send `Revoke` to open
+    /// board rooms.
+    pub async fn sweep_session_grants_with(
+        &self,
+        live_by_session: HashMap<String, HashSet<(String, String)>>,
+        now: i64,
+        grace_s: i64,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        if live_by_session.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.with(move |c| {
+            let t = c.transaction()?;
+            let mut swept = Vec::new();
+            for (session, live) in &live_by_session {
+                let rows: Vec<(String, String, String, Option<i64>)> = {
+                    let mut stmt = t.prepare(
+                        "SELECT grant_id, board, link_hash, unreferenced_since
+                         FROM session_grants WHERE session = ?1",
+                    )?;
+                    stmt.query_map([session], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                        .collect::<Result<_, _>>()?
+                };
+                for (grant_id, board, link_hash, unref) in rows {
+                    if live.contains(&(board.clone(), grant_id.clone())) {
+                        if unref.is_some() {
+                            t.execute(
+                                "UPDATE session_grants SET unreferenced_since = NULL
+                                 WHERE session = ?1 AND grant_id = ?2",
+                                params![session, grant_id],
+                            )?;
+                        }
+                        continue;
+                    }
+                    match unref {
+                        Some(since) if now.saturating_sub(since) >= grace_s => {
+                            t.execute(
+                                "DELETE FROM session_grants WHERE session = ?1 AND grant_id = ?2",
+                                params![session, grant_id],
+                            )?;
+                            // Grants can never mint child links (spec §3.5), so deleting the
+                            // links row drops stale "Session: …" rows from the board's Share list;
+                            // fall back to revoking if any child or other grant references it.
+                            let referenced: bool = t.query_row(
+                                "SELECT EXISTS (SELECT 1 FROM links WHERE minted_by = ?1)
+                                     OR EXISTS (SELECT 1 FROM session_grants WHERE link_hash = ?1)",
+                                [&link_hash],
+                                |r| r.get(0),
+                            )?;
+                            if referenced {
+                                t.execute(
+                                    "UPDATE links SET revoked_at = ?1 WHERE hash = ?2 AND revoked_at IS NULL",
+                                    params![now, link_hash],
+                                )?;
+                            } else {
+                                t.execute("DELETE FROM links WHERE hash = ?1", [&link_hash])?;
+                            }
+                            swept.push((board, link_hash));
+                        }
+                        Some(_) => {}
+                        None => {
+                            t.execute(
+                                "UPDATE session_grants SET unreferenced_since = ?3
+                                 WHERE session = ?1 AND grant_id = ?2",
+                                params![session, grant_id, now],
+                            )?;
+                        }
+                    }
+                }
+            }
+            t.commit()?;
+            Ok(swept)
+        })
+        .await
+    }
+
+    /// Standalone housekeeping sweep that loads each session's stored document read-only (for
+    /// tests or offline runs; the live server uses `sessions::sweep_grants` so open session rooms
+    /// are queried in memory without reloading them).
+    #[allow(dead_code, reason = "standalone sweep helper used by store tests")]
+    pub async fn sweep_session_grants(
+        &self,
+        now: i64,
+        grace_s: i64,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        let sessions = self.sessions_with_grants().await?;
+        let quota = Quota {
+            max_log_ops: 100_000,
+            max_log_bytes: 20 * 1024 * 1024,
+            ..Quota::default()
+        };
+        let caps = LoadCaps {
+            ops: quota.max_log_ops,
+            bytes: quota.max_log_bytes,
+            clients: quota.max_clients,
+            rejections: quota.max_rejections,
+        };
+        let mut live_by_session = HashMap::new();
+        for session in sessions {
+            if let Ok(Some(loaded)) = self.load_board(session.clone(), caps, quota).await {
+                let live = loaded
+                    .authority
+                    .doc()
+                    .iter_live()
+                    .filter_map(|(_, r)| match r {
+                        mapcro_schema::Record::Tab(t) => {
+                            Some((t.board.0.clone(), t.grant.0.clone()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                live_by_session.insert(session, live);
+            }
+        }
+        self.sweep_session_grants_with(live_by_session, now, grace_s)
+            .await
+    }
 }
 
 /// `add_grant`'s body, in the caller's transaction.
@@ -1373,6 +1659,12 @@ fn write_grant(t: &rusqlite::Transaction<'_>, g: &NewGrant) -> Result<GrantWrite
         )
         .optional()?;
     if let Some(id) = existing {
+        // Re-adding a board through an existing live grant refreshes its housekeeping marker.
+        t.execute(
+            "UPDATE session_grants SET unreferenced_since = NULL
+             WHERE session = ?1 AND grant_id = ?2 AND unreferenced_since IS NOT NULL",
+            params![g.session, id],
+        )?;
         return Ok(GrantWrite::Existing(id));
     }
     if held as u64 >= g.max_live {
@@ -1498,6 +1790,30 @@ mod tests {
         })
         .expect("json");
         assert_eq!(entry_frame(42, &json), serde);
+    }
+
+    #[test]
+    fn rebase_frames_match_what_serde_writes() {
+        use mapcro_engine::ServerMsg;
+        use mapcro_engine::wire::WireOut;
+        let mut n = 0;
+        let doc = mapcro_schema::genesis(
+            || {
+                n += 1;
+                mapcro_schema::RecordId(n)
+            },
+            "Rebase",
+        );
+        let json = serde_json::to_string(&doc).expect("json");
+        let serde = serde_json::to_string(&WireOut::Msg {
+            msg: ServerMsg::Rebase {
+                doc,
+                seq: 123,
+                decided_below: 7,
+            },
+        })
+        .expect("json");
+        assert_eq!(rebase_frame(&json, 123, 7), serde);
     }
 
     #[test]
@@ -3089,12 +3405,11 @@ mod tests {
             FieldValue, MoreValue, Op, Record, RecordId, RowId, SceneState, TxKind,
         };
         let (v, floor) = (DOORS_WRITER.to_string(), DOORS_READER.to_string());
-        assert_eq!(SCHEMA_VERSION, DOORS_WRITER);
         assert_eq!(compat_floor(DOORS_WRITER), DOORS_READER);
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("db.sqlite");
         {
-            let store = Store::open(&path).expect("create at v19");
+            let store = Store::open_at(&path, DOORS_WRITER).expect("create at v19");
             assert_eq!(
                 (meta(&path, "schema_version"), meta(&path, "compat_floor")),
                 (Some(v.clone()), Some(floor.clone()))
@@ -3227,7 +3542,7 @@ mod tests {
         let v18_path = dir.path().join("v18.sqlite");
         Store::open_at(&v18_path, DOORS_READER).expect("create v18");
         assert_eq!(meta(&v18_path, "compat_floor").as_deref(), Some("16"));
-        Store::open(&v18_path).expect("migrate v18 -> v19");
+        Store::open_at(&v18_path, DOORS_WRITER).expect("migrate v18 -> v19");
         assert_eq!(
             (
                 meta(&v18_path, "schema_version"),
@@ -3240,7 +3555,7 @@ mod tests {
         let v17_path = dir.path().join("v17.sqlite");
         Store::open_at(&v17_path, PHASE5_WRITER_B).expect("create v17");
         assert_eq!(meta(&v17_path, "compat_floor").as_deref(), Some("16"));
-        Store::open(&v17_path).expect("migrate v17 -> v19");
+        Store::open_at(&v17_path, DOORS_WRITER).expect("migrate v17 -> v19");
         assert_eq!(
             (
                 meta(&v17_path, "schema_version"),
@@ -3248,6 +3563,531 @@ mod tests {
             ),
             (Some(v), Some(floor))
         );
+    }
+
+    /// Store v20 (`GRANT_SWEEP`, TD-55): additive `session_grants.unreferenced_since` column,
+    /// keeping `compat_floor` at 18 so v18 and v19 servers open v20 untouched on rollback, and
+    /// migrating idempotently even if the column already exists.
+    #[test]
+    fn v20_grant_sweep_keeps_floor_18_and_is_additive() {
+        let (v, floor) = (GRANT_SWEEP.to_string(), DOORS_READER.to_string());
+        assert_eq!(SCHEMA_VERSION, GRANT_SWEEP);
+        assert_eq!(compat_floor(GRANT_SWEEP), DOORS_READER);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("db.sqlite");
+        Store::open(&path).expect("create at v20");
+        assert_eq!(
+            (meta(&path, "schema_version"), meta(&path, "compat_floor")),
+            (Some(v.clone()), Some(floor.clone()))
+        );
+        // v18 and v19 open v20 untouched; v17 and older refuse.
+        let c = Connection::open(&path).expect("open");
+        reconcile(&c, DOORS_WRITER).expect("v19 opens v20 on rollback");
+        reconcile(&c, DOORS_READER).expect("v18 opens v20 on rollback");
+        for older in 5..DOORS_READER {
+            assert!(
+                matches!(reconcile(&c, older), Err(StoreError::Corrupt(_))),
+                "v{older} is below floor 18 and must refuse v20"
+            );
+        }
+        let has_col: bool = c
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info('session_grants') WHERE name = 'unreferenced_since')",
+                [],
+                |r| r.get(0),
+            )
+            .expect("pragma");
+        assert!(has_col);
+        drop(c);
+        assert_eq!(
+            (meta(&path, "schema_version"), meta(&path, "compat_floor")),
+            (Some(v.clone()), Some(floor.clone())),
+            "v18/v19 rollback preserved v20 + floor 18"
+        );
+        // v19 migrates forward to v20 keeping floor 18, and re-running the step when the column
+        // already exists is idempotent.
+        let v19 = dir.path().join("v19.sqlite");
+        Store::open_at(&v19, DOORS_WRITER).expect("create v19");
+        assert_eq!(meta(&v19, "compat_floor").as_deref(), Some("18"));
+        Store::open(&v19).expect("migrate v19 -> v20");
+        assert_eq!(
+            (meta(&v19, "schema_version"), meta(&v19, "compat_floor")),
+            (Some(v.clone()), Some(floor.clone()))
+        );
+        // Simulate schema_version rewound to 19 with the column already present.
+        Connection::open(&v19)
+            .expect("open")
+            .execute(
+                "UPDATE meta SET value = '19' WHERE key = 'schema_version'",
+                [],
+            )
+            .expect("rewind");
+        Store::open(&v19).expect("idempotent v19 -> v20");
+        assert_eq!(
+            (meta(&v19, "schema_version"), meta(&v19, "compat_floor")),
+            (Some(v), Some(floor))
+        );
+    }
+
+    /// TD-54: `delete_board` deletes a board (and its session_grants, links, ops, rejections,
+    /// clients, client_seqs) or a session (revoking every grant's links row on target boards
+    /// before removing the session) cleanly in one transaction under `PRAGMA foreign_keys = ON`.
+    #[tokio::test]
+    async fn delete_board_and_delete_session_respect_foreign_keys_and_revoke_grants() {
+        use mapcro_schema::{BoardId, GrantId, RecordId};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("db.sqlite")).expect("open");
+        let mut n = 0u128;
+        let mut id = || {
+            n += 1;
+            RecordId(n)
+        };
+
+        let b1_owner = crate::links::hash("b1-owner");
+        let b1_edit = crate::links::hash("b1-edit");
+        let b2_owner = crate::links::hash("b2-owner");
+        let s_owner = crate::links::hash("s-owner");
+        let s_edit = crate::links::hash("s-edit");
+        store
+            .create_board(
+                "b1".into(),
+                mapcro_schema::genesis(&mut id, "B1"),
+                b1_owner.clone(),
+                10,
+                10,
+                u64::MAX,
+            )
+            .await
+            .expect("b1");
+        store
+            .create_board(
+                "b2".into(),
+                mapcro_schema::genesis(&mut id, "B2"),
+                b2_owner.clone(),
+                10,
+                10,
+                u64::MAX,
+            )
+            .await
+            .expect("b2");
+        assert!(
+            store
+                .add_link(
+                    b1_edit.clone(),
+                    "b1".into(),
+                    LinkRole::Edit,
+                    "e".into(),
+                    b1_owner.clone(),
+                    11
+                )
+                .await
+                .expect("b1 edit")
+        );
+        // Populate ops, rejections, clients, client_seqs on b1 so every FK table is exercised.
+        let (codec, stored) = codec::encode(b"{}");
+        store
+            .commit(
+                "b1".into(),
+                vec![
+                    Write::Op {
+                        seq: 1,
+                        codec,
+                        stored,
+                    },
+                    Write::Client {
+                        client: ClientId(1),
+                        secret_hash: [7u8; 32],
+                    },
+                    Write::Rejection {
+                        client: ClientId(1),
+                        cseq: 0,
+                        reason: Reject::EmptyTx,
+                    },
+                    Write::PruneRejections {
+                        client: ClientId(1),
+                        below: 0,
+                        next_cseq: 1,
+                    },
+                ],
+            )
+            .await
+            .expect("b1 writes");
+
+        let g1_hash = crate::links::hash("g1-tok");
+        let g2_hash = crate::links::hash("g2-tok");
+        let s_doc = mapcro_schema::session_genesis(
+            &mut id,
+            "Scrim",
+            &[
+                (BoardId("b1".into()), GrantId("grant1".into()), "G1".into()),
+                (BoardId("b2".into()), GrantId("grant2".into()), "G2".into()),
+            ],
+        );
+        assert_eq!(
+            store
+                .create_room(
+                    RoomKind::Session,
+                    "s1".into(),
+                    s_doc,
+                    s_owner.clone(),
+                    12,
+                    10,
+                    u64::MAX,
+                    Some(NewGrant {
+                        session: "s1".into(),
+                        grant_id: "grant1".into(),
+                        board: "b1".into(),
+                        link_hash: g1_hash.clone(),
+                        role: LinkRole::Edit,
+                        label: "Session: Scrim".into(),
+                        minted_by: b1_edit.clone(),
+                        added_by: s_owner.clone(),
+                        now: 12,
+                        max_live: 100,
+                        max_per_board: 50,
+                    }),
+                )
+                .await
+                .expect("s1"),
+            GrantWrite::Written
+        );
+        assert_eq!(
+            store
+                .add_grant(NewGrant {
+                    session: "s1".into(),
+                    grant_id: "grant2".into(),
+                    board: "b2".into(),
+                    link_hash: g2_hash.clone(),
+                    role: LinkRole::View,
+                    label: "Session: Scrim".into(),
+                    minted_by: b2_owner.clone(),
+                    added_by: s_owner.clone(),
+                    now: 13,
+                    max_live: 100,
+                    max_per_board: 50,
+                })
+                .await
+                .expect("g2"),
+            GrantWrite::Written
+        );
+        assert!(
+            store
+                .add_link(
+                    s_edit.clone(),
+                    "s1".into(),
+                    LinkRole::Edit,
+                    "se".into(),
+                    s_owner.clone(),
+                    14
+                )
+                .await
+                .expect("s1 edit")
+        );
+
+        // 1. Delete board b1: succeeds despite b1's minted_by chain, ops/rejections/clients/
+        //    client_seqs, and session s1's grant pointing at it.
+        let del_b1 = store.delete_board("b1".into(), 100).await.expect("del b1");
+        assert!(del_b1.deleted);
+        assert_eq!(del_b1.kind, Some(RoomKind::Board));
+        assert!(del_b1.own_links.contains(&b1_owner));
+        assert!(del_b1.own_links.contains(&b1_edit));
+        assert!(del_b1.own_links.contains(&g1_hash));
+        assert_eq!(del_b1.revoked_grants, vec![("s1".into(), g1_hash.clone())]);
+        assert!(
+            store
+                .grant("s1".into(), "grant1".into())
+                .await
+                .expect("g")
+                .is_none()
+        );
+        assert!(store.link(b1_owner).await.expect("l").is_none());
+        assert!(store.link(g1_hash).await.expect("l").is_none());
+        // Deleting again is a clean no-op.
+        assert!(
+            !store
+                .delete_board("b1".into(), 101)
+                .await
+                .expect("noop")
+                .deleted
+        );
+
+        // 2. Delete session s1: revokes g2's links row on b2 BEFORE deleting s1 and its grants,
+        //    leaving b2 itself intact.
+        let del_s1 = store.delete_board("s1".into(), 200).await.expect("del s1");
+        assert!(del_s1.deleted);
+        assert_eq!(del_s1.kind, Some(RoomKind::Session));
+        assert!(del_s1.own_links.contains(&s_owner));
+        assert!(del_s1.own_links.contains(&s_edit));
+        assert_eq!(del_s1.revoked_grants, vec![("b2".into(), g2_hash.clone())]);
+        assert!(
+            store
+                .grant("s1".into(), "grant2".into())
+                .await
+                .expect("g")
+                .is_none()
+        );
+        assert!(store.link(s_owner).await.expect("s").is_none());
+        // b2 still exists and g2's links row on b2 is now revoked!
+        let g2_row = store
+            .link(g2_hash)
+            .await
+            .expect("g2")
+            .expect("row stays revoked");
+        assert!(g2_row.revoked);
+        assert!(
+            !store
+                .link(b2_owner)
+                .await
+                .expect("b2")
+                .expect("live")
+                .revoked
+        );
+    }
+
+    /// TD-55 + TD-62: removed-tab and orphan grants are kept for 30 days (undo restores access
+    /// and clears `unreferenced_since`), and swept together with their `links` rows once past
+    /// 30 days so undo reads "No access" and the board's Share list drops them.
+    #[tokio::test]
+    async fn sweep_session_grants_retains_for_30_days_then_sweeps_removed_and_orphan_grants() {
+        use mapcro_schema::{BoardId, GrantId, Op, Record, RecordId, TxKind};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("db.sqlite")).expect("open");
+        let mut n = 0u128;
+        let mut id = || {
+            n += 1;
+            RecordId(n)
+        };
+
+        let b_owner = crate::links::hash("bo");
+        store
+            .create_board(
+                "b".into(),
+                mapcro_schema::genesis(&mut id, "Board"),
+                b_owner.clone(),
+                1,
+                10,
+                u64::MAX,
+            )
+            .await
+            .expect("board");
+
+        let s_owner = crate::links::hash("so");
+        let live_hash = crate::links::hash("g-live");
+        let removed_hash = crate::links::hash("g-removed");
+        let restored_hash = crate::links::hash("g-restored");
+        let orphan_hash = crate::links::hash("g-orphan");
+
+        let s_doc = mapcro_schema::session_genesis(
+            &mut id,
+            "S",
+            &[
+                (BoardId("b".into()), GrantId("g_live".into()), "Live".into()),
+                (
+                    BoardId("b".into()),
+                    GrantId("g_removed".into()),
+                    "Removed".into(),
+                ),
+                (
+                    BoardId("b".into()),
+                    GrantId("g_restored".into()),
+                    "Restored".into(),
+                ),
+            ],
+        );
+        let tab_id = |doc: &Doc, gid: &str| {
+            doc.iter_live()
+                .find_map(|(rid, r)| match r {
+                    Record::Tab(t) if t.grant.0 == gid => Some(rid),
+                    _ => None,
+                })
+                .expect("tab")
+        };
+        let removed_tab = tab_id(&s_doc, "g_removed");
+        let restored_tab = tab_id(&s_doc, "g_restored");
+
+        assert_eq!(
+            store
+                .create_room(
+                    RoomKind::Session,
+                    "s".into(),
+                    s_doc,
+                    s_owner.clone(),
+                    1,
+                    10,
+                    u64::MAX,
+                    Some(NewGrant {
+                        session: "s".into(),
+                        grant_id: "g_live".into(),
+                        board: "b".into(),
+                        link_hash: live_hash.clone(),
+                        role: LinkRole::Edit,
+                        label: "Session: S".into(),
+                        minted_by: b_owner.clone(),
+                        added_by: s_owner.clone(),
+                        now: 1,
+                        max_live: 100,
+                        max_per_board: 50,
+                    }),
+                )
+                .await
+                .expect("session"),
+            GrantWrite::Written
+        );
+        // Add three distinct links to mint distinct grants (add_grant deduplicates same minted_by+role).
+        for (gid, h, tag) in [
+            ("g_removed", &removed_hash, "m1"),
+            ("g_restored", &restored_hash, "m2"),
+            ("g_orphan", &orphan_hash, "m3"),
+        ] {
+            let m = crate::links::hash(tag);
+            assert!(
+                store
+                    .add_link(
+                        m.clone(),
+                        "b".into(),
+                        LinkRole::Edit,
+                        tag.into(),
+                        b_owner.clone(),
+                        2
+                    )
+                    .await
+                    .expect("mint")
+            );
+            assert_eq!(
+                store
+                    .add_grant(NewGrant {
+                        session: "s".into(),
+                        grant_id: gid.into(),
+                        board: "b".into(),
+                        link_hash: h.clone(),
+                        role: LinkRole::Edit,
+                        label: "Session: S".into(),
+                        minted_by: m,
+                        added_by: s_owner.clone(),
+                        now: 2,
+                        max_live: 100,
+                        max_per_board: 50,
+                    })
+                    .await
+                    .expect("grant"),
+                GrantWrite::Written
+            );
+        }
+
+        // Remove `g_removed` and `g_restored` tabs (leaving `g_live` live and `g_orphan` with no tab at all).
+        let del_tx = Tx {
+            client: ClientId(1),
+            cseq: 0,
+            kind: TxKind::Edit,
+            ops: vec![
+                Op::Delete { id: removed_tab },
+                Op::Delete { id: restored_tab },
+            ],
+        };
+        let (c1, s1) = codec::encode(&serde_json::to_vec(&del_tx).expect("json"));
+        store
+            .commit(
+                "s".into(),
+                vec![Write::Op {
+                    seq: 1,
+                    codec: c1,
+                    stored: s1,
+                }],
+            )
+            .await
+            .expect("del");
+
+        let t0 = 1_700_000_000i64;
+        // Day 0 sweep: marks removed + restored + orphan with unreferenced_since = t0; deletes nothing.
+        assert!(
+            store
+                .sweep_session_grants(t0, GRANT_RETENTION_S)
+                .await
+                .expect("day 0")
+                .is_empty()
+        );
+        // Day 29 sweep: still inside 30-day window; all grants stay intact.
+        assert!(
+            store
+                .sweep_session_grants(t0 + GRANT_RETENTION_S - 1, GRANT_RETENTION_S)
+                .await
+                .expect("day 29")
+                .is_empty()
+        );
+        // Undo restores `g_restored` before day 30 -> sweep clears its `unreferenced_since`!
+        let restore_tx = Tx {
+            client: ClientId(1),
+            cseq: 1,
+            kind: TxKind::Undo { of: 0 },
+            ops: vec![Op::Restore { id: restored_tab }],
+        };
+        let (c2, s2) = codec::encode(&serde_json::to_vec(&restore_tx).expect("json"));
+        store
+            .commit(
+                "s".into(),
+                vec![Write::Op {
+                    seq: 2,
+                    codec: c2,
+                    stored: s2,
+                }],
+            )
+            .await
+            .expect("restore");
+        assert!(
+            store
+                .sweep_session_grants(t0 + GRANT_RETENTION_S - 1, GRANT_RETENTION_S)
+                .await
+                .expect("pre-30 after restore")
+                .is_empty()
+        );
+
+        // Day 30 sweep: `g_removed` and `g_orphan` are swept (grants + links rows deleted);
+        // `g_live` and `g_restored` stay!
+        let mut swept = store
+            .sweep_session_grants(t0 + GRANT_RETENTION_S, GRANT_RETENTION_S)
+            .await
+            .expect("day 30");
+        swept.sort();
+        let mut expected = vec![
+            ("b".into(), removed_hash.clone()),
+            ("b".into(), orphan_hash.clone()),
+        ];
+        expected.sort();
+        assert_eq!(swept, expected);
+        assert!(
+            store
+                .grant("s".into(), "g_live".into())
+                .await
+                .expect("g")
+                .is_some()
+        );
+        assert!(
+            store
+                .grant("s".into(), "g_restored".into())
+                .await
+                .expect("g")
+                .is_some()
+        );
+        assert!(
+            store
+                .grant("s".into(), "g_removed".into())
+                .await
+                .expect("g")
+                .is_none()
+        );
+        assert!(
+            store
+                .grant("s".into(), "g_orphan".into())
+                .await
+                .expect("g")
+                .is_none()
+        );
+        assert!(store.link(live_hash).await.expect("l").is_some());
+        assert!(store.link(restored_hash).await.expect("l").is_some());
+        assert!(store.link(removed_hash).await.expect("l").is_none());
+        assert!(store.link(orphan_hash).await.expect("l").is_none());
     }
 
     /// A session's listed links say they're a session's, as `link` does (security review of

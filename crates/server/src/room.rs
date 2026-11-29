@@ -88,6 +88,11 @@ pub enum RoomCmd {
         grant: String,
         reply: oneshot::Sender<bool>,
     },
+    /// A session's room: all `(board, grant)` pairs currently referenced by live `Tab` records
+    /// (TD-55 housekeeping).
+    LiveTabGrants {
+        reply: oneshot::Sender<std::collections::HashSet<(String, String)>>,
+    },
     /// Unload now if nobody is in the room (the server is at its open-room or memory cap).
     Unload,
 }
@@ -173,10 +178,31 @@ pub enum Out {
     /// Stream log entries `from..=to` here, reading them from storage (every one is durable by
     /// the time this is queued).
     CatchUp { from: u64, to: u64 },
-    /// A frame that may be big (a rebase: the whole board). Not counted against the outbox's
-    /// byte cap, which would drop the client for it on every reconnect; the socket sends it under
-    /// the server-wide cap on big frames in flight instead.
-    Large(Arc<str>),
+    /// A rebase: the whole board at `seq` as shared serialized JSON (`Arc<str>`), so concurrent
+    /// stale hellos share one copy instead of duplicating it per peer (TD-4). Not counted against
+    /// the per-peer outbox byte cap (which would drop clients on >4 MiB boards); counted once in
+    /// the room's memory weight, and serialized into the wire frame in `ws.rs` only while holding
+    /// a `base_sends` permit.
+    Rebase {
+        doc: Arc<str>,
+        seq: u64,
+        decided_below: u64,
+    },
+}
+
+/// An engine outbox item prepared during `apply` (before any later `Submit` in the same batch
+/// mutates `authority.doc()`), to be delivered after the batch commits.
+enum Prepared {
+    Msg(ServerMsg),
+    CatchUp {
+        from: u64,
+        to: u64,
+    },
+    Rebase {
+        doc: Arc<str>,
+        seq: u64,
+        decided_below: u64,
+    },
 }
 
 fn frame(out: &WireOut) -> Arc<str> {
@@ -229,7 +255,7 @@ impl Peer {
     fn offer(&self, item: Out) -> bool {
         let size = match &item {
             Out::Frame(f) => f.len(),
-            Out::Closed(_) | Out::CatchUp { .. } | Out::Large(_) => 0,
+            Out::Closed(_) | Out::CatchUp { .. } | Out::Rebase { .. } => 0,
         };
         if self.queued.load(Ordering::Relaxed) + size > OUTBOX_BYTES {
             return false;
@@ -278,6 +304,10 @@ struct Room {
     /// The last snapshot handed to a fresh client: the log position it's at and the document as
     /// JSON, or `None` if it was over `SNAPSHOT_MAX_BYTES`. Its size counts in the room's weight.
     snapshot: Option<(u64, Option<Arc<str>>)>,
+    /// Shared serialized rebase snapshots still held by peer outboxes (weak refs so memory frees
+    /// once the last peer finishes sending, while `publish_weight` counts any in-flight rebase
+    /// snapshot not already counted by `self.snapshot`, including docs over `SNAPSHOT_MAX_BYTES`).
+    rebase_docs: Vec<(u64, std::sync::Weak<str>)>,
     /// The log position the stored base document is at (the last compaction).
     base_seq: u64,
     /// After a failed compaction, the log length to try again at (so a persistent failure
@@ -559,6 +589,7 @@ impl Rooms {
             last_flush: None,
             unload: false,
             snapshot: None,
+            rebase_docs: Vec::new(),
             base_seq,
             compact_retry_at: 0,
             compaction: self.compaction,
@@ -713,6 +744,48 @@ impl Rooms {
         }
     }
 
+    /// If `session`'s room is currently open, return the `(board, grant)` pairs referenced by its
+    /// live `Tab` records without reloading idle rooms from storage (TD-55).
+    pub async fn live_tab_grants(
+        &self,
+        session: &str,
+    ) -> Option<std::collections::HashSet<(String, String)>> {
+        let room = self.lookup(session)?;
+        let (reply, rx) = oneshot::channel();
+        room.send(RoomCmd::LiveTabGrants { reply }).await.ok()?;
+        rx.await.ok()
+    }
+
+    /// Close live connections and unload rooms affected by `Store::delete_board` (`TD-54`).
+    #[allow(
+        dead_code,
+        reason = "TD-54 room teardown helper for §9a expiry / owner delete"
+    )]
+    pub fn close_deleted(&self, id: &str, deleted: &crate::store::DeletedBoard) {
+        if !deleted.deleted {
+            return;
+        }
+        match deleted.kind {
+            Some(crate::store::RoomKind::Session) => {
+                if !deleted.own_links.is_empty() {
+                    self.revoke_everywhere(&deleted.own_links);
+                }
+                for (target_board, link_hash) in &deleted.revoked_grants {
+                    self.revoke_in(target_board, vec![link_hash.clone()]);
+                }
+            }
+            Some(crate::store::RoomKind::Board) if !deleted.own_links.is_empty() => {
+                self.revoke_in(id, deleted.own_links.clone());
+            }
+            Some(crate::store::RoomKind::Board) | None => {}
+        }
+        if let Some(room) = self.lookup(id) {
+            tokio::spawn(async move {
+                let _ = room.send(RoomCmd::Unload).await;
+            });
+        }
+    }
+
     pub fn open_count(&self) -> usize {
         self.registry()
             .open
@@ -862,6 +935,21 @@ impl Room {
                     .doc()
                     .iter_live()
                     .any(|(_, r)| matches!(r, mapcro_schema::Record::Tab(t) if t.board.0 == board && t.grant.0 == grant));
+                let _ = reply.send(live);
+                Ok(())
+            }
+            RoomCmd::LiveTabGrants { reply } => {
+                let live = self
+                    .authority
+                    .doc()
+                    .iter_live()
+                    .filter_map(|(_, r)| match r {
+                        mapcro_schema::Record::Tab(t) => {
+                            Some((t.board.0.clone(), t.grant.0.clone()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
                 let _ = reply.send(live);
                 Ok(())
             }
@@ -1098,6 +1186,55 @@ impl Room {
         }
     }
 
+    fn track_rebase_doc(&mut self, seq: u64, doc: &Arc<str>) {
+        self.rebase_docs.retain(|(_, w)| w.strong_count() > 0);
+        if !self
+            .rebase_docs
+            .iter()
+            .any(|(_, w)| w.upgrade().is_some_and(|a| Arc::ptr_eq(&a, doc)))
+        {
+            self.rebase_docs.push((seq, Arc::downgrade(doc)));
+        }
+    }
+
+    /// Shared serialized document JSON at `seq` for a rebase: reuses `self.snapshot` when it
+    /// matches `seq` (and fits `SNAPSHOT_MAX_BYTES`), or any live oversized rebase snapshot at
+    /// `seq`, so concurrent stale hellos share one `Arc<str>` instead of duplicating the board
+    /// per peer (TD-4).
+    fn rebase_doc(&mut self, seq: u64) -> Arc<str> {
+        debug_assert_eq!(seq, self.authority.log_len());
+        self.rebase_docs.retain(|(_, w)| w.strong_count() > 0);
+        if let Some((snap_seq, Some(doc))) = &self.snapshot
+            && *snap_seq == seq
+        {
+            let doc = doc.clone();
+            self.track_rebase_doc(seq, &doc);
+            return doc;
+        }
+        if let Some(doc) = self
+            .rebase_docs
+            .iter()
+            .find_map(|(s, w)| (*s == seq).then(|| w.upgrade()).flatten())
+        {
+            return doc;
+        }
+        self.snapshot_within(0);
+        if let Some((snap_seq, Some(doc))) = &self.snapshot
+            && *snap_seq == seq
+        {
+            let doc = doc.clone();
+            self.track_rebase_doc(seq, &doc);
+            return doc;
+        }
+        // Document exceeds `SNAPSHOT_MAX_BYTES`: serialize once for `seq` and share via weak
+        // cache so concurrent stale hellos still share one `Arc<str>`, freed once all peers send.
+        let doc: Arc<str> = serde_json::to_string(self.authority.doc())
+            .unwrap_or_default()
+            .into();
+        self.track_rebase_doc(seq, &doc);
+        doc
+    }
+
     /// Handle a run of engine messages with one durable write (spec §9, group commit): apply
     /// `first` and every message already queued behind it, in order, in memory; write all their
     /// effects in one transaction (one fsync); then, and only then, send what any of them
@@ -1230,7 +1367,7 @@ impl Room {
         conn: ConnId,
         msg: ClientMsg,
         writes: &mut Vec<Write>,
-        outboxes: &mut Vec<mapcro_engine::Outbox>,
+        outboxes: &mut Vec<Vec<(ConnId, Prepared)>>,
     ) -> Result<usize, StoreError> {
         // Storage or memory full: refuse edits (`ServerFull`). Over the memory budget, ask an idle
         // room to make way, so the refusal lasts only until one has.
@@ -1305,7 +1442,22 @@ impl Room {
                 },
             });
         }
-        outboxes.push(outbox);
+        let prepared = outbox
+            .into_iter()
+            .map(|(to, out)| {
+                let p = match out {
+                    Outgoing::Msg(msg) => Prepared::Msg(msg),
+                    Outgoing::CatchUp { from, to } => Prepared::CatchUp { from, to },
+                    Outgoing::Rebase { seq, decided_below } => Prepared::Rebase {
+                        doc: self.rebase_doc(seq),
+                        seq,
+                        decided_below,
+                    },
+                };
+                (to, p)
+            })
+            .collect();
+        outboxes.push(prepared);
         Ok(size)
     }
 
@@ -1358,15 +1510,24 @@ impl Room {
     }
 
     /// Send what a message produced (after its effects are durable).
-    fn deliver(&mut self, outbox: mapcro_engine::Outbox) {
+    fn deliver(&mut self, outbox: Vec<(ConnId, Prepared)>) {
         // A broadcast is the same message to every peer in a row: serialize it once and share it.
         let mut last: Option<(ServerMsg, Arc<str>)> = None;
         for (to, out) in outbox {
             let (item, fatal) = match out {
-                Outgoing::Msg(msg @ ServerMsg::Rebase { .. }) => {
-                    (Out::Large(frame(&WireOut::Msg { msg })), false)
-                }
-                Outgoing::Msg(msg) => {
+                Prepared::Rebase {
+                    doc,
+                    seq,
+                    decided_below,
+                } => (
+                    Out::Rebase {
+                        doc,
+                        seq,
+                        decided_below,
+                    },
+                    false,
+                ),
+                Prepared::Msg(msg) => {
                     let fatal = matches!(msg, ServerMsg::Fatal(_));
                     let f = match &last {
                         Some((m, f)) if *m == msg => f.clone(),
@@ -1378,7 +1539,7 @@ impl Room {
                     };
                     (Out::Frame(f), fatal)
                 }
-                Outgoing::CatchUp { from, to } => (Out::CatchUp { from, to }, false),
+                Prepared::CatchUp { from, to } => (Out::CatchUp { from, to }, false),
             };
             let Some(peer) = self.peers.get(&to) else {
                 continue;
@@ -1394,7 +1555,8 @@ impl Room {
     }
 
     /// Publish the room's weight: its document and tables, plus the largest outbox backlog
-    /// (live entries are shared, so that's about what all the outboxes hold together).
+    /// (live entries are shared, so that's about what all the outboxes hold together), plus the
+    /// cached snapshot and any distinct in-flight rebase snapshot not already covered by it.
     fn publish_weight(&self) {
         let backlog = self
             .peers
@@ -1402,12 +1564,23 @@ impl Room {
             .map(|p| p.queued.load(Ordering::Relaxed))
             .max()
             .unwrap_or(0);
-        let snapshot = match &self.snapshot {
-            Some((_, Some(doc))) => doc.len(),
-            _ => 0,
-        };
-        self.weight
-            .store(self.doc_weight + backlog + snapshot, Ordering::Relaxed);
+        let snapshot_doc = self.snapshot.as_ref().and_then(|(_, doc)| doc.as_ref());
+        let snapshot = snapshot_doc.map_or(0, |d| d.len());
+        let mut rebase_extra = 0usize;
+        let mut counted: Vec<Arc<str>> = Vec::new();
+        for (_, weak) in &self.rebase_docs {
+            if let Some(doc) = weak.upgrade()
+                && !snapshot_doc.is_some_and(|s| Arc::ptr_eq(s, &doc))
+                && !counted.iter().any(|c| Arc::ptr_eq(c, &doc))
+            {
+                rebase_extra += doc.len();
+                counted.push(doc);
+            }
+        }
+        self.weight.store(
+            self.doc_weight + backlog + snapshot + rebase_extra,
+            Ordering::Relaxed,
+        );
     }
 
     fn close(&mut self, conn: ConnId, reason: CloseReason) {
@@ -1519,5 +1692,247 @@ mod tests {
             .expect("delivered later")
             .expect("a command");
         assert!(matches!(got, RoomCmd::Revoke { .. }));
+    }
+
+    /// TD-4: concurrent stale hellos share one serialized `Arc<str>` snapshot instead of
+    /// cloning and serializing one full document per peer, and the room's memory weight counts
+    /// the shared snapshot once rather than N times.
+    #[tokio::test]
+    async fn concurrent_stale_hellos_share_one_rebase_snapshot_and_stay_bounded() {
+        use mapcro_engine::Hello;
+        use mapcro_schema::{ClientId, FieldValue, Op, Record, RecordId, Tx, TxKind};
+
+        let (rooms, _dir) = rooms();
+        let mut n = 0u128;
+        let mut doc = mapcro_schema::genesis(
+            || {
+                n += 1;
+                RecordId(n)
+            },
+            "Rebase board",
+        );
+        let meta_id = doc
+            .iter_live()
+            .find(|(_, r)| matches!(r, Record::BoardMeta(_)))
+            .map(|(id, _)| id)
+            .expect("meta");
+        rooms
+            .store
+            .create_board(
+                "b".into(),
+                doc.clone(),
+                crate::links::hash("owner"),
+                1,
+                10,
+                u64::MAX,
+            )
+            .await
+            .expect("create");
+        // Log 3 edits and compact them away (keep_ops = 0 → floor = 3), so last_seq = 0 rebases.
+        let mut writes = Vec::new();
+        for seq in 1..=3u64 {
+            let tx = Tx {
+                client: ClientId(1),
+                cseq: seq - 1,
+                kind: TxKind::Edit,
+                ops: vec![Op::Set {
+                    id: meta_id,
+                    value: FieldValue::Title(format!("Title {seq}")),
+                }],
+            };
+            mapcro_schema::apply_tx(&mut doc, &tx).expect("apply");
+            let (codec, stored) = codec::encode(&serde_json::to_vec(&tx).expect("json"));
+            writes.push(Write::Op { seq, codec, stored });
+        }
+        rooms
+            .store
+            .commit("b".into(), writes)
+            .await
+            .expect("commit");
+        let (codec, stored) = codec::encode(&serde_json::to_vec(&doc).expect("json"));
+        let (floor, _) = rooms
+            .store
+            .compact("b".into(), codec, stored, 3, 0, 0, vec![(ClientId(1), 3)])
+            .await
+            .expect("compact");
+        assert_eq!(floor, 3);
+
+        // Join 12 peers (no fresh base requested) and send 12 stale hellos concurrently.
+        let mut peers = Vec::new();
+        let mut room_tx = None;
+        for i in 0..12u128 {
+            let (tx, joined) = rooms
+                .join("b", format!("h{i}"), None, LinkRole::Edit, false)
+                .await
+                .expect("join");
+            room_tx = Some(tx);
+            let (conn, outbox, _queued, _base, head) = joined.expect("joined");
+            assert_eq!(head, 3);
+            peers.push((conn, outbox, i + 10));
+        }
+        let room_tx = room_tx.expect("room");
+        let base_weight = rooms.resident();
+        for (conn, _, cid) in &peers {
+            let hello = Hello {
+                client: ClientId(*cid),
+                secret: format!("sec-{cid}"),
+                last_seq: 0,
+                pending_from: 0,
+            };
+            room_tx
+                .send(RoomCmd::Msg {
+                    conn: *conn,
+                    msg: ClientMsg::Hello(hello),
+                })
+                .await
+                .expect("send hello");
+        }
+        let mut docs = Vec::new();
+        for (_, outbox, _) in &mut peers {
+            let msg = tokio::time::timeout(std::time::Duration::from_secs(2), outbox.recv())
+                .await
+                .expect("rebase arrives")
+                .expect("out");
+            match msg {
+                Out::Rebase {
+                    doc,
+                    seq,
+                    decided_below,
+                } => {
+                    assert_eq!(seq, 3);
+                    assert_eq!(decided_below, 0);
+                    docs.push(doc);
+                }
+                _ => panic!("expected Out::Rebase"),
+            }
+        }
+        assert_eq!(docs.len(), 12);
+        for d in &docs[1..] {
+            assert!(
+                Arc::ptr_eq(&docs[0], d),
+                "all 12 stale hellos must share one serialized Arc<str>"
+            );
+        }
+        // Room weight grew by roughly one snapshot (plus 12 small client rows), never 12 snapshots.
+        let after_weight = rooms.resident();
+        let doc_len = docs[0].len();
+        assert!(
+            after_weight >= base_weight + doc_len,
+            "shared rebase snapshot is counted in room.weight ({after_weight} vs {base_weight} + {doc_len})"
+        );
+        assert!(
+            after_weight < base_weight + 2 * doc_len + 12 * ROW_BYTES + 1024,
+            "room.weight must not multiply by peer count ({after_weight} vs {base_weight}, doc_len={doc_len})"
+        );
+        // The wire frame built from the shared doc matches the compacted doc.
+        let parsed: mapcro_schema::Doc = serde_json::from_str(&docs[0]).expect("doc json");
+        assert_eq!(parsed, doc);
+
+        // Mixed batch: a stale hello at seq 3 followed by a Submit advancing to seq 4 must give
+        // the stale peer the seq-3 snapshot (not seq 4) plus Entry 4.
+        let (conn_stale, mut out_stale, _, _, _) = rooms
+            .join("b", "hs".into(), None, LinkRole::View, false)
+            .await
+            .expect("join")
+            .1
+            .expect("joined");
+        let editor_conn = peers[0].0;
+        let editor_cid = ClientId(peers[0].2);
+        room_tx
+            .send(RoomCmd::Msg {
+                conn: conn_stale,
+                msg: ClientMsg::Hello(Hello {
+                    client: ClientId(999),
+                    secret: "sec-999".into(),
+                    last_seq: 0,
+                    pending_from: 0,
+                }),
+            })
+            .await
+            .expect("hello");
+        room_tx
+            .send(RoomCmd::Msg {
+                conn: editor_conn,
+                msg: ClientMsg::Submit(Tx {
+                    client: editor_cid,
+                    cseq: 0,
+                    kind: TxKind::Edit,
+                    ops: vec![Op::Set {
+                        id: meta_id,
+                        value: FieldValue::Title("Title 4".into()),
+                    }],
+                }),
+            })
+            .await
+            .expect("submit");
+        let first = tokio::time::timeout(std::time::Duration::from_secs(2), out_stale.recv())
+            .await
+            .expect("first")
+            .expect("out");
+        match first {
+            Out::Rebase { doc: d3, seq, .. } => {
+                assert_eq!(seq, 3);
+                assert!(Arc::ptr_eq(&docs[0], &d3));
+                let parsed: mapcro_schema::Doc = serde_json::from_str(&d3).expect("doc");
+                assert_eq!(parsed, doc, "seq-3 rebase must not include seq-4 edit");
+            }
+            _ => panic!("expected seq-3 Rebase first"),
+        }
+        let second = tokio::time::timeout(std::time::Duration::from_secs(2), out_stale.recv())
+            .await
+            .expect("second")
+            .expect("out");
+        match second {
+            Out::Frame(f) => assert!(f.contains("\"seq\":4") && f.contains("Title 4"), "{f}"),
+            _ => panic!("expected Entry 4 after seq-3 Rebase"),
+        }
+    }
+
+    /// TD-54: `Rooms::close_deleted` closes live peers in a deleted board room and unloads it.
+    #[tokio::test]
+    async fn close_deleted_closes_live_peers_and_unloads_board_room() {
+        let (rooms, _dir) = rooms();
+        let mut n = 0u128;
+        let doc = mapcro_schema::genesis(
+            || {
+                n += 1;
+                mapcro_schema::RecordId(n)
+            },
+            "Doomed",
+        );
+        let owner = crate::links::hash("o");
+        rooms
+            .store
+            .create_board("doomed".into(), doc, owner.clone(), 1, 10, u64::MAX)
+            .await
+            .expect("create");
+        let (_tx, joined) = rooms
+            .join("doomed", owner, None, LinkRole::Owner, false)
+            .await
+            .expect("join");
+        let (_conn, mut outbox, _, _, _) = joined.expect("joined");
+        assert!(rooms.lookup("doomed").is_some());
+
+        let deleted = rooms
+            .store
+            .delete_board("doomed".into(), 2)
+            .await
+            .expect("delete");
+        rooms.close_deleted("doomed", &deleted);
+
+        let closed = tokio::time::timeout(std::time::Duration::from_secs(2), outbox.recv())
+            .await
+            .expect("closed arrives")
+            .expect("out");
+        assert!(matches!(closed, Out::Closed(CloseReason::Revoked)));
+        // Room unloads once empty.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        while rooms.lookup("doomed").is_some() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "deleted room stayed open"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 }

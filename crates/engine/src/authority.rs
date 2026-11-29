@@ -107,6 +107,13 @@ pub enum Outgoing {
         from: u64,
         to: u64,
     },
+    /// The board as it stands at `seq`, as `ServerMsg::Rebase { doc, seq, decided_below }`: the
+    /// client's copy is older than the compaction floor. Emitted without cloning `Doc` so the
+    /// host can serialize once and share the snapshot across concurrent stale hellos (TD-4).
+    Rebase {
+        seq: u64,
+        decided_below: u64,
+    },
 }
 
 pub type Outbox = Vec<(ConnId, Outgoing)>;
@@ -411,14 +418,15 @@ impl Authority {
         if hello.last_seq < self.floor {
             // Its copy is older than what's kept: the board as it is now, and which of its
             // transactions that already holds (spec §9; `freshReload`/rebase in model/sync.qnt).
+            // Emitted as `Outgoing::Rebase` without cloning `self.doc` so the host can serialize
+            // once and share the snapshot across concurrent stale hellos (TD-4).
             let decided_below = self.clients.get(&hello.client).map_or(0, |r| r.next_cseq);
             out.push((
                 conn,
-                Outgoing::Msg(ServerMsg::Rebase {
-                    doc: self.doc.clone(),
+                Outgoing::Rebase {
                     seq: len,
                     decided_below,
-                }),
+                },
             ));
         } else if hello.last_seq < len {
             out.push((

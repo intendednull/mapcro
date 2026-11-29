@@ -438,6 +438,98 @@ pub async fn withdraw_grant(
     }
 }
 
+/// Run one housekeeping sweep over `session_grants` (sessions spec §3.7, TD-55, TD-62):
+/// queries open session rooms in memory, loads closed sessions read-only from storage without
+/// opening rooms, sweeps grants unreferenced for at least `grace_s`, and sends `Revoke` to any
+/// open target board room. Never logs IDs.
+pub async fn sweep_grants(
+    app: &AppState,
+    now_s: i64,
+    grace_s: i64,
+) -> Result<usize, crate::store::StoreError> {
+    let sessions = app.store.sessions_with_grants().await?;
+    if sessions.is_empty() {
+        return Ok(0);
+    }
+    let q = app.config.quota;
+    let caps = crate::store::LoadCaps {
+        ops: q.max_log_ops,
+        bytes: q.max_log_bytes,
+        clients: q.max_clients,
+        rejections: q.max_rejections,
+    };
+    let mut live_by_session = HashMap::new();
+    for session in sessions {
+        if let Some(live) = app.rooms.live_tab_grants(&session).await {
+            live_by_session.insert(session, live);
+            continue;
+        }
+        match app.store.load_board(session.clone(), caps, q).await {
+            Ok(Some(loaded)) => {
+                let live = loaded
+                    .authority
+                    .doc()
+                    .iter_live()
+                    .filter_map(|(_, r)| match r {
+                        Record::Tab(t) => Some((t.board.0.clone(), t.grant.0.clone())),
+                        _ => None,
+                    })
+                    .collect();
+                live_by_session.insert(session, live);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                // Fail-safe: skip any session whose document couldn't load rather than sweeping it.
+                tracing::warn!(error = %e, "grant housekeeping skipped unreadable session");
+            }
+        }
+    }
+    let swept = app
+        .store
+        .sweep_session_grants_with(live_by_session, now_s, grace_s)
+        .await?;
+    let count = swept.len();
+    for (board, link_hash) in swept {
+        app.rooms.revoke_in(&board, vec![link_hash]);
+    }
+    Ok(count)
+}
+
+/// Daily background housekeeping for removed-tab and TD-62 orphan session grants (sessions §3.7).
+/// Runs once shortly after startup and every 24h thereafter (configurable via `GRANT_SWEEP_EVERY_S`
+/// and `GRANT_RETENTION_S` for tests).
+pub fn spawn_housekeeping(app: AppState) {
+    let every_s: u64 = std::env::var("GRANT_SWEEP_EVERY_S")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&s| s > 0)
+        .unwrap_or(24 * 3600);
+    let retention_s: i64 = std::env::var("GRANT_RETENTION_S")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&s| s >= 0)
+        .unwrap_or(crate::store::GRANT_RETENTION_S);
+    let every = Duration::from_secs(every_s);
+    let initial = Duration::from_secs(every_s.min(60));
+    tokio::spawn(async move {
+        tokio::time::sleep(initial).await;
+        let mut tick = tokio::time::interval(every);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            match sweep_grants(&app, now(), retention_s).await {
+                Ok(swept) if swept > 0 => {
+                    tracing::info!(swept, "session grant housekeeping complete");
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "session grant housekeeping failed");
+                }
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
