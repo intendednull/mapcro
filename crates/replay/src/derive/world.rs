@@ -1,7 +1,7 @@
 //! Map-site matching and world-entity tracks: objectives, objective health, rifts, powerups,
 //! zipline colours, jungle camps, healing pickups, tough crates, and packed lane troopers.
 
-use super::{HealObs, Obs, Refused, Sample, runs, team_name};
+use super::{HealObs, ObjKind, Obs, Refused, Sample, runs, team_name};
 use crate::map::{self, Map};
 use crate::timeline::{
     Camp, MAX_GIVE_UP_S, MidBoss, Objective, ObjectiveHealth, Powerup, PowerupSpawn, Rift,
@@ -41,17 +41,53 @@ fn lane_number(key: &str) -> u32 {
         .unwrap_or(0)
 }
 
+fn objective_key(m: &Map, kind: ObjKind, pos: [f32; 2]) -> Option<String> {
+    if kind == ObjKind::MidBoss {
+        m.keys_of("mid_boss").first().map(|k| (*k).to_owned())
+    } else {
+        m.nearest(
+            kind.as_str(),
+            f64::from(pos[0]),
+            f64::from(pos[1]),
+            SITE_MATCH,
+        )
+        .map(|site| {
+            if kind == ObjKind::BaseGuardian {
+                site.key
+                    .rsplit_once(':')
+                    .map_or(site.key.clone(), |(k, _)| k.to_owned())
+            } else {
+                site.key.clone()
+            }
+        })
+    }
+}
+
 /// The map check: the objectives the demo shows alive must sit on our sites.
 pub(super) fn check_map(obs: &Obs, m: &Map) -> Result<(), Refused> {
-    let mut seen: BTreeMap<(i32, u32), (&'static str, [f32; 2])> = BTreeMap::new();
-    for s in &obs.seconds {
-        for o in s.objectives.iter().filter(|o| o.health > 0) {
-            seen.entry(o.ent).or_insert((o.kind, o.pos));
+    let n = obs.seconds.len() as u32;
+    let mut seen: BTreeMap<(i32, u32), (ObjKind, [f32; 2])> = BTreeMap::new();
+    for o in &obs.objectives {
+        for (i, &(sec, st)) in o.at.iter().enumerate() {
+            if sec >= n {
+                break;
+            }
+            let next = o.at.get(i + 1).map_or(n, |(t, _)| (*t).min(n));
+            if sec >= next {
+                continue;
+            }
+            if let Some(st) = st.filter(|s| s.health > 0) {
+                seen.entry(o.ent).or_insert((o.kind, st.pos));
+                break;
+            }
         }
     }
     let on_site = seen
         .values()
-        .filter(|(k, p)| m.nearest(k, p[0] as f64, p[1] as f64, SITE_MATCH).is_some())
+        .filter(|(k, p)| {
+            m.nearest(k.as_str(), f64::from(p[0]), f64::from(p[1]), SITE_MATCH)
+                .is_some()
+        })
         .count();
     if seen.len() >= 3 && on_site * 2 < seen.len() {
         return Err(Refused::OldMap);
@@ -63,30 +99,38 @@ pub(super) fn check_map(obs: &Obs, m: &Map) -> Result<(), Refused> {
 /// A recording reads a zero health now and then (around full packets), and an entity can be
 /// recreated under a new serial: a site is down only if nothing on it is seen alive after.
 pub(super) fn objectives(obs: &Obs, m: &Map, duration_s: u32) -> (Vec<Objective>, Vec<MidBoss>) {
+    let n = obs.seconds.len() as u32;
     struct Life {
-        kind: &'static str,
+        kind: ObjKind,
         pos: [f32; 2],
         positive: bool,
         last_positive: u32,
         destroyed: Option<u32>,
     }
     let mut lives: BTreeMap<(i32, u32), Life> = BTreeMap::new();
-    for (sec, s) in obs.seconds.iter().enumerate() {
-        let sec = sec as u32;
-        for o in &s.objectives {
+    for o in &obs.objectives {
+        for (i, &(sec, st)) in o.at.iter().enumerate() {
+            if sec >= n {
+                break;
+            }
+            let end = o.at.get(i + 1).map_or(n, |(t, _)| (*t).min(n));
+            if sec >= end {
+                continue;
+            }
+            let Some(st) = st else { continue };
             let l = lives.entry(o.ent).or_insert(Life {
                 kind: o.kind,
-                pos: o.pos,
+                pos: st.pos,
                 positive: false,
                 last_positive: 0,
                 destroyed: None,
             });
-            if o.health > 0 {
+            if st.health > 0 {
                 if !l.positive {
-                    l.pos = o.pos;
+                    l.pos = st.pos;
                 }
                 l.positive = true;
-                l.last_positive = sec;
+                l.last_positive = end - 1;
                 l.destroyed = None;
             } else if l.positive && l.destroyed.is_none() {
                 l.destroyed = Some(sec);
@@ -97,14 +141,14 @@ pub(super) fn objectives(obs: &Obs, m: &Map, duration_s: u32) -> (Vec<Objective>
     let mut mid_boss = Vec::new();
     // Per site (or base guardian pair): when it was last seen alive, and when each lifetime fell.
     struct SiteFate {
-        kind: &'static str,
+        kind: ObjKind,
         team: String,
         last_alive: u32,
         falls: Vec<Option<u32>>,
     }
     let mut sites: BTreeMap<String, SiteFate> = BTreeMap::new();
     for l in lives.values().filter(|l| l.positive) {
-        if l.kind == "mid_boss" {
+        if l.kind == ObjKind::MidBoss {
             if let Some(d) = l.destroyed {
                 mid_boss.push(MidBoss {
                     destroyed_s: d,
@@ -113,11 +157,16 @@ pub(super) fn objectives(obs: &Obs, m: &Map, duration_s: u32) -> (Vec<Objective>
             }
             continue;
         }
-        let Some(site) = m.nearest(l.kind, l.pos[0] as f64, l.pos[1] as f64, SITE_MATCH) else {
+        let Some(site) = m.nearest(
+            l.kind.as_str(),
+            f64::from(l.pos[0]),
+            f64::from(l.pos[1]),
+            SITE_MATCH,
+        ) else {
             continue;
         };
         // Base guardians are one marker per pair: down when every member seen is down.
-        let key = if l.kind == "base_guardian" {
+        let key = if l.kind == ObjKind::BaseGuardian {
             site.key
                 .rsplit_once(':')
                 .map_or(site.key.clone(), |(k, _)| k.to_owned())
@@ -147,7 +196,7 @@ pub(super) fn objectives(obs: &Obs, m: &Map, duration_s: u32) -> (Vec<Objective>
         let lane = lane_number(&format!("{key}:"));
         objectives.push(Objective {
             key,
-            kind: f.kind.to_owned(),
+            kind: f.kind.as_str().to_owned(),
             team: f.team,
             lane,
             destroyed_s: d,
@@ -155,7 +204,10 @@ pub(super) fn objectives(obs: &Obs, m: &Map, duration_s: u32) -> (Vec<Objective>
     }
     // The game ends on the loser's patron; the parse stops on the winner's tick, before the
     // patron reads 0 (129738985, journal 2026-11-08).
-    if let Some(loser) = team_name(5 - obs.winner).filter(|_| matches!(obs.winner, 2 | 3)) {
+    let loser = matches!(obs.winner, 2 | 3)
+        .then(|| (5 - obs.winner) as u8)
+        .and_then(team_name);
+    if let Some(loser) = loser {
         for site in m
             .sites
             .iter()
@@ -522,42 +574,69 @@ pub(super) fn up_down_sites(
 /// guardian pair is the mean of the members seen. The patron also gets its stage (1, then 2 in
 /// its final phase) where it changes.
 pub(super) fn objective_health(obs: &Obs, m: &Map) -> Vec<ObjectiveHealth> {
+    if obs.objectives.is_empty() {
+        return Vec::new();
+    }
+    struct Cursor<'a> {
+        obs: &'a super::ObjObs,
+        idx: Option<usize>,
+        cached_pos: Option<[u32; 2]>,
+        cached_key: Option<String>,
+    }
+    let mut cursors: Vec<Cursor<'_>> = obs
+        .objectives
+        .iter()
+        .filter(|o| !o.at.is_empty())
+        .map(|o| Cursor {
+            obs: o,
+            idx: None,
+            cached_pos: None,
+            cached_key: None,
+        })
+        .collect();
     let mut tracks: BTreeMap<String, Vec<[u32; 2]>> = BTreeMap::new();
     let mut stages: BTreeMap<String, Vec<[u32; 2]>> = BTreeMap::new();
-    for (sec, s) in obs.seconds.iter().enumerate() {
-        let mut now: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-        for o in s.objectives.iter().filter(|o| o.max_health > 0) {
-            let key = if o.kind == "mid_boss" {
-                m.keys_of("mid_boss").first().map(|k| (*k).to_owned())
-            } else {
-                m.nearest(o.kind, f64::from(o.pos[0]), f64::from(o.pos[1]), SITE_MATCH)
-                    .map(|site| {
-                        if o.kind == "base_guardian" {
-                            site.key
-                                .rsplit_once(':')
-                                .map_or(site.key.clone(), |(k, _)| k.to_owned())
-                        } else {
-                            site.key.clone()
-                        }
-                    })
+    let mut now: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+    for sec in 0..obs.seconds.len() {
+        let sec = sec as u32;
+        now.clear();
+        for c in &mut cursors {
+            let mut next = c.idx.map_or(0, |i| i + 1);
+            while c.obs.at.get(next).is_some_and(|(t, _)| *t <= sec) {
+                c.idx = Some(next);
+                next += 1;
+            }
+            let Some(st) = c
+                .idx
+                .and_then(|i| c.obs.at[i].1)
+                .filter(|s| s.max_health > 0)
+            else {
+                continue;
             };
-            let Some(key) = key else { continue };
-            if o.kind == "patron" {
-                let stage = if o.phase == 1 { 2 } else { 1 };
+            let pos_bits = st.pos.map(f32::to_bits);
+            if c.cached_pos != Some(pos_bits) {
+                c.cached_pos = Some(pos_bits);
+                c.cached_key = objective_key(m, c.obs.kind, st.pos);
+            }
+            let Some(key) = c.cached_key.as_ref() else {
+                continue;
+            };
+            if c.obs.kind == ObjKind::Patron {
+                let stage = if st.phase == 1 { 2 } else { 1 };
                 let track = stages.entry(key.clone()).or_default();
                 if track.last().is_none_or(|l| l[1] != stage) {
-                    track.push([sec as u32, stage]);
+                    track.push([sec, stage]);
                 }
             }
-            let e = now.entry(key).or_insert((0, 0));
-            e.0 += o.health.clamp(0, o.max_health);
-            e.1 += o.max_health;
+            let e = now.entry(key.clone()).or_insert((0, 0));
+            e.0 += i64::from(st.health.clamp(0, st.max_health));
+            e.1 += i64::from(st.max_health);
         }
-        for (key, (h, max)) in now {
+        for (key, &(h, max)) in &now {
             let pct = (h * 100 / max.max(1)).clamp(0, 100) as u32;
-            let track = tracks.entry(key).or_default();
+            let track = tracks.entry(key.clone()).or_default();
             if track.last().is_none_or(|l| l[1] != pct) {
-                track.push([sec as u32, pct]);
+                track.push([sec, pct]);
             }
         }
     }
@@ -575,7 +654,7 @@ pub(super) fn objective_health(obs: &Obs, m: &Map) -> Vec<ObjectiveHealth> {
 pub fn troopers_at(obs: &Obs, every: usize) -> Troopers {
     use crate::timeline::{MAX_TROOPERS, RIFT_TROOPER, encode_troopers};
     let q = |v: f32| v.round().clamp(-16384.0, 16384.0) as i16;
-    let pack = |team: i64, s: &Sample| {
+    let pack = |team: u8, s: &Sample| {
         let list: Vec<(u16, i16, i16)> = s
             .troopers
             .iter()

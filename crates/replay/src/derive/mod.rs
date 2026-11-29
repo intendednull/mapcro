@@ -28,21 +28,24 @@ pub use world::{CRATE_RESPAWN_S, HEAL_RESPAWN_S, TROOPER_EVERY_S, troopers_at};
 
 use crate::map::Map;
 use crate::timeline::{FORMAT, TIER, Timeline};
+use std::collections::BTreeMap;
 
 /// Everything sampled at one game second.
+///
+/// Static or rarely changing data lives on [`Obs`] directly (`player_names`, change-only
+/// `objectives`, `zip_nodes`) so 1 Hz samples stay compact across long matches.
 #[derive(Default, Clone, Debug)]
 pub struct Sample {
     /// The server's game time at the sample (`GameTime_t`, the clock ult cooldowns use).
     pub now: f32,
     pub heroes: Vec<HeroObs>,
-    pub objectives: Vec<ObjObs>,
     pub troopers: Vec<TrooperObs>,
     /// The rift spawner's position, if one is in the recording.
     pub rift_spawner: Option<[f32; 2]>,
     /// The cash-in location while a rift's cash-in is live (game rules, world space).
     pub rift_live_at: Option<[f32; 2]>,
     /// While the cash-in is live: the scoring team (≤ 0 contested, 2 Amber, 3 Sapphire).
-    pub rift_scoring: i64,
+    pub rift_scoring: i8,
     pub powerups: Vec<PowerupObs>,
     /// Important abilities (ults) cast since the last sample.
     pub abilities: Vec<AbilityObs>,
@@ -55,7 +58,7 @@ pub struct Sample {
 #[derive(Clone, Debug)]
 pub struct ZipNode {
     /// `m_iPrimaryLane`: 1, 4 or 6, our lane keys' numbers.
-    pub lane: i64,
+    pub lane: i8,
     pub pos: [f32; 2],
 }
 
@@ -74,7 +77,7 @@ pub struct CampSlot {
 #[derive(Clone, Debug)]
 pub struct AbilityObs {
     pub hero_id: u32,
-    pub team: i64,
+    pub team: u8,
     pub pos: Option<[f32; 2]>,
     pub name: String,
 }
@@ -83,28 +86,27 @@ pub struct AbilityObs {
 pub struct HeroObs {
     /// A stable id for the player within the demo (the controller's entity index).
     pub id: i32,
-    /// Demo team: 2 Amber, 3 Sapphire.
-    pub team: i64,
     pub hero_id: u32,
-    pub name: Option<String>,
-    /// Alive by the pawn's life state and health; position only then.
-    pub alive: bool,
     pub pos: Option<[f32; 2]>,
-    pub health: i64,
-    pub max_health: i64,
-    pub level: Option<u32>,
+    pub health: i32,
+    pub max_health: i32,
     /// Statue-pickup totals, in [`crate::timeline::Player::pickups`] column order; `None` when
     /// the controller's stat viewer wasn't read.
     pub pickups: Option<[f32; 5]>,
-    pub kills: Option<u32>,
-    pub assists: Option<u32>,
     pub net_worth: u32,
-    pub ult_trained: bool,
     pub ult_start: f32,
     pub ult_end: f32,
     /// The pawn's `m_flRespawnTime` (on [`Sample::now`]'s clock) while dead; 0 when unset
     /// (exploration round 5).
     pub respawn_at: f32,
+    pub level: Option<u16>,
+    pub kills: Option<u16>,
+    pub assists: Option<u16>,
+    /// Demo team: 2 Amber, 3 Sapphire.
+    pub team: u8,
+    /// Alive by the pawn's life state and health; position only then.
+    pub alive: bool,
+    pub ult_trained: bool,
 }
 
 /// The Soul Urn's state where it changes, read every tick (exploration round 6): the urn on the
@@ -117,7 +119,7 @@ pub struct UrnObs {
     /// Where the urn is, while it's on the ground.
     pub ground: Option<[f32; 2]>,
     /// The carrying team (the open delivery point's `m_iTeamNum`: 2 Amber, 3 Sapphire), 0 none.
-    pub carrier_team: i64,
+    pub carrier_team: u8,
     /// The carrier ([`HeroObs::id`]): the carrying team's nearest living hero to where the urn
     /// lay when it was picked up.
     pub carrier: Option<i32>,
@@ -125,28 +127,70 @@ pub struct UrnObs {
     pub delivery: Option<[f32; 2]>,
 }
 
-#[derive(Clone, Debug)]
+/// Objective site kinds tracked across a demo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ObjKind {
+    Guardian,
+    Walker,
+    BaseGuardian,
+    Patron,
+    MidBoss,
+    Shrine,
+}
+
+impl ObjKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ObjKind::Guardian => "guardian",
+            ObjKind::Walker => "walker",
+            ObjKind::BaseGuardian => "base_guardian",
+            ObjKind::Patron => "patron",
+            ObjKind::MidBoss => "mid_boss",
+            ObjKind::Shrine => "shrine",
+        }
+    }
+}
+
+/// An objective's state on a sampled second (`None` in [`ObjObs::at`] when out of PVS or gone).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjState {
+    pub pos: [f32; 2],
+    pub health: i32,
+    /// > 0 when present in a sample.
+    pub max_health: i32,
+    /// The patron's `m_ePhase` (0 shielded, 2 transforming, 1 final); 0 for the rest.
+    pub phase: i8,
+}
+
+impl ObjState {
+    pub(crate) fn same_bits(self, other: Self) -> bool {
+        self.pos[0].to_bits() == other.pos[0].to_bits()
+            && self.pos[1].to_bits() == other.pos[1].to_bits()
+            && self.health == other.health
+            && self.max_health == other.max_health
+            && self.phase == other.phase
+    }
+}
+
+/// One objective entity lifetime (`(index, serial)`) and its change-only states across
+/// [`Obs::seconds`]. Each `(second, state)` entry holds until the next entry (or match end).
+#[derive(Clone, Debug, PartialEq)]
 pub struct ObjObs {
     /// Entity index and serial: one lifetime.
     pub ent: (i32, u32),
-    /// Our site kind: guardian, walker, base_guardian, patron, mid_boss, shrine.
-    pub kind: &'static str,
-    pub pos: [f32; 2],
-    pub health: i64,
-    /// 0 when the recording doesn't say (no health bar then).
-    pub max_health: i64,
-    /// The patron's `m_ePhase` (0 shielded, 2 transforming, 1 final); 0 for the rest.
-    pub phase: i64,
+    pub kind: ObjKind,
+    pub at: Vec<(u32, Option<ObjState>)>,
 }
 
 #[derive(Clone, Debug)]
 pub struct TrooperObs {
     /// The trooper's entity index: the same trooper across samples, for the dots' motion.
     pub id: i32,
-    pub team: i64,
-    /// The trooper's `m_iLane` (1, 4, 6 on the current map: our lane keys' numbers).
-    pub lane: i64,
     pub pos: [f32; 2],
+    pub team: u8,
+    /// The trooper's `m_iLane` (1, 4, 6 on the current map: our lane keys' numbers).
+    pub lane: u8,
     /// Spawned by a captured rift: it carries `citadel_koth_cashin/kothtrooper`.
     pub rift: bool,
 }
@@ -191,7 +235,7 @@ pub struct RejuvObs {
     pub game: f32,
     pub what: RejuvWhat,
     /// 2 Amber, 3 Sapphire (`user_team`).
-    pub team: i64,
+    pub team: u8,
     /// The player it's about ([`HeroObs::id`]), from the message's pawn, when it resolves.
     pub player: Option<i32>,
 }
@@ -209,8 +253,8 @@ pub enum RejuvWhat {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RejuvCount {
     pub game: f32,
-    pub amber: i64,
-    pub sapphire: i64,
+    pub amber: u8,
+    pub sapphire: u8,
 }
 
 /// The open rift's capture state, sampled every [`crate::timeline::CAPTURE_EVERY_DS`] tenths of a second while its
@@ -242,7 +286,7 @@ pub struct VisionObs {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DoorObs {
     /// Demo team: 2 Amber, 3 Sapphire.
-    pub team: i64,
+    pub team: u8,
     pub pos: [f32; 2],
     /// Match-clock seconds when spawned.
     pub start_s: f32,
@@ -281,6 +325,10 @@ pub struct Obs {
     pub winner: i64,
     /// Index = game second, from 0.
     pub seconds: Vec<Sample>,
+    /// Last non-empty [`crate::timeline::clean_name`] per player controller id ([`HeroObs::id`]).
+    pub player_names: BTreeMap<i32, String>,
+    /// Change-only objective lifetimes across [`Obs::seconds`].
+    pub objectives: Vec<ObjObs>,
     pub zip_nodes: Vec<ZipNode>,
     pub camp_slots: Vec<CampSlot>,
     /// The urn's changes, in order.
@@ -308,7 +356,7 @@ pub struct Obs {
     pub hero_data: crate::hero_data::HeroData,
 }
 
-pub(super) fn team_name(t: i64) -> Option<&'static str> {
+pub(super) fn team_name(t: u8) -> Option<&'static str> {
     match t {
         2 => Some("amber"),
         3 => Some("sapphire"),

@@ -108,7 +108,7 @@ pub(super) fn seen_intervals(
 
 pub(super) fn players(obs: &Obs, duration_s: u32) -> Result<(Vec<Player>, Carriers), Refused> {
     let n = obs.seconds.len();
-    let mut ids: BTreeMap<i32, i64> = BTreeMap::new();
+    let mut ids: BTreeMap<i32, u8> = BTreeMap::new();
     for s in &obs.seconds {
         for h in &s.heroes {
             if team_name(h.team).is_some() && h.hero_id != 0 {
@@ -121,7 +121,7 @@ pub(super) fn players(obs: &Obs, duration_s: u32) -> Result<(Vec<Player>, Carrie
     }
     let mut players = Vec::new();
     let mut ids_by_slot: BTreeMap<(String, u32), i32> = BTreeMap::new();
-    for team in [2i64, 3] {
+    for team in [2u8, 3] {
         for (slot, (&id, _)) in ids.iter().filter(|(_, t)| **t == team).enumerate() {
             ids_by_slot.insert(
                 (team_name(team).unwrap_or("amber").to_owned(), slot as u32),
@@ -131,7 +131,10 @@ pub(super) fn players(obs: &Obs, duration_s: u32) -> Result<(Vec<Player>, Carrie
                 team: team_name(team).unwrap_or("amber").to_owned(),
                 slot: slot as u32,
                 hero_id: 0,
-                name: None,
+                name: obs
+                    .player_names
+                    .get(&id)
+                    .and_then(|s| crate::timeline::clean_name(s)),
                 x: Vec::with_capacity(n),
                 y: Vec::with_capacity(n),
                 health: Vec::with_capacity(n),
@@ -161,9 +164,21 @@ pub(super) fn players(obs: &Obs, duration_s: u32) -> Result<(Vec<Player>, Carrie
                 p.x.push(pos.map(|q| q[0].round() as i32));
                 p.y.push(pos.map(|q| q[1].round() as i32));
                 // Dead (or out of the recording): empty. A dead pawn can keep a stale health.
-                scalar_change(&mut p.kills, sec as u32, h.and_then(|h| h.kills));
-                scalar_change(&mut p.assists, sec as u32, h.and_then(|h| h.assists));
-                scalar_change(&mut p.level, sec as u32, h.and_then(|h| h.level));
+                scalar_change(
+                    &mut p.kills,
+                    sec as u32,
+                    h.and_then(|h| h.kills).map(u32::from),
+                );
+                scalar_change(
+                    &mut p.assists,
+                    sec as u32,
+                    h.and_then(|h| h.assists).map(u32::from),
+                );
+                scalar_change(
+                    &mut p.level,
+                    sec as u32,
+                    h.and_then(|h| h.level).map(u32::from),
+                );
                 scalar_change(
                     &mut p.max_health,
                     sec as u32,
@@ -177,7 +192,8 @@ pub(super) fn players(obs: &Obs, duration_s: u32) -> Result<(Vec<Player>, Carrie
                 }
                 p.health.push(h.filter(|h| h.alive).map_or(0, |h| {
                     if h.max_health > 0 {
-                        (h.health.max(0) * 100 / h.max_health).clamp(0, 100) as u8
+                        (i64::from(h.health.max(0)) * 100 / i64::from(h.max_health)).clamp(0, 100)
+                            as u8
                     } else {
                         0
                     }
@@ -193,9 +209,6 @@ pub(super) fn players(obs: &Obs, duration_s: u32) -> Result<(Vec<Player>, Carrie
                 if let Some(h) = h {
                     if h.hero_id != 0 {
                         p.hero_id = h.hero_id;
-                    }
-                    if let Some(name) = h.name.as_deref().and_then(crate::timeline::clean_name) {
-                        p.name = Some(name);
                     }
                     if p.souls.last().is_none_or(|l| l[1] != h.net_worth) {
                         p.souls.push([sec as u32, h.net_worth]);

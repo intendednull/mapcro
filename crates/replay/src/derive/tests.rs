@@ -20,7 +20,7 @@ fn scoreboard_changes_preserve_missing_values_and_recovery() {
     assert_eq!(kills, vec![(0, Some(0)), (60, Some(1))]);
 }
 
-fn hero(id: i32, team: i64, alive: bool, pos: [f32; 2]) -> HeroObs {
+fn hero(id: i32, team: u8, alive: bool, pos: [f32; 2]) -> HeroObs {
     HeroObs {
         id,
         team,
@@ -32,6 +32,15 @@ fn hero(id: i32, team: i64, alive: bool, pos: [f32; 2]) -> HeroObs {
         net_worth: 100 * id as u32,
         ..Default::default()
     }
+}
+
+fn obj_state(pos: [f32; 2], health: i32, max_health: i32, phase: i8) -> Option<ObjState> {
+    Some(ObjState {
+        pos,
+        health,
+        max_health,
+        phase,
+    })
 }
 
 fn seconds(n: usize) -> Vec<Sample> {
@@ -149,14 +158,15 @@ fn players_by_team_and_slot_with_exact_alive_and_deaths() {
             ),
             hero(1, 2, true, [0.0, 0.0]),
         ];
-        x.heroes[1].name = Some(" Coach\u{7} ".into());
         x.heroes[1].ult_trained = i >= 1;
         // Second 3 reads 0/0, a gap: the cooldown holds.
         x.heroes[1].ult_start = if i == 3 { 0.0 } else { 100.0 };
         x.heroes[1].ult_end = if i == 3 { 0.0 } else { 104.0 };
         x.heroes[1].net_worth = if i < 2 { 300 } else { 900 };
     }
-    let t = derive(&obs(s), map::current()).expect("timeline");
+    let mut o = obs(s);
+    o.player_names.insert(3, " Coach\u{7} ".into());
+    let t = derive(&o, map::current()).expect("timeline");
     assert_eq!(t.duration_s, 3);
     let slots: Vec<(String, u32, u32)> = t
         .players
@@ -187,52 +197,50 @@ fn objectives_fall_only_on_a_seen_change_and_take_our_keys() {
     let mut s = seconds(5);
     let walker = [-6272.0, -4736.0]; // walker:amber:lane1:1
     let guardian = [0.0, 1792.0]; // guardian:sapphire:lane4:1
-    for (i, x) in s.iter_mut().enumerate() {
-        x.objectives.push(ObjObs {
-            ent: (10, 1),
-            kind: "walker",
-            pos: walker,
-            health: if i < 3 { 100 } else { 0 },
-            max_health: 100,
-            phase: 0,
-        });
-        // Seen only at zero (a PVS gap from the start): never "destroyed".
-        x.objectives.push(ObjObs {
-            ent: (11, 1),
-            kind: "guardian",
-            pos: guardian,
-            health: 0,
-            max_health: 100,
-            phase: 0,
-        });
-        // Both of Amber's mid base guardians; the pair is down when the second falls.
-        x.objectives.push(ObjObs {
-            ent: (20, 1),
-            kind: "base_guardian",
-            pos: [-1280.0, -5456.0],
-            health: if i < 2 { 1 } else { 0 },
-            max_health: 100,
-            phase: 0,
-        });
-        x.objectives.push(ObjObs {
-            ent: (21, 1),
-            kind: "base_guardian",
-            pos: [-1290.0, -5450.0],
-            health: if i < 4 { 1 } else { 0 },
-            max_health: 100,
-            phase: 0,
-        });
-        x.objectives.push(ObjObs {
-            ent: (30, 1),
-            kind: "mid_boss",
-            pos: [0.0, 0.0],
-            health: if i < 1 { 1 } else { 0 },
-            max_health: 100,
-            phase: 0,
-        });
-    }
     s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
-    let t = derive(&obs(s), map::current()).expect("timeline");
+    let mut o = obs(s);
+    o.objectives = vec![
+        ObjObs {
+            ent: (10, 1),
+            kind: ObjKind::Walker,
+            at: vec![
+                (0, obj_state(walker, 100, 100, 0)),
+                (3, obj_state(walker, 0, 100, 0)),
+            ],
+        },
+        // Seen only at zero (a PVS gap from the start): never "destroyed".
+        ObjObs {
+            ent: (11, 1),
+            kind: ObjKind::Guardian,
+            at: vec![(0, obj_state(guardian, 0, 100, 0))],
+        },
+        // Both of Amber's mid base guardians; the pair is down when the second falls.
+        ObjObs {
+            ent: (20, 1),
+            kind: ObjKind::BaseGuardian,
+            at: vec![
+                (0, obj_state([-1280.0, -5456.0], 1, 100, 0)),
+                (2, obj_state([-1280.0, -5456.0], 0, 100, 0)),
+            ],
+        },
+        ObjObs {
+            ent: (21, 1),
+            kind: ObjKind::BaseGuardian,
+            at: vec![
+                (0, obj_state([-1290.0, -5450.0], 1, 100, 0)),
+                (4, obj_state([-1290.0, -5450.0], 0, 100, 0)),
+            ],
+        },
+        ObjObs {
+            ent: (30, 1),
+            kind: ObjKind::MidBoss,
+            at: vec![
+                (0, obj_state([0.0, 0.0], 1, 100, 0)),
+                (1, obj_state([0.0, 0.0], 0, 100, 0)),
+            ],
+        },
+    ];
+    let t = derive(&o, map::current()).expect("timeline");
     let got: Vec<(&str, u32, u32)> = t
         .objectives
         .iter()
@@ -258,45 +266,37 @@ fn objectives_fall_only_on_a_seen_change_and_take_our_keys() {
 fn a_transient_zero_or_a_new_serial_is_not_a_fall() {
     let mut s = seconds(5);
     let mid = [0.0, -1792.0]; // guardian:amber:lane4:1
-    s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
-    for (i, x) in s.iter_mut().enumerate() {
-        // A zero read at second 1, alive again after (exploration's 122134063, tick 8055).
-        x.objectives.push(ObjObs {
-            ent: (10, 1),
-            kind: "guardian",
-            pos: mid,
-            health: if i == 1 { 0 } else { 100 },
-            max_health: 100,
-            phase: 0,
-        });
-    }
-    // Amber's west guardian reads zero under one serial, then lives on under another.
     let west = [-8192.0, -1856.0];
-    s[1].objectives.push(ObjObs {
-        ent: (11, 1),
-        kind: "guardian",
-        pos: west,
-        health: 50,
-        max_health: 100,
-        phase: 0,
-    });
-    s[2].objectives.push(ObjObs {
-        ent: (11, 1),
-        kind: "guardian",
-        pos: west,
-        health: 0,
-        max_health: 100,
-        phase: 0,
-    });
-    s[3].objectives.push(ObjObs {
-        ent: (11, 2),
-        kind: "guardian",
-        pos: west,
-        health: 50,
-        max_health: 100,
-        phase: 0,
-    });
-    let t = derive(&obs(s), map::current()).expect("timeline");
+    s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
+    let mut o = obs(s);
+    o.objectives = vec![
+        // A zero read at second 1, alive again after (exploration's 122134063, tick 8055).
+        ObjObs {
+            ent: (10, 1),
+            kind: ObjKind::Guardian,
+            at: vec![
+                (0, obj_state(mid, 100, 100, 0)),
+                (1, obj_state(mid, 0, 100, 0)),
+                (2, obj_state(mid, 100, 100, 0)),
+            ],
+        },
+        // Amber's west guardian reads zero under one serial, then lives on under another.
+        ObjObs {
+            ent: (11, 1),
+            kind: ObjKind::Guardian,
+            at: vec![
+                (1, obj_state(west, 50, 100, 0)),
+                (2, obj_state(west, 0, 100, 0)),
+                (3, None),
+            ],
+        },
+        ObjObs {
+            ent: (11, 2),
+            kind: ObjKind::Guardian,
+            at: vec![(3, obj_state(west, 50, 100, 0)), (4, None)],
+        },
+    ];
+    let t = derive(&o, map::current()).expect("timeline");
     assert_eq!(t.objectives, []);
 }
 
@@ -304,18 +304,30 @@ fn a_transient_zero_or_a_new_serial_is_not_a_fall() {
 fn objectives_off_our_sites_mean_another_map() {
     let mut s = seconds(2);
     s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
+    let mut o = obs(s);
     // The old map: patrons and shrines ~1280 off (exploration §8).
-    for (i, k) in ["patron", "shrine", "shrine", "walker"].iter().enumerate() {
-        s[0].objectives.push(ObjObs {
+    for (i, k) in [
+        ObjKind::Patron,
+        ObjKind::Shrine,
+        ObjKind::Shrine,
+        ObjKind::Walker,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        o.objectives.push(ObjObs {
             ent: (i as i32, 1),
             kind: k,
-            pos: [3000.0 + i as f32 * 2000.0, 9000.0],
-            health: 10,
-            max_health: 100,
-            phase: 0,
+            at: vec![
+                (
+                    0,
+                    obj_state([3000.0 + i as f32 * 2000.0, 9000.0], 10, 100, 0),
+                ),
+                (1, None),
+            ],
         });
     }
-    assert_eq!(derive(&obs(s), map::current()).err(), Some(Refused::OldMap));
+    assert_eq!(derive(&o, map::current()).err(), Some(Refused::OldMap));
     assert_eq!(
         derive(&obs(vec![]), map::current()).err(),
         Some(Refused::Empty)
@@ -475,14 +487,6 @@ fn events_cover_deaths_objectives_rifts_and_powerups() {
             i != 3,
             [if i > 3 { -9000.0 } else { 100.0 + i as f32 }, 200.0],
         )];
-        x.objectives.push(ObjObs {
-            ent: (10, 1),
-            kind: "walker",
-            pos: [-6272.0, -4736.0],
-            health: if i < 4 { 100 } else { 0 },
-            max_health: 100,
-            phase: 0,
-        });
         x.powerups.push(PowerupObs {
             pos: [-3936.0, 136.0],
             active: (2..4).contains(&i),
@@ -492,7 +496,16 @@ fn events_cover_deaths_objectives_rifts_and_powerups() {
     s[2].rift_live_at = Some([7648.0, 0.0]);
     s[3].rift_live_at = Some([7648.0, 0.0]);
     s[3].rift_scoring = 3;
-    let t = derive(&obs(s), map::current()).expect("timeline");
+    let mut o = obs(s);
+    o.objectives = vec![ObjObs {
+        ent: (10, 1),
+        kind: ObjKind::Walker,
+        at: vec![
+            (0, obj_state([-6272.0, -4736.0], 100, 100, 0)),
+            (4, obj_state([-6272.0, -4736.0], 0, 100, 0)),
+        ],
+    }];
+    let t = derive(&o, map::current()).expect("timeline");
     let got: Vec<(u32, &str, Option<&str>, Option<i32>)> = t
         .events
         .iter()
@@ -755,17 +768,17 @@ fn objective_health_by_key_changes_only() {
     let mut s = seconds(4);
     s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
     let walker = [-6272.0, -4736.0];
-    for (i, h) in [3000, 3000, 2970, 1500].into_iter().enumerate() {
-        s[i].objectives.push(ObjObs {
-            ent: (10, 1),
-            kind: "walker",
-            pos: walker,
-            health: h,
-            max_health: 3000,
-            phase: 0,
-        });
-    }
-    let t = derive(&obs(s), map::current()).expect("timeline");
+    let mut o = obs(s);
+    o.objectives = vec![ObjObs {
+        ent: (10, 1),
+        kind: ObjKind::Walker,
+        at: vec![
+            (0, obj_state(walker, 3000, 3000, 0)),
+            (2, obj_state(walker, 2970, 3000, 0)),
+            (3, obj_state(walker, 1500, 3000, 0)),
+        ],
+    }];
+    let t = derive(&o, map::current()).expect("timeline");
     let w = t
         .objective_health
         .iter()
@@ -785,27 +798,21 @@ fn the_patron_has_stages_and_the_loser_s_falls_at_the_end() {
     let at = [site.world[0] as f32, site.world[1] as f32];
     let mut s = seconds(4);
     s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
-    for (i, (h, phase)) in [(1000, 0), (500, 0), (2000, 1), (1000, 1)]
-        .into_iter()
-        .enumerate()
-    {
-        s[i].objectives.push(ObjObs {
+    let o = Obs {
+        winner: 2,
+        objectives: vec![ObjObs {
             ent: (40, 1),
-            kind: "patron",
-            pos: at,
-            health: h,
-            max_health: 2000,
-            phase,
-        });
-    }
-    let t = derive(
-        &Obs {
-            winner: 2,
-            ..obs(s)
-        },
-        m,
-    )
-    .expect("timeline");
+            kind: ObjKind::Patron,
+            at: vec![
+                (0, obj_state(at, 1000, 2000, 0)),
+                (1, obj_state(at, 500, 2000, 0)),
+                (2, obj_state(at, 2000, 2000, 1)),
+                (3, obj_state(at, 1000, 2000, 1)),
+            ],
+        }],
+        ..obs(s)
+    };
+    let t = derive(&o, m).expect("timeline");
     let p = t
         .objective_health
         .iter()
@@ -1003,7 +1010,7 @@ fn the_urn_spawns_is_carried_dropped_and_delivered() {
     let east = Some([6304.0, -96.0]);
     let u = |game: f32,
              ground: Option<[f32; 2]>,
-             carrier_team: i64,
+             carrier_team: u8,
              carrier: Option<i32>,
              delivery: Option<[f32; 2]>| UrnObs {
         game,
@@ -1260,13 +1267,13 @@ fn a_rejuvenator_is_taken_used_and_expires() {
         ];
     }
     let mut o = obs(s);
-    let m = |game: f32, what: RejuvWhat, team: i64, player: Option<i32>| RejuvObs {
+    let m = |game: f32, what: RejuvWhat, team: u8, player: Option<i32>| RejuvObs {
         game,
         what,
         team,
         player,
     };
-    let c = |game: f32, amber: i64, sapphire: i64| RejuvCount {
+    let c = |game: f32, amber: u8, sapphire: u8| RejuvCount {
         game,
         amber,
         sapphire,
@@ -1745,4 +1752,64 @@ fn doors_derive_unpaired_linked_pairs_fow_and_clean_up_truncated_or_dangling() {
     // Must pass strict server validator
     let bytes = serde_json::to_vec(&t).expect("json");
     assert_eq!(crate::timeline::validate(&bytes), Ok(t));
+}
+
+#[test]
+fn base_guardian_pair_health_averages_only_visible_members_across_pvs_gaps() {
+    let mut s = seconds(5);
+    s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
+    let mut o = obs(s);
+    // Amber's mid base guardians: member 20 stays visible and falls at 2; member 21 leaves PVS
+    // at 1..3, returns alive at 3 (80/100), and holds alive through 4.
+    o.objectives = vec![
+        ObjObs {
+            ent: (20, 1),
+            kind: ObjKind::BaseGuardian,
+            at: vec![
+                (0, obj_state([-1280.0, -5456.0], 100, 100, 0)),
+                (1, obj_state([-1280.0, -5456.0], 40, 100, 0)),
+                (2, obj_state([-1280.0, -5456.0], 0, 100, 0)),
+            ],
+        },
+        ObjObs {
+            ent: (21, 1),
+            kind: ObjKind::BaseGuardian,
+            at: vec![
+                (0, obj_state([-1290.0, -5450.0], 100, 100, 0)),
+                (1, None),
+                (3, obj_state([-1290.0, -5450.0], 80, 100, 0)),
+            ],
+        },
+    ];
+    let t = derive(&o, map::current()).expect("timeline");
+    assert!(
+        t.objectives.is_empty(),
+        "pair stays up while second member lives"
+    );
+    let bg = t
+        .objective_health
+        .iter()
+        .find(|h| h.key == "base_guardian:amber:lane4")
+        .expect("base guardian health");
+    // s=0: (100+100)/200=100; s=1: 40/100=40 (21 out of PVS); s=2: 0/100=0; s=3..4: (0+80)/200=40.
+    assert_eq!(bg.at, [[0, 100], [1, 40], [2, 0], [3, 40]]);
+}
+
+#[test]
+fn player_names_clean_control_chars_and_omit_blank_or_missing_ids() {
+    let mut s = seconds(2);
+    for x in &mut s {
+        x.heroes = vec![
+            hero(1, 2, true, [0.0, 0.0]),
+            hero(2, 2, true, [10.0, 0.0]),
+            hero(3, 3, true, [20.0, 0.0]),
+        ];
+    }
+    let mut o = obs(s);
+    o.player_names.insert(1, "  Alpha\t\u{1b}  ".into());
+    o.player_names.insert(2, " \n\r\u{0} ".into());
+    // Player 3 omitted altogether.
+    let t = derive(&o, map::current()).expect("timeline");
+    let names: Vec<Option<&str>> = t.players.iter().map(|p| p.name.as_deref()).collect();
+    assert_eq!(names, [Some("Alpha"), None, None]);
 }

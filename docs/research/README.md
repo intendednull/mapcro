@@ -8,9 +8,10 @@ disagree, the code wins (noted inline). Most measurements are from one standard 
 ## Replay → timeline
 
 The timeline format is `crates/replay/src/timeline.rs` (field docs, `FORMAT`, the server's
-checks). Reads are in `parse.rs` (entities, rules, vision feed) and `parse_hero.rs` (format 7:
-messages, ability entities, modifiers). `derive.rs` and `hero_data.rs` turn them into fields.
-Ids are `CUtlStringToken`s: MurmurHash2 of the lower-cased name, seed `0x31415926`
+checks). Reads are in `parse.rs` (entities, rules, vision feed), `entity_index.rs` (incremental
+per-class entity index over `entity_changes()`), and `parse_hero.rs` (format 7: messages, ability
+entities, modifiers). `derive/` (`heroes`, `world`, `events`, `doors`) and `hero_data.rs` turn them
+into fields. Ids are `CUtlStringToken`s: MurmurHash2 of the lower-cased name, seed `0x31415926`
 (`timeline::token`).
 
 | Field | Demo source | Derived in | Doc |
@@ -136,7 +137,12 @@ of wasm memory, 21 s). A job's VmHWM drops from ~540 MB to 37–40 MB, the anony
 33 MB, a download writes 1.9 MB instead of 506 MB, and wall time is unchanged. It parses under a
 34M cap; the mapped one is killed there. A stream can't see a later schema command ahead, so a run
 with a property filter that meets one fails (`Error::is_schema_change`) and `observe_stream` plays
-the demo again in full. A cdylib over the `parse` feature builds for wasm32 with no C code.
+the demo again in full. A cdylib over the `parse` feature builds for wasm32 with no C code. Branch
+`td8-td10-replay` (TD-8, [parser-memory](parser-memory.md) §6) replaces per-tick full-entity walks
+with `entity_index.rs` over `entity_changes()` and slims `Obs` (deduplicated `player_names`,
+change-only `ObjObs`, narrowed integers), cutting 129738985's streamed `observe` from 13.1–13.7 s
+to 5.3–5.5 s, max RssAnon from 30.5–30.8 MB to 23.3–23.9 MB, and VmHWM from 34.3 MB to 27.1–27.3 MB
+with the identical timeline SHA-256.
 
 **Client-parsed timelines** (`replays.rs` `client_timeline`; spec §6a "Timelines parsed on the
 user's machine"): a timeline sent by the desktop app is refused unless its `format` equals

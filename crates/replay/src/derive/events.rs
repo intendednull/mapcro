@@ -29,7 +29,7 @@ pub(super) fn rejuvs(
     let mid = m.keys_of("mid_boss").first().map(|k| (*k).to_owned());
     let (mx, my) = mid.as_deref().map_or((None, None), |k| site_xy(m, k));
     let (mut out, mut events) = (Vec::new(), Vec::new());
-    for team in [2i64, 3] {
+    for team in [2u8, 3] {
         let Some(name) = team_name(team) else {
             continue;
         };
@@ -101,10 +101,9 @@ pub(super) fn rejuvs(
 
 /// A team's revives left over `[from, to)`, as `[second, n]` where it changes (the last value in
 /// each second), starting at `from`.
-fn rejuv_left(obs: &Obs, team: i64, from: u32, to: u32, duration_s: u32) -> Vec<[u32; 2]> {
-    let of = |c: &RejuvCount| {
-        (if team == 2 { c.amber } else { c.sapphire }).clamp(0, i64::from(MAX_REJUV)) as u32
-    };
+fn rejuv_left(obs: &Obs, team: u8, from: u32, to: u32, duration_s: u32) -> Vec<[u32; 2]> {
+    let of =
+        |c: &RejuvCount| u32::from(if team == 2 { c.amber } else { c.sapphire }).min(MAX_REJUV);
     let mut out: Vec<[u32; 2]> = Vec::new();
     let mut now = obs
         .rejuv_counts
@@ -175,7 +174,7 @@ pub(super) fn urn(
         let t = (c.game.max(0.0) as u32).min(duration_s);
         let (was, now) = (state(&prev), state(c));
         let holder = who(&prev);
-        let team_of = |w: Option<&(String, u32, u32)>, team: i64| {
+        let team_of = |w: Option<&(String, u32, u32)>, team: u8| {
             w.map(|w| w.0.clone())
                 .or(team_name(team).map(str::to_owned))
         };
@@ -335,7 +334,7 @@ pub(super) fn events(
             ..event(r.start_s, "rift_up")
         });
     }
-    let mut held = 0i64;
+    let mut held = 0i8;
     for (sec, s) in obs.seconds.iter().enumerate() {
         let scoring = if s.rift_live_at.is_some() {
             s.rift_scoring
@@ -349,7 +348,10 @@ pub(super) fn events(
                 .map(|q| q.key.clone());
             let (x, y) = key.as_deref().map_or((None, None), |k| site_xy(m, k));
             out.push(Event {
-                team: team_name(scoring).map(str::to_owned),
+                team: u8::try_from(scoring)
+                    .ok()
+                    .and_then(team_name)
+                    .map(str::to_owned),
                 key,
                 x,
                 y,

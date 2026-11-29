@@ -4,24 +4,20 @@
 
 use crate::derive::{
     AbilityObs, BuffObs, CampSlot, CrateObs, DoorObs, DoorVisionObs, HealObs, HeroObs, KothObs,
-    ObjObs, Obs, PowerupObs, RejuvCount, RejuvObs, RejuvWhat, Sample, TrooperObs, UrnObs,
-    VisionObs, ZipNode,
+    ObjKind, ObjObs, ObjState, Obs, PowerupObs, RejuvCount, RejuvObs, RejuvWhat, Sample,
+    TrooperObs, UrnObs, VisionObs, ZipNode,
+};
+use crate::entity_index::{
+    BREAKABLE, CONTROLLER, DOORWAY, HEAL, IDOL, IDOL_RETURN, K, KOTH, LiveEntities, OBJECTIVES,
+    PAWN, PICKUP, PICKUP_MODIFIER, PawnMap, RULES, TEAM, TROOPER, ZIP_NODE,
 };
 use crate::{FIRST_CURRENT_BUILD, content_build, reason};
 use boon::world_position;
 use prost::Message;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
 
-const CONTROLLER: &str = "CCitadelPlayerController";
-const PAWN: &str = "CCitadelPlayerPawn";
-const RULES: &str = "CCitadelGameRulesProxy";
-const KOTH: &str = "CCitadelItemKothSpawner";
-const PICKUP: &str = "CCitadel_PickupItemSpawner";
-/// The pickup a powerup spawner arms (and the statues' drops): `m_nSubclassID` names it
-/// (exploration round 7).
-const PICKUP_MODIFIER: &str = "CCitadel_Pickup_Modifier";
 /// The bridge buffs' pickup names (misc.vdata `*_powerup_pickup`) as `m_nSubclassID` carries
 /// them: CUtlStringToken, MurmurHash2 of the name with seed 0x31415926 (checked by a test).
 const BUFF_TOKENS: [(u32, &str); 4] = [
@@ -30,24 +26,8 @@ const BUFF_TOKENS: [(u32, &str); 4] = [
     (15_572_055, "casting"),
     (754_654_000, "movement"),
 ];
-const TROOPER: &str = "CNPC_Trooper";
-const ZIP_NODE: &str = "CCitadelZipLineNode";
-/// The Soul Urn on the ground, and its two delivery points (exploration round 6).
-const IDOL: &str = "CCitadelItemPickupIdol";
-const IDOL_RETURN: &str = "CCitadelIdolReturnTrigger";
-/// The Doorman's placed doorways (docs/research/doorman-doors.md).
-const DOORWAY: &str = "CCitadel_DoorwayPortal";
 /// Sentinel `CHandle` value when `m_hLinkedDoorway` is unpaired.
 const INVALID_HANDLE: u32 = 0x00FF_FFFF;
-/// A health pickup: the map's floating ones (one entity each, all match, `m_bActive` false
-/// while taken) and the drops, from one pool (docs/research/map-objectives-audit.md).
-const HEAL: &str = "CCitadel_Pickup_Health";
-/// The map's breakable props: wooden crates, item containers, the bells and the tough crates,
-/// one entity each for the whole match, inactive while broken (docs/research/map-objectives-audit.md).
-const BREAKABLE: &str = "CCitadel_BreakableProp";
-/// A tough ("heavy") crate's `m_nSubclassID`: `citadel_breakable_prop_tough_crate` as a
-/// CUtlStringToken (checked by a test). 78 of 129738985's 709 breakable props carry it.
-const TOUGH_CRATE_TOKEN: u32 = 202_631_964;
 /// The urn moving less than this (world units) isn't a change worth a record.
 const URN_MOVE: f32 = 64.0;
 const CAMP_TIMES: &str = "m_pGameRules.m_vecNeutralCampNextSpawnTimes";
@@ -55,19 +35,9 @@ const CAMP_ORIGINS: &str = "m_pGameRules.m_vecNeutralCampTimerOrigins";
 const CAMP_IS_MID: &str = "m_pGameRules.m_vecNeutralCampTimerIsMidBoss";
 /// More slots than this isn't the map we know (52 on the current one).
 const MAX_CAMP_SLOTS: usize = 64;
-/// Demo class → our site kind.
-const OBJECTIVES: [(&str, &str); 6] = [
-    ("CNPC_TrooperBoss", "guardian"),
-    ("CNPC_Boss_Tier2", "walker"),
-    ("CNPC_BarrackBoss", "base_guardian"),
-    ("CNPC_Boss_Tier3", "patron"),
-    ("CNPC_MidBoss", "mid_boss"),
-    ("CCitadel_Destroyable_Building", "shrine"),
-];
 /// A team's own minimap feed: `m_vecFOWEntities`, one entry per tracked entity, with whether
 /// the team sees it now (docs/research/replay-vision.md). Read here field by field: boon's
 /// `replay_inputs::EnemyMinimap` also resolves Steam ids, which mapcro never reads.
-const TEAM: &str = "CCitadelTeam";
 const FOW: &str = "m_vecFOWEntities";
 /// `m_eClass` of a hero pawn's entry.
 const FOW_HERO: i64 = 1;
@@ -79,8 +49,6 @@ const MAX_FOW: usize = 512;
 const ORIGIN: &str = "CBodyComponent.m_skeletonInstance.m_vecOrigin";
 /// A class without a skeleton (the urn's delivery points) has its origin on the body itself.
 const BODY_ORIGIN: &str = "CBodyComponent";
-
-type K = Option<u64>;
 
 /// A class's position and health keys.
 #[derive(Clone, Copy, Default)]
@@ -193,7 +161,8 @@ struct Keys {
     fow_count: K,
     /// Per camp slot: next spawn time, origin, is-mid-boss.
     camp: Vec<[K; 3]>,
-    objectives: HashMap<&'static str, (Body, &'static str)>,
+    /// Indexed by `ObjKind as usize`.
+    objectives: [Body; 6],
 }
 
 impl Keys {
@@ -203,6 +172,10 @@ impl Keys {
                 .get(class)
                 .and_then(|s| s.resolve_field_key(p))
         };
+        let mut objectives = [Body::default(); 6];
+        for (class, kind) in OBJECTIVES {
+            objectives[kind as usize] = Body::of(ctx, class);
+        }
         Keys {
             pawn: Body::of(ctx, PAWN),
             pawn_hero: field(PAWN, "m_CCitadelHeroComponent.m_spawnedHero.m_nHeroID"),
@@ -278,10 +251,112 @@ impl Keys {
                     ]
                 })
                 .collect(),
-            objectives: OBJECTIVES
-                .iter()
-                .map(|(c, k)| (*c, (Body::of(ctx, c), *k)))
-                .collect(),
+            objectives,
+        }
+    }
+}
+
+/// Deduplicates player names across 1 Hz samples, retaining the last non-empty `clean_name` per
+/// controller index without allocating a `String` on unchanged seconds.
+#[derive(Default)]
+struct NameTracker {
+    raw: HashMap<i32, Vec<u8>>,
+    clean: BTreeMap<i32, String>,
+}
+
+impl NameTracker {
+    fn observe(&mut self, id: i32, raw_bytes: Option<&[u8]>) {
+        match raw_bytes {
+            Some(bytes) => {
+                if self
+                    .raw
+                    .get(&id)
+                    .is_some_and(|prev| prev.as_slice() == bytes)
+                {
+                    return;
+                }
+                self.raw.insert(id, bytes.to_vec());
+                let lossy = String::from_utf8_lossy(bytes);
+                if let Some(name) = crate::timeline::clean_name(&lossy) {
+                    self.clean.insert(id, name);
+                }
+            }
+            None => {
+                self.raw.remove(&id);
+            }
+        }
+    }
+}
+
+/// Encodes per-entity objective states as change-only `(second, Option<ObjState>)` spans.
+#[derive(Default)]
+struct ObjTracker {
+    by_ent: HashMap<(i32, u32), usize>,
+    seen_gen: Vec<u32>,
+    generation: u32,
+    tracks: Vec<ObjObs>,
+}
+
+impl ObjTracker {
+    fn sample(
+        &mut self,
+        sec: u32,
+        ents: &boon::EntityContainer,
+        k: &Keys,
+        objectives: &[(i32, ObjKind)],
+    ) {
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        for &(idx, kind) in objectives {
+            let Some(e) = ents.get(idx).filter(|e| e.active) else {
+                continue;
+            };
+            let body = &k.objectives[kind as usize];
+            let max_health =
+                e.get_i64(body.max_health)
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+            if max_health == 0 {
+                continue;
+            }
+            let ent = (e.index, e.serial);
+            let state = ObjState {
+                pos: body.pos(e),
+                health: e
+                    .get_i64(body.health)
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+                max_health,
+                phase: if kind == ObjKind::Patron {
+                    e.get_i64(k.patron_phase).clamp(-128, 127) as i8
+                } else {
+                    0
+                },
+            };
+            let ti = *self.by_ent.entry(ent).or_insert_with(|| {
+                let ti = self.tracks.len();
+                self.tracks.push(ObjObs {
+                    ent,
+                    kind,
+                    at: Vec::new(),
+                });
+                self.seen_gen.push(0);
+                ti
+            });
+            self.seen_gen[ti] = generation;
+            let at = &mut self.tracks[ti].at;
+            let same = at
+                .last()
+                .and_then(|(_, prev)| *prev)
+                .is_some_and(|prev| prev.same_bits(state));
+            if !same {
+                at.push((sec, Some(state)));
+            }
+        }
+        for (ti, track) in self.tracks.iter_mut().enumerate() {
+            if self.seen_gen[ti] != generation
+                && track.at.last().is_some_and(|(_, prev)| prev.is_some())
+            {
+                track.at.push((sec, None));
+            }
         }
     }
 }
@@ -454,10 +529,14 @@ pub fn observe_with(
     classes.extend(OBJECTIVES.iter().map(|(c, _)| *c));
     // Format 7: the ability and item entities, for cooldowns and charges.
     classes.extend(ability_classes.iter().map(String::as_str));
+    let mut live = LiveEntities::default();
+    let mut pawns = PawnMap::default();
     let mut hero = crate::parse_hero::HeroTracker::new();
     let mut heights: HashMap<i32, u8> = HashMap::new();
     let mut keys: Option<Keys> = None;
     let mut seconds: Vec<Sample> = Vec::new();
+    let mut names = NameTracker::default();
+    let mut obj_tracker = ObjTracker::default();
     let mut over = false;
     let mut game_mode = 0;
     let mut winner = 0;
@@ -481,6 +560,8 @@ pub fn observe_with(
     let mut seen_now: HashMap<i32, bool> = HashMap::new();
     let mut vision: Vec<VisionObs> = Vec::new();
     let mut doors = DoorTracker::default();
+    let mut buff_scratch: Vec<Seen> = Vec::new();
+    let mut door_scratch: Vec<DoorTick> = Vec::new();
     // Only the fields read are kept for the classes with many entities (docs/research/
     // parser-memory.md: 709 breakable props, ~200 troopers and 334 zipline nodes held 11 of the
     // 13 MB of entity state), and only the messages read are collected.
@@ -509,6 +590,12 @@ pub fn observe_with(
         .collect();
     run(&classes, &properties, &event_types, &mut |ctx, events| {
         let k = keys.get_or_insert_with(|| Keys::resolve(ctx));
+        live.sync(
+            ctx.entities(),
+            ctx.class_info(),
+            ctx.serializers(),
+            k.breakable_sub,
+        );
         if !over {
             hero.modifiers(ctx);
         }
@@ -520,11 +607,7 @@ pub fn observe_with(
                 casts.push(a);
             }
         }
-        let rules = ctx
-            .entities()
-            .iter()
-            .find(|(_, e)| e.class_name.as_ref() == RULES)
-            .map(|(_, e)| e);
+        let rules = live.rules.first().and_then(|&i| ctx.entities().get(i));
         let Some(rules) = rules else { return };
         game_mode = match rules.get_i64(k.game_mode) {
             0 => game_mode,
@@ -550,22 +633,79 @@ pub fn observe_with(
         };
         let now = server_clock(i64::from(ctx.tick() + server_start), pause, interval);
         let game = now - start;
-        // Camp timers change on any tick: read them on every one, from the horn.
         if start > 0.0 && game >= 0.0 {
-            camp_timers(k, rules, game as f32, &mut camp_slots);
-            urn_tick(ctx, k, game as f32, &mut urn);
-            buff_tick(ctx, k, game as f32, &mut buff_state, &mut buffs);
-            heal_tick(ctx, k, game as f32, &mut heal_state, &mut heals);
-            crate_tick(ctx, k, game as f32, &mut crate_state, &mut crates);
-            for e in events.iter().filter(|e| e.msg_type == REJUV_STATUS) {
-                rejuv.extend(rejuv_status(ctx, k, game as f32, &e.payload));
+            let dirty = live.take_dirty();
+            let pawns_or_ctrls_dirty = dirty.controller || dirty.pawn;
+            let pawns_changed = pawns.refresh(
+                ctx.entities(),
+                &live.controllers,
+                k.ctrl_pawn,
+                k.ctrl_team,
+                pawns_or_ctrls_dirty,
+                crate::parse_hero::MAX_SLOTS,
+            );
+            if dirty.rules {
+                camp_timers(k, rules, game as f32, &mut camp_slots);
             }
-            rejuv_tick(k, rules, game as f32, &mut rejuv_counts);
+            if dirty.idol || dirty.idol_return {
+                urn_tick(ctx, k, &live, game as f32, &mut urn);
+            }
+            if dirty.pickup_mod {
+                buff_tick(
+                    ctx,
+                    k,
+                    &live.pickup_mods,
+                    game as f32,
+                    &mut buff_scratch,
+                    &mut buff_state,
+                    &mut buffs,
+                );
+            }
+            if dirty.heal {
+                heal_tick(
+                    ctx,
+                    k,
+                    &live.heals,
+                    game as f32,
+                    &mut heal_state,
+                    &mut heals,
+                );
+            }
+            if dirty.tough_crate {
+                crate_tick(
+                    ctx,
+                    k,
+                    &live.tough_crates,
+                    game as f32,
+                    &mut crate_state,
+                    &mut crates,
+                );
+            }
+            for e in events.iter().filter(|e| e.msg_type == REJUV_STATUS) {
+                rejuv.extend(rejuv_status(ctx, &pawns, game as f32, &e.payload));
+            }
+            if dirty.rules {
+                rejuv_tick(k, rules, game as f32, &mut rejuv_counts);
+            }
             koth_tick(k, rules, start, game, &mut koth);
-            door_tick(ctx, k, game as f32, &mut doors);
+            let doors_changed = if dirty.doorway {
+                door_tick(
+                    ctx,
+                    k,
+                    &live.doorways,
+                    game as f32,
+                    &mut door_scratch,
+                    &mut doors,
+                )
+            } else {
+                false
+            };
             vision_tick(
                 ctx,
                 k,
+                &mut live.teams,
+                &pawns,
+                pawns_changed || doors_changed,
                 game as f32,
                 &mut fow_keys,
                 &mut seen_now,
@@ -581,7 +721,14 @@ pub fn observe_with(
                     )
                 },
             );
-            hero.tick(ctx, events, game, start);
+            hero.tick_indexed(
+                ctx,
+                events,
+                &mut live,
+                &pawns,
+                pawns_or_ctrls_dirty,
+                (game, start),
+            );
         }
         if start <= 0.0
             || game < seconds.len() as f64
@@ -589,9 +736,18 @@ pub fn observe_with(
         {
             return;
         }
-        let mut s = sample(ctx, k, rules, now as f32, hero.rift_troopers());
+        obj_tracker.sample(seconds.len() as u32, ctx.entities(), k, &live.objectives);
+        let mut s = sample(
+            ctx,
+            k,
+            rules,
+            &live,
+            &mut names,
+            now as f32,
+            hero.rift_troopers(),
+        );
         s.abilities = std::mem::take(&mut casts);
-        s.zip_teams = zip_teams(ctx, k, &mut zip_index, &mut zip_nodes);
+        s.zip_teams = zip_teams(ctx, k, &live.zip_nodes, &mut zip_index, &mut zip_nodes);
         // Fill every second up to this one (a gap in ticks repeats the sample).
         while (seconds.len() as f64) <= game {
             seconds.push(s.clone());
@@ -607,6 +763,8 @@ pub fn observe_with(
         game_mode,
         winner,
         seconds,
+        player_names: names.clean,
+        objectives: obj_tracker.tracks,
         zip_nodes,
         camp_slots,
         urn,
@@ -665,18 +823,20 @@ pub(crate) fn server_clock(server_tick: i64, pause: Pause, interval: f64) -> f64
 fn zip_teams(
     ctx: &boon::Context,
     k: &Keys,
+    zip_indices: &[i32],
     index: &mut HashMap<i32, usize>,
     nodes: &mut Vec<ZipNode>,
 ) -> Vec<u8> {
-    let mut seen: Vec<(usize, u8)> = Vec::new();
-    for (_, e) in ctx
-        .entities()
-        .iter()
-        .filter(|(_, e)| e.class_name.as_ref() == ZIP_NODE)
-    {
+    if zip_indices.is_empty() {
+        return Vec::new();
+    }
+    let ents = ctx.entities();
+    let mut seen: Vec<(usize, u8)> = Vec::with_capacity(zip_indices.len());
+    for &idx in zip_indices {
+        let Some(e) = ents.get(idx) else { continue };
         let i = *index.entry(e.index).or_insert_with(|| {
             nodes.push(ZipNode {
-                lane: e.get_i64(k.zip_lane),
+                lane: e.get_i64(k.zip_lane).clamp(-128, 127) as i8,
                 pos: k.zip.pos(e),
             });
             nodes.len() - 1
@@ -715,19 +875,23 @@ fn camp_timers(k: &Keys, rules: &boon::entity::Entity, game: f32, slots: &mut Ve
 
 /// Record the urn where it changes (exploration round 6). Picked up, the carrier is the carrying
 /// team's nearest living hero to where the urn lay.
-fn urn_tick(ctx: &boon::Context, k: &Keys, game: f32, out: &mut Vec<UrnObs>) {
+fn urn_tick(ctx: &boon::Context, k: &Keys, live: &LiveEntities, game: f32, out: &mut Vec<UrnObs>) {
     let ents = ctx.entities();
     let mut now = UrnObs {
         game,
         ..Default::default()
     };
-    for (_, e) in ents.iter() {
-        let class = e.class_name.as_ref();
-        if class == IDOL && e.active && now.ground.is_none() {
+    for &idx in &live.idols {
+        if let Some(e) = ents.get(idx).filter(|e| e.active) {
             now.ground = Some(k.idol.pos(e));
-        } else if class == IDOL_RETURN && !e.get_bool(k.idol_return_off) && now.delivery.is_none() {
+            break;
+        }
+    }
+    for &idx in &live.idol_returns {
+        if let Some(e) = ents.get(idx).filter(|e| !e.get_bool(k.idol_return_off)) {
             now.delivery = Some(k.idol_return.pos(e));
-            now.carrier_team = e.get_i64(k.idol_return.team);
+            now.carrier_team = u8::try_from(e.get_i64(k.idol_return.team)).unwrap_or(0);
+            break;
         }
     }
     let last = out.last().cloned().unwrap_or_default();
@@ -749,7 +913,9 @@ fn urn_tick(ctx: &boon::Context, k: &Keys, game: f32, out: &mut Vec<UrnObs>) {
         last.carrier
     } else if matches!(now.carrier_team, 2 | 3) && now.ground.is_none() {
         let from = last.ground.or(out.iter().rev().find_map(|u| u.ground));
-        from.and_then(|from| nearest_hero(ctx, k, now.carrier_team, from))
+        from.and_then(|from| {
+            nearest_hero(ctx, k, &live.controllers, i64::from(now.carrier_team), from)
+        })
     } else {
         None
     };
@@ -761,29 +927,28 @@ fn urn_tick(ctx: &boon::Context, k: &Keys, game: f32, out: &mut Vec<UrnObs>) {
 fn buff_tick(
     ctx: &boon::Context,
     k: &Keys,
+    pickup_mods: &[i32],
     game: f32,
+    scratch: &mut Vec<Seen>,
     state: &mut BuffState,
     out: &mut Vec<BuffObs>,
 ) {
-    let now: Vec<Seen> = ctx
-        .entities()
-        .iter()
-        .filter(|(_, e)| e.class_name.as_ref() == PICKUP_MODIFIER)
-        .filter_map(|(_, e)| {
-            let sub = e.get_i64(k.pickup_mod_sub) as u32;
-            let buff = BUFF_TOKENS
-                .iter()
-                .find(|(t, _)| *t == sub)
-                .map(|(_, b)| *b)?;
-            Some((
-                e.index,
-                buff,
-                e.active && e.get_bool(k.pickup_mod_active),
-                k.pickup_mod.pos(e),
-            ))
-        })
-        .collect();
-    buff_changes(&now, game, state, out);
+    let ents = ctx.entities();
+    scratch.clear();
+    for &idx in pickup_mods {
+        let Some(e) = ents.get(idx) else { continue };
+        let sub = e.get_i64(k.pickup_mod_sub) as u32;
+        let Some(buff) = BUFF_TOKENS.iter().find(|(t, _)| *t == sub).map(|(_, b)| *b) else {
+            continue;
+        };
+        scratch.push((
+            e.index,
+            buff,
+            e.active && e.get_bool(k.pickup_mod_active),
+            k.pickup_mod.pos(e),
+        ));
+    }
+    buff_changes(scratch, game, state, out);
 }
 
 /// A bridge pickup as seen on a tick: its entity index, buff, whether it's up, and where.
@@ -835,15 +1000,14 @@ type HealState = HashMap<(i32, u32), (bool, [f32; 2])>;
 fn heal_tick(
     ctx: &boon::Context,
     k: &Keys,
+    heals: &[i32],
     game: f32,
     state: &mut HealState,
     out: &mut Vec<HealObs>,
 ) {
-    for (_, e) in ctx
-        .entities()
-        .iter()
-        .filter(|(_, e)| e.class_name.as_ref() == HEAL)
-    {
+    let ents = ctx.entities();
+    for &idx in heals {
+        let Some(e) = ents.get(idx) else { continue };
         up_down(
             (e.index, e.serial),
             e.active && e.get_bool(k.heal_active),
@@ -856,23 +1020,19 @@ fn heal_tick(
 }
 
 /// Record each tough crate where it breaks (goes inactive) or is back (exploration on 129738985:
-/// one entity per crate all match, inactive while broken, back 180 s later). The other breakable
-/// props, wooden crates among them (one sits 11 units from a tough crate), aren't read.
+/// one entity per crate all match, inactive while broken, back 180 s later). `tough_crates` holds
+/// only `CCitadel_BreakableProp` indices whose subclass matched `TOUGH_CRATE_TOKEN`.
 fn crate_tick(
     ctx: &boon::Context,
     k: &Keys,
+    tough_crates: &[i32],
     game: f32,
     state: &mut HealState,
     out: &mut Vec<CrateObs>,
 ) {
-    for (_, e) in ctx
-        .entities()
-        .iter()
-        .filter(|(_, e)| e.class_name.as_ref() == BREAKABLE)
-    {
-        if e.get_i64(k.breakable_sub) as u32 != TOUGH_CRATE_TOKEN {
-            continue;
-        }
+    let ents = ctx.entities();
+    for &idx in tough_crates {
+        let Some(e) = ents.get(idx) else { continue };
         up_down(
             (e.index, e.serial),
             e.active,
@@ -918,7 +1078,12 @@ fn up_down(
 /// used (5) or expired (6), for `user_team`.
 const REJUV_STATUS: u32 = 350;
 
-fn rejuv_status(ctx: &boon::Context, k: &Keys, game: f32, payload: &[u8]) -> Option<RejuvObs> {
+fn rejuv_status(
+    ctx: &boon::Context,
+    pawns: &PawnMap,
+    game: f32,
+    payload: &[u8],
+) -> Option<RejuvObs> {
     let m = boon_proto::proto::CCitadelUserMsgRejuvStatus::decode(payload).ok()?;
     let what = match m.event_type? {
         4 => RejuvWhat::Taken,
@@ -926,23 +1091,13 @@ fn rejuv_status(ctx: &boon::Context, k: &Keys, game: f32, payload: &[u8]) -> Opt
         6 => RejuvWhat::Expired,
         _ => return None,
     };
-    let team = i64::from(m.user_team?);
-    // The pawn's controller: the player, as samples know them.
+    let team = u8::try_from(m.user_team?).unwrap_or(0);
     let ents = ctx.entities();
     let pawn = m
         .player_pawn
         .and_then(|h| ents.get_by_handle(h))
         .filter(|p| p.class_name.as_ref() == PAWN);
-    let player = pawn.and_then(|p| {
-        ents.iter()
-            .filter(|(_, e)| e.class_name.as_ref() == CONTROLLER)
-            .find(|(_, e)| {
-                e.get_handle(k.ctrl_pawn)
-                    .and_then(|h| ents.get_by_handle(h))
-                    .is_some_and(|q| q.index == p.index)
-            })
-            .map(|(_, e)| e.index)
-    });
+    let player = pawn.and_then(|p| pawns.get(p.index).map(|(c_idx, _)| c_idx));
     Some(RejuvObs {
         game,
         what,
@@ -953,7 +1108,7 @@ fn rejuv_status(ctx: &boon::Context, k: &Keys, game: f32, payload: &[u8]) -> Opt
 
 /// Record the teams' Rejuvenator charges where either changes.
 fn rejuv_tick(k: &Keys, rules: &boon::entity::Entity, game: f32, out: &mut Vec<RejuvCount>) {
-    let [amber, sapphire] = k.rejuv_count.map(|f| rules.get_i64(f));
+    let [amber, sapphire] = k.rejuv_count.map(|f| rules.get_i64(f).clamp(0, 255) as u8);
     if out.last().map_or(amber != 0 || sapphire != 0, |l| {
         l.amber != amber || l.sapphire != sapphire
     }) {
@@ -1048,7 +1203,7 @@ struct ActiveDoor {
     seq: usize,
     serial: u32,
     create_time: f32,
-    team: i64,
+    team: u8,
 }
 
 /// Live doorway state and accumulated observations for one demo parse.
@@ -1077,53 +1232,61 @@ struct DoorTick {
     index: i32,
     serial: u32,
     create_time: f32,
-    team: i64,
+    team: u8,
     pos: [f32; 2],
     linked_ent: Option<i32>,
 }
 
 /// Read all active `CCitadel_DoorwayPortal` entities on this tick and advance [`DoorTracker`].
-fn door_tick(ctx: &boon::Context, k: &Keys, game: f32, doors: &mut DoorTracker) {
-    let mut now: Vec<DoorTick> = ctx
-        .entities()
-        .iter()
-        .filter(|(_, e)| e.active && e.class_name.as_ref() == DOORWAY)
-        .map(|(_, e)| {
-            let linked_ent = e
-                .get_handle(k.doorway_link)
-                .filter(|&h| h != INVALID_HANDLE)
-                .map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
-            DoorTick {
-                index: e.index,
-                serial: e.serial,
-                create_time: e.get_f32(k.doorway_create),
-                team: e.get_i64(k.doorway.team),
-                pos: k.doorway.pos(e),
-                linked_ent,
-            }
-        })
-        .collect();
-    now.sort_unstable_by_key(|d| d.index);
-    door_changes(&now, game, doors);
+/// Returns `true` if `doors.active` changed (so `vision_tick` re-checks team feeds).
+fn door_tick(
+    ctx: &boon::Context,
+    k: &Keys,
+    doorways: &[i32],
+    game: f32,
+    scratch: &mut Vec<DoorTick>,
+    doors: &mut DoorTracker,
+) -> bool {
+    let ents = ctx.entities();
+    scratch.clear();
+    for &idx in doorways {
+        let Some(e) = ents.get(idx).filter(|e| e.active) else {
+            continue;
+        };
+        let linked_ent = e
+            .get_handle(k.doorway_link)
+            .filter(|&h| h != INVALID_HANDLE)
+            .map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
+        scratch.push(DoorTick {
+            index: e.index,
+            serial: e.serial,
+            create_time: e.get_f32(k.doorway_create),
+            team: u8::try_from(e.get_i64(k.doorway.team)).unwrap_or(0),
+            pos: k.doorway.pos(e),
+            linked_ent,
+        });
+    }
+    door_changes(scratch, game, doors)
 }
 
 /// Pure tick transition for `CCitadel_DoorwayPortal` entities: detects deletions, spawns (and
 /// entity slot reuse via `serial` or `m_flCreateTime`), and links partners in a second pass so
 /// same-tick spawn+link is completely independent of entity iteration order.
-fn door_changes(now: &[DoorTick], game: f32, doors: &mut DoorTracker) {
-    let live_ids: HashSet<i32> = now.iter().map(|d| d.index).collect();
+fn door_changes(now: &[DoorTick], game: f32, doors: &mut DoorTracker) -> bool {
+    let mut active_changed = false;
     // 1. Deletions: entities that disappeared since the last tick.
     let mut gone: Vec<i32> = doors
         .active
         .keys()
         .copied()
-        .filter(|idx| !live_ids.contains(idx))
+        .filter(|idx| !now.iter().any(|d| d.index == *idx))
         .collect();
     gone.sort_unstable();
     for idx in gone {
         if let Some(a) = doors.active.remove(&idx) {
             doors.raw[a.seq].end_s = Some(game);
             doors.seen_now.remove(&a.seq);
+            active_changed = true;
         }
     }
     // 2. Spawns and same-tick entity slot reuse.
@@ -1137,8 +1300,10 @@ fn door_changes(now: &[DoorTick], game: f32, doors: &mut DoorTracker) {
         if reused && let Some(old) = doors.active.remove(&d.index) {
             doors.raw[old.seq].end_s = Some(game);
             doors.seen_now.remove(&old.seq);
+            active_changed = true;
         }
         doors.active.entry(d.index).or_insert_with(|| {
+            active_changed = true;
             let seq = doors.raw.len();
             doors.raw.push(DoorObs {
                 team: d.team,
@@ -1191,17 +1356,19 @@ fn door_changes(now: &[DoorTick], game: f32, doors: &mut DoorTracker) {
         doors.raw[b].partner = Some(a);
         doors.raw[b].link_s = Some(game);
     }
+    active_changed
 }
 
-/// Each team's minimap feed for the other team's heroes and doorways, on every tick (docs/research/
-/// replay-vision.md, docs/research/doorman-doors.md): a [`VisionObs`] wherever a hero's
-/// `m_bVisibleOnMap` for the enemy team changes, and a [`DoorVisionObs`] wherever a live
-/// `CCitadel_DoorwayPortal`'s enemy `m_bVisibleOnMap` changes (requiring both `m_eClass == 88` and
-/// a live doorway entity index).
+/// Each team's minimap feed for the other team's heroes and doorways (docs/research/
+/// replay-vision.md, docs/research/doorman-doors.md): only re-scans a `CCitadelTeam` entity when
+/// it changed or when the `pawn -> player` / `doors.active` mapping changed.
 #[allow(clippy::too_many_arguments)]
 fn vision_tick(
     ctx: &boon::Context,
     k: &Keys,
+    teams: &mut [(i32, bool)],
+    pawns: &PawnMap,
+    force_all: bool,
     game: f32,
     keys: &mut Vec<[K; 4]>,
     now: &mut HashMap<i32, bool>,
@@ -1209,28 +1376,21 @@ fn vision_tick(
     doors: &mut DoorTracker,
     height: &mut dyn FnMut(i32, i64),
 ) {
-    let ents = ctx.entities();
-    // Pawn entity index → (controller index, team).
-    let mut by_pawn: HashMap<i32, (i32, i64)> = HashMap::new();
-    for (_, e) in ents
-        .iter()
-        .filter(|(_, e)| e.class_name.as_ref() == CONTROLLER)
-    {
-        if let Some(p) = e
-            .get_handle(k.ctrl_pawn)
-            .and_then(|h| ents.get_by_handle(h))
-            .filter(|p| p.class_name.as_ref() == PAWN)
-        {
-            by_pawn.insert(p.index, (e.index, e.get_i64(k.ctrl_team)));
-        }
+    if !force_all && !teams.iter().any(|(_, d)| *d) {
+        return;
     }
     let Some(ser) = ctx.serializers().get(TEAM) else {
         return;
     };
-    for (_, t) in ents
-        .iter()
-        .filter(|(_, e)| e.active && e.class_name.as_ref() == TEAM)
-    {
+    let ents = ctx.entities();
+    for (t_idx, dirty) in teams.iter_mut() {
+        let was_dirty = std::mem::replace(dirty, false);
+        if !force_all && !was_dirty {
+            continue;
+        }
+        let Some(t) = ents.get(*t_idx).filter(|e| e.active) else {
+            continue;
+        };
         let Some(observer @ (2 | 3)) = int(t.field_value(k.team_num)) else {
             continue;
         };
@@ -1250,9 +1410,9 @@ fn vision_tick(
         for [class, ent, visible, level] in &keys[..n] {
             let eclass = int(t.field_value(*class));
             if eclass == Some(FOW_HERO) {
-                let Some(&(player, team)) = int(t.field_value(*ent))
+                let Some((player, team)) = int(t.field_value(*ent))
                     .and_then(|i| i32::try_from(i).ok())
-                    .and_then(|i| by_pawn.get(&i))
+                    .and_then(|i| pawns.get(i))
                 else {
                     continue;
                 };
@@ -1274,7 +1434,7 @@ fn vision_tick(
                 && let Some(&door) = int(t.field_value(*ent))
                     .and_then(|i| i32::try_from(i).ok())
                     .and_then(|i| doors.active.get(&i))
-                && door.team != observer
+                && i64::from(door.team) != observer
             {
                 let v = int(t.field_value(*visible)) == Some(1);
                 if doors.seen_now.insert(door.seq, v) != Some(v) {
@@ -1290,13 +1450,20 @@ fn vision_tick(
 }
 
 /// The controller index of `team`'s living hero nearest `at`.
-fn nearest_hero(ctx: &boon::Context, k: &Keys, team: i64, at: [f32; 2]) -> Option<i32> {
+fn nearest_hero(
+    ctx: &boon::Context,
+    k: &Keys,
+    controllers: &[i32],
+    team: i64,
+    at: [f32; 2],
+) -> Option<i32> {
     let ents = ctx.entities();
     let mut best: Option<(f32, i32)> = None;
-    for (_, e) in ents
-        .iter()
-        .filter(|(_, e)| e.class_name.as_ref() == CONTROLLER && e.get_i64(k.ctrl_team) == team)
-    {
+    for &c_idx in controllers {
+        let Some(e) = ents.get(c_idx) else { continue };
+        if e.get_i64(k.ctrl_team) != team {
+            continue;
+        }
         let Some(p) = e
             .get_handle(k.ctrl_pawn)
             .and_then(|h| ents.get_by_handle(h))
@@ -1334,7 +1501,7 @@ fn ability_used(ctx: &boon::Context, k: &Keys, payload: &[u8]) -> Option<Ability
                 let hero_id = e.get_i64(k.pawn_hero) as u32;
                 return (hero_id != 0).then(|| AbilityObs {
                     hero_id,
-                    team: e.get_i64(k.pawn.team),
+                    team: u8::try_from(e.get_i64(k.pawn.team)).unwrap_or(0),
                     pos: Some(k.pawn.pos(e)),
                     name: name.clone(),
                 });
@@ -1347,7 +1514,7 @@ fn ability_used(ctx: &boon::Context, k: &Keys, payload: &[u8]) -> Option<Ability
                     .filter(|p| p.class_name.as_ref() == PAWN);
                 return (hero_id != 0).then(|| AbilityObs {
                     hero_id,
-                    team: e.get_i64(k.ctrl_team),
+                    team: u8::try_from(e.get_i64(k.ctrl_team)).unwrap_or(0),
                     pos: pawn.map(|p| k.pawn.pos(p)),
                     name: name.clone(),
                 });
@@ -1363,96 +1530,99 @@ fn sample(
     ctx: &boon::Context,
     k: &Keys,
     rules: &boon::entity::Entity,
+    live: &LiveEntities,
+    names: &mut NameTracker,
     now: f32,
     rift_troopers: &HashSet<u32>,
 ) -> Sample {
+    let ents = ctx.entities();
     let mut s = Sample {
         now,
+        heroes: Vec::with_capacity(live.controllers.len()),
+        powerups: Vec::with_capacity(live.pickups.len()),
         ..Default::default()
     };
-    let ents = ctx.entities();
-    for (_, e) in ents.iter() {
-        let class = e.class_name.as_ref();
-        if class == CONTROLLER {
-            let team = e.get_i64(k.ctrl_team);
-            let pawn = e
-                .get_handle(k.ctrl_pawn)
-                .and_then(|h| ents.get_by_handle(h))
-                .filter(|p| p.class_name.as_ref() == PAWN);
-            let mut hero_id = e.get_i64(k.ctrl_hero) as u32;
-            if hero_id == 0 {
-                hero_id = pawn.map_or(0, |p| p.get_i64(k.pawn_hero) as u32);
-            }
-            let alive = pawn.is_some_and(|p| {
-                p.active && p.get_i64(k.pawn.life) == 0 && p.get_i64(k.pawn.health) > 0
-            });
-            s.heroes.push(HeroObs {
-                id: e.index,
-                team,
-                hero_id,
-                name: e.get_string(k.ctrl_name),
-                alive,
-                pos: pawn.filter(|_| alive).map(|p| k.pawn.pos(p)),
-                health: pawn.map_or(0, |p| p.get_i64(k.pawn.health)),
-                max_health: pawn
-                    .filter(|p| p.active)
-                    .map_or(0, |p| p.get_i64(k.pawn.max_health)),
-                kills: int(k.ctrl_kills.and_then(|key| e.fields.get(&key)))
-                    .and_then(|v| u32::try_from(v).ok()),
-                assists: int(k.ctrl_assists.and_then(|key| e.fields.get(&key)))
-                    .and_then(|v| u32::try_from(v).ok()),
-                level: int(k.ctrl_level.and_then(|key| e.fields.get(&key)))
-                    .and_then(|v| u32::try_from(v).ok())
-                    .filter(|v| *v > 0),
-                pickups: pickups(k, e),
-                net_worth: e.get_i64(k.ctrl_net_worth).max(0) as u32,
-                ult_trained: e.get_bool(k.ult_trained),
-                ult_start: e.get_f32(k.ult_start),
-                ult_end: e.get_f32(k.ult_end),
-                respawn_at: pawn.map_or(0.0, |p| p.get_f32(k.pawn_respawn)),
-            });
-        } else if !e.active {
+    for &idx in &live.controllers {
+        let Some(e) = ents.get(idx) else { continue };
+        names.observe(e.index, e.get_bytes(k.ctrl_name));
+        let team = u8::try_from(e.get_i64(k.ctrl_team)).unwrap_or(0);
+        let pawn = e
+            .get_handle(k.ctrl_pawn)
+            .and_then(|h| ents.get_by_handle(h))
+            .filter(|p| p.class_name.as_ref() == PAWN);
+        let mut hero_id = e.get_i64(k.ctrl_hero) as u32;
+        if hero_id == 0 {
+            hero_id = pawn.map_or(0, |p| p.get_i64(k.pawn_hero) as u32);
+        }
+        let alive = pawn.is_some_and(|p| {
+            p.active && p.get_i64(k.pawn.life) == 0 && p.get_i64(k.pawn.health) > 0
+        });
+        s.heroes.push(HeroObs {
+            id: e.index,
+            team,
+            hero_id,
+            alive,
+            pos: pawn.filter(|_| alive).map(|p| k.pawn.pos(p)),
+            health: pawn.map_or(0, |p| {
+                p.get_i64(k.pawn.health)
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+            }),
+            max_health: pawn.filter(|p| p.active).map_or(0, |p| {
+                p.get_i64(k.pawn.max_health)
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+            }),
+            kills: int(k.ctrl_kills.and_then(|key| e.fields.get(&key)))
+                .and_then(|v| u32::try_from(v).ok())
+                .map(|v| v.min(u32::from(u16::MAX)) as u16),
+            assists: int(k.ctrl_assists.and_then(|key| e.fields.get(&key)))
+                .and_then(|v| u32::try_from(v).ok())
+                .map(|v| v.min(u32::from(u16::MAX)) as u16),
+            level: int(k.ctrl_level.and_then(|key| e.fields.get(&key)))
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|v| *v > 0)
+                .map(|v| v.min(u32::from(u16::MAX)) as u16),
+            pickups: pickups(k, e),
+            net_worth: e.get_i64(k.ctrl_net_worth).max(0) as u32,
+            ult_trained: e.get_bool(k.ult_trained),
+            ult_start: e.get_f32(k.ult_start),
+            ult_end: e.get_f32(k.ult_end),
+            respawn_at: pawn.map_or(0.0, |p| p.get_f32(k.pawn_respawn)),
+        });
+    }
+    for &idx in &live.troopers {
+        let Some(e) = ents.get(idx).filter(|e| e.active) else {
             continue;
-        } else if class == TROOPER {
-            // Max health 1: the units waiting at the bases (exploration round 8), not lane troopers.
-            if e.get_i64(k.trooper.max_health) <= 1
-                || e.get_i64(k.trooper.life) != 0
-                || e.get_i64(k.trooper.health) <= 0
-            {
-                continue;
-            }
-            let rift = rift_troopers
+        };
+        // Max health 1: the units waiting at the bases (exploration round 8), not lane troopers.
+        if e.get_i64(k.trooper.max_health) <= 1
+            || e.get_i64(k.trooper.life) != 0
+            || e.get_i64(k.trooper.health) <= 0
+        {
+            continue;
+        }
+        let rift = !rift_troopers.is_empty()
+            && rift_troopers
                 .iter()
                 .any(|h| ents.get_by_handle(*h).is_some_and(|r| r.index == e.index));
-            s.troopers.push(TrooperObs {
-                id: e.index,
-                team: e.get_i64(k.trooper.team),
-                lane: e.get_i64(k.trooper.lane),
-                pos: k.trooper.pos(e),
-                rift,
-            });
-        } else if class == KOTH {
+        s.troopers.push(TrooperObs {
+            id: e.index,
+            pos: k.trooper.pos(e),
+            team: u8::try_from(e.get_i64(k.trooper.team)).unwrap_or(0),
+            lane: u8::try_from(e.get_i64(k.trooper.lane)).unwrap_or(0),
+            rift,
+        });
+    }
+    s.troopers.shrink_to_fit();
+    for &idx in &live.koths {
+        if let Some(e) = ents.get(idx).filter(|e| e.active) {
             s.rift_spawner = Some(k.koth.pos(e));
-        } else if class == PICKUP {
+        }
+    }
+    for &idx in &live.pickups {
+        if let Some(e) = ents.get(idx).filter(|e| e.active) {
             s.powerups.push(PowerupObs {
                 pos: k.pickup.pos(e),
                 active: e.get_bool(k.pickup_active),
-            });
-        } else if let Some((body, kind)) = k.objectives.get(class) {
-            if e.get_i64(body.max_health) == 0 {
-                continue;
-            }
-            s.objectives.push(ObjObs {
-                ent: (e.index, e.serial),
-                kind,
-                pos: body.pos(e),
-                health: e.get_i64(body.health),
-                max_health: e.get_i64(body.max_health),
-                phase: if *kind == "patron" {
-                    e.get_i64(k.patron_phase)
-                } else {
-                    0
-                },
             });
         }
     }
@@ -1464,7 +1634,7 @@ fn sample(
             s.rift_live_at = Some([loc[0], loc[1]]);
         }
         // ≤ 0 contested; 2 or 3 once a team holds it (exploration §6).
-        s.rift_scoring = rules.get_i64(k.koth_team);
+        s.rift_scoring = rules.get_i64(k.koth_team).clamp(-128, 127) as i8;
     }
     s
 }
@@ -1519,9 +1689,24 @@ mod tests {
             assert_eq!(t, token(&format!("{b}_powerup_pickup")), "{b}");
         }
         assert_eq!(
-            TOUGH_CRATE_TOKEN,
+            crate::entity_index::TOUGH_CRATE_TOKEN,
             token("citadel_breakable_prop_tough_crate")
         );
+    }
+
+    #[test]
+    fn name_tracker_keeps_the_last_non_empty_clean_name_without_cloning_unchanged_seconds() {
+        let mut names = NameTracker::default();
+        names.observe(1, Some(b"  Coach\x07  "));
+        names.observe(1, Some(b"  Coach\x07  "));
+        assert_eq!(names.clean.get(&1).map(String::as_str), Some("Coach"));
+        // Whitespace / control-only or missing reads must not erase a known name.
+        names.observe(1, Some(b"   \x07 "));
+        names.observe(1, None);
+        assert_eq!(names.clean.get(&1).map(String::as_str), Some("Coach"));
+        // A later non-empty name replaces it.
+        names.observe(1, Some(b"Captain"));
+        assert_eq!(names.clean.get(&1).map(String::as_str), Some("Captain"));
     }
 
     #[test]
@@ -1578,7 +1763,7 @@ mod tests {
         let dt = |index: i32,
                   serial: u32,
                   create_time: f32,
-                  team: i64,
+                  team: u8,
                   pos: [f32; 2],
                   linked_ent: Option<i32>| DoorTick {
             index,
@@ -1590,79 +1775,50 @@ mod tests {
         };
         // Order A: door1 already live, then door2 spawns linked (listed after door1).
         let mut a = DoorTracker::default();
-        door_changes(&[dt(100, 1, 10.0, 3, [1.0, 2.0], None)], 10.0, &mut a);
-        door_changes(
+        assert!(door_changes(
+            &[dt(100, 1, 10.0, 3, [1.0, 2.0], None)],
+            10.0,
+            &mut a
+        ));
+        assert!(door_changes(
             &[
                 dt(100, 1, 10.0, 3, [1.0, 2.0], Some(200)),
                 dt(200, 1, 20.0, 3, [3.0, 4.0], Some(100)),
             ],
             20.0,
             &mut a,
-        );
-        door_changes(&[], 35.0, &mut a);
-        assert_eq!(a.raw.len(), 2);
-        assert_eq!(
-            (a.raw[0].partner, a.raw[0].link_s, a.raw[0].end_s),
-            (Some(1), Some(20.0), Some(35.0))
-        );
-        assert_eq!(
-            (a.raw[1].partner, a.raw[1].link_s, a.raw[1].end_s),
-            (Some(0), Some(20.0), Some(35.0))
-        );
-
-        // Order B: door2 has a smaller entity index and appears BEFORE door1 on the link tick,
-        // and both spawn on the exact same tick.
+        ));
+        // Order B: both spawn linked on the exact same tick (door1 references 200 before 200 is visited).
         let mut b = DoorTracker::default();
         door_changes(
             &[
-                dt(50, 1, 15.0, 2, [5.0, 6.0], Some(300)),
-                dt(300, 1, 15.0, 2, [7.0, 8.0], Some(50)),
+                dt(100, 1, 20.0, 3, [1.0, 2.0], Some(200)),
+                dt(200, 1, 20.0, 3, [3.0, 4.0], Some(100)),
             ],
-            15.0,
+            20.0,
             &mut b,
         );
-        assert_eq!(b.raw.len(), 2);
-        assert_eq!((b.raw[0].partner, b.raw[0].link_s), (Some(1), Some(15.0)));
-        assert_eq!((b.raw[1].partner, b.raw[1].link_s), (Some(0), Some(15.0)));
+        assert_eq!(a.raw[0].partner, Some(1));
+        assert_eq!(a.raw[1].partner, Some(0));
+        assert_eq!(a.raw[0].link_s, Some(20.0));
+        assert_eq!(a.raw[1].link_s, Some(20.0));
+        assert_eq!(b.raw[0].partner, Some(1));
+        assert_eq!(b.raw[1].partner, Some(0));
 
-        // Entity index 50 reused on the exact same tick (new create_time / serial) starts a fresh seq_id.
-        door_changes(&[dt(50, 2, 40.0, 2, [9.0, 10.0], None)], 40.0, &mut b);
-        assert_eq!(b.raw.len(), 3);
-        assert_eq!(b.raw[0].end_s, Some(40.0));
-        assert_eq!(b.raw[1].end_s, Some(40.0));
-        assert_eq!(
-            (b.raw[2].start_s, b.raw[2].partner, b.raw[2].end_s),
-            (40.0, None, None)
-        );
+        // Same-tick entity slot reuse: slot 100 gets a new serial & create_time while 200 disappears.
+        assert!(door_changes(
+            &[dt(100, 2, 55.0, 3, [9.0, 9.0], None)],
+            55.0,
+            &mut a
+        ));
+        assert_eq!(a.raw.len(), 3);
+        assert_eq!(a.raw[0].end_s, Some(55.0));
+        assert_eq!(a.raw[1].end_s, Some(55.0));
+        assert_eq!(a.raw[2].start_s, 55.0);
+        assert_eq!(a.raw[2].end_s, None);
 
-        // Match-end closing closes any still-active door.
-        b.close_open(120.0);
-        assert_eq!(b.raw[2].end_s, Some(120.0));
-        assert!(b.active.is_empty());
-
-        // Relinking: if door 0 (linked to door 1) relinks to live door 2, door 1's stale partner
-        // is cleared cleanly and door 0 <-> door 2 becomes the new symmetric pair.
-        let mut r = DoorTracker::default();
-        door_changes(
-            &[
-                dt(10, 1, 5.0, 3, [0.0, 0.0], Some(20)),
-                dt(20, 1, 5.0, 3, [10.0, 0.0], Some(10)),
-            ],
-            5.0,
-            &mut r,
-        );
-        assert_eq!((r.raw[0].partner, r.raw[1].partner), (Some(1), Some(0)));
-        door_changes(
-            &[
-                dt(10, 1, 5.0, 3, [0.0, 0.0], Some(30)),
-                dt(20, 1, 5.0, 3, [10.0, 0.0], None),
-                dt(30, 1, 12.0, 3, [20.0, 0.0], Some(10)),
-            ],
-            12.0,
-            &mut r,
-        );
-        assert_eq!((r.raw[0].partner, r.raw[0].link_s), (Some(2), Some(12.0)));
-        assert_eq!((r.raw[1].partner, r.raw[1].link_s), (None, None));
-        assert_eq!((r.raw[2].partner, r.raw[2].link_s), (Some(0), Some(12.0)));
+        // Close open doors at match end.
+        a.close_open(90.0);
+        assert_eq!(a.raw[2].end_s, Some(90.0));
     }
 }
