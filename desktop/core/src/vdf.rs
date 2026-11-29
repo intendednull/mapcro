@@ -13,7 +13,10 @@ impl Kv {
     /// The first value under `key` (keys compare case-insensitively, as Steam's do).
     pub fn get(&self, key: &str) -> Option<&Kv> {
         match self {
-            Kv::Obj(pairs) => pairs.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v),
+            Kv::Obj(pairs) => pairs
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                .map(|(_, v)| v),
             Kv::Str(_) => None,
         }
     }
@@ -99,7 +102,9 @@ fn tokens(src: &str) -> Option<Vec<Tok>> {
 pub fn parse(src: &str) -> Option<(String, Kv)> {
     let toks = tokens(src)?;
     let mut i = 0;
-    let Tok::Text(key) = toks.first()? else { return None };
+    let Tok::Text(key) = toks.first()? else {
+        return None;
+    };
     i += 1;
     let v = value(&toks, &mut i, 0)?;
     Some((key.clone(), v))
@@ -145,10 +150,16 @@ mod tests {
         let src = "// a comment\n\"root\"\n{\n\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t\"q\" \"say \\\"hi\\\"\"\n\tbare value [$WIN32]\n\t\"apps\"\n\t{\n\t\t\"1\"\t\"2\"\n\t}\n}\n";
         let (k, v) = parse(src).expect("parses");
         assert_eq!(k, "root");
-        assert_eq!(v.get("PATH").and_then(Kv::str), Some(r"C:\Program Files (x86)\Steam"));
+        assert_eq!(
+            v.get("PATH").and_then(Kv::str),
+            Some(r"C:\Program Files (x86)\Steam")
+        );
         assert_eq!(v.get("q").and_then(Kv::str), Some("say \"hi\""));
         assert_eq!(v.get("bare").and_then(Kv::str), Some("value"));
-        assert_eq!(v.get("apps").and_then(|a| a.get("1")).and_then(Kv::str), Some("2"));
+        assert_eq!(
+            v.get("apps").and_then(|a| a.get("1")).and_then(Kv::str),
+            Some("2")
+        );
     }
 
     #[test]

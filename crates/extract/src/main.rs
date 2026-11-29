@@ -49,7 +49,8 @@ fn run() -> Result<(), String> {
     let game = game.ok_or_else(|| "missing --game <citadel dir>".to_owned())?;
     let out = out.ok_or_else(|| "missing --out <dir>".to_owned())?;
 
-    let report = extract_with(Path::new(&game), Path::new(&out), &options).map_err(|error| error.to_string())?;
+    let report = extract_with(Path::new(&game), Path::new(&out), &options)
+        .map_err(|error| error.to_string())?;
 
     println!(
         "wrote {} files and {} ({} sources, {} blobs)",

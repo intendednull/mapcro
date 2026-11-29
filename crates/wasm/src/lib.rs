@@ -60,15 +60,29 @@ struct Held(Vec<(RecordId, Option<Entry>)>);
 impl Held {
     fn of<'a>(view: &Doc, ops: impl IntoIterator<Item = &'a Op>) -> Held {
         let ids: std::collections::BTreeSet<RecordId> = ops.into_iter().map(op_target).collect();
-        Held(ids.into_iter().map(|id| (id, view.get(id).cloned())).collect())
+        Held(
+            ids.into_iter()
+                .map(|id| (id, view.get(id).cloned()))
+                .collect(),
+        )
     }
 
     /// Those the view now holds differently, in `diff`'s order: the ones it has, by id, then
     /// the ones that vanished.
     fn changed<'a>(&self, view: &'a Doc) -> Vec<(RecordId, Option<&'a Entry>)> {
         let now = |id: &RecordId| view.get(*id);
-        let mut out: Vec<_> = self.0.iter().filter(|(id, was)| now(id).is_some() && now(id) != was.as_ref()).map(|(id, _)| (*id, now(id))).collect();
-        out.extend(self.0.iter().filter(|(id, was)| was.is_some() && now(id).is_none()).map(|(id, _)| (*id, None)));
+        let mut out: Vec<_> = self
+            .0
+            .iter()
+            .filter(|(id, was)| now(id).is_some() && now(id) != was.as_ref())
+            .map(|(id, _)| (*id, now(id)))
+            .collect();
+        out.extend(
+            self.0
+                .iter()
+                .filter(|(id, was)| was.is_some() && now(id).is_none())
+                .map(|(id, _)| (*id, None)),
+        );
         out
     }
 }
@@ -83,9 +97,16 @@ enum Before {
 
 /// Records that differ between two views.
 fn diff<'a>(old: &Doc, new: &'a Doc) -> Vec<(RecordId, Option<&'a Entry>)> {
-    let mut out: Vec<(RecordId, Option<&'a Entry>)> =
-        new.iter().filter(|(id, e)| old.get(*id) != Some(*e)).map(|(id, e)| (id, Some(e))).collect();
-    out.extend(old.iter().filter(|(id, _)| new.get(*id).is_none()).map(|(id, _)| (id, None)));
+    let mut out: Vec<(RecordId, Option<&'a Entry>)> = new
+        .iter()
+        .filter(|(id, e)| old.get(*id) != Some(*e))
+        .map(|(id, e)| (id, Some(e)))
+        .collect();
+    out.extend(
+        old.iter()
+            .filter(|(id, _)| new.get(*id).is_none())
+            .map(|(id, _)| (id, None)),
+    );
     out
 }
 
@@ -100,16 +121,22 @@ impl BoardReplica {
     /// `newClientSecret()` and is kept with the replica's state; it proves the id is ours.
     #[wasm_bindgen(constructor)]
     pub fn new(client: &str, secret: &str, base_json: &str) -> Result<BoardReplica, JsError> {
-        let client: ClientId = serde_json::from_value(serde_json::Value::String(client.into())).map_err(js_err)?;
-        let base: mapcro_engine::wire::Base = serde_json::from_str(base_json).map_err(unreadable)?;
+        let client: ClientId =
+            serde_json::from_value(serde_json::Value::String(client.into())).map_err(js_err)?;
+        let base: mapcro_engine::wire::Base =
+            serde_json::from_str(base_json).map_err(unreadable)?;
         mapcro_schema::validate_doc(&base.doc).map_err(js_err)?;
-        Ok(BoardReplica { inner: Replica::new(client, secret.to_owned(), base.doc, base.seq) })
+        Ok(BoardReplica {
+            inner: Replica::new(client, secret.to_owned(), base.doc, base.seq),
+        })
     }
 
     /// Rebuild from `state()`, e.g. after a reload. The result is disconnected.
     pub fn restore(state_json: &str) -> Result<BoardReplica, JsError> {
         let state: ReplicaState = serde_json::from_str(state_json).map_err(js_err)?;
-        Ok(BoardReplica { inner: Replica::from_state(state) })
+        Ok(BoardReplica {
+            inner: Replica::from_state(state),
+        })
     }
 
     /// Persist this (to IndexedDB) *before* sending the frames from an edit.
@@ -145,7 +172,11 @@ impl BoardReplica {
         let ops: Vec<Op> = serde_json::from_str(ops_json).map_err(js_err)?;
         let before = Held::of(self.inner.view(), &ops);
         let result = self.inner.edit(ops);
-        self.update(&before, result.as_ref().ok().cloned().flatten(), result.err().map(|e| e.to_string()))
+        self.update(
+            &before,
+            result.as_ref().ok().cloned().flatten(),
+            result.err().map(|e| e.to_string()),
+        )
     }
 
     /// `Op[]` as JSON, applied as one transaction that isn't the user's to undo (spec §6b, the
@@ -154,19 +185,37 @@ impl BoardReplica {
         let ops: Vec<Op> = serde_json::from_str(ops_json).map_err(js_err)?;
         let before = Held::of(self.inner.view(), &ops);
         let result = self.inner.edit_silent(ops);
-        self.update(&before, result.as_ref().ok().cloned().flatten(), result.err().map(|e| e.to_string()))
+        self.update(
+            &before,
+            result.as_ref().ok().cloned().flatten(),
+            result.err().map(|e| e.to_string()),
+        )
     }
 
     pub fn undo(&mut self) -> Result<String, JsError> {
-        let before = Held::of(self.inner.view(), self.inner.next_undo().unwrap_or_default());
+        let before = Held::of(
+            self.inner.view(),
+            self.inner.next_undo().unwrap_or_default(),
+        );
         let result = self.inner.undo();
-        self.update(&before, result.as_ref().ok().cloned().flatten(), result.err().map(|e| e.to_string()))
+        self.update(
+            &before,
+            result.as_ref().ok().cloned().flatten(),
+            result.err().map(|e| e.to_string()),
+        )
     }
 
     pub fn redo(&mut self) -> Result<String, JsError> {
-        let before = Held::of(self.inner.view(), self.inner.next_redo().unwrap_or_default());
+        let before = Held::of(
+            self.inner.view(),
+            self.inner.next_redo().unwrap_or_default(),
+        );
         let result = self.inner.redo();
-        self.update(&before, result.as_ref().ok().cloned().flatten(), result.err().map(|e| e.to_string()))
+        self.update(
+            &before,
+            result.as_ref().ok().cloned().flatten(),
+            result.err().map(|e| e.to_string()),
+        )
     }
 
     /// The step the next `undo` would send, as `Op[]` JSON; `null` if there is none.
@@ -189,7 +238,11 @@ impl BoardReplica {
         let carry: Vec<Op> = serde_json::from_str(carry_json).map_err(js_err)?;
         let before = Held::of(self.inner.view(), &ops);
         let result = self.inner.undo_as(ops, carry);
-        self.update(&before, result.as_ref().ok().cloned().flatten(), result.err().map(|e| e.to_string()))
+        self.update(
+            &before,
+            result.as_ref().ok().cloned().flatten(),
+            result.err().map(|e| e.to_string()),
+        )
     }
 
     /// [`undo_as`](Self::undo_as) for the next redo.
@@ -199,7 +252,11 @@ impl BoardReplica {
         let carry: Vec<Op> = serde_json::from_str(carry_json).map_err(js_err)?;
         let before = Held::of(self.inner.view(), &ops);
         let result = self.inner.redo_as(ops, carry);
-        self.update(&before, result.as_ref().ok().cloned().flatten(), result.err().map(|e| e.to_string()))
+        self.update(
+            &before,
+            result.as_ref().ok().cloned().flatten(),
+            result.err().map(|e| e.to_string()),
+        )
     }
 
     /// Strip local undo and redo entries whose inverse touches any of `ids_json` (`RecordId[]`).
@@ -239,7 +296,8 @@ impl BoardReplica {
     /// Server-confirmed `Scene.clock` for `scene_id` (or `undefined` when absent/deleted/null).
     #[wasm_bindgen(js_name = confirmedSceneClock)]
     pub fn confirmed_scene_clock(&self, scene_id: &str) -> Result<Option<u32>, JsError> {
-        let id: RecordId = serde_json::from_value(serde_json::Value::String(scene_id.into())).map_err(js_err)?;
+        let id: RecordId =
+            serde_json::from_value(serde_json::Value::String(scene_id.into())).map_err(js_err)?;
         Ok(match self.inner.confirmed().live(id) {
             Some(mapcro_schema::Record::Scene(s)) => s.clock,
             _ => None,
@@ -248,7 +306,12 @@ impl BoardReplica {
 
     /// The socket opened and `Ready` arrived: frames to send (hello, then pending work).
     pub fn connect(&mut self) -> Result<String, JsError> {
-        let frames: Vec<WireIn> = self.inner.connect().into_iter().map(|msg| WireIn::Msg { msg }).collect();
+        let frames: Vec<WireIn> = self
+            .inner
+            .connect()
+            .into_iter()
+            .map(|msg| WireIn::Msg { msg })
+            .collect();
         self.update_frames(&Before::Held(Held(Vec::new())), frames, None)
     }
 
@@ -269,7 +332,9 @@ impl BoardReplica {
         // (a pending transaction may start or stop applying).
         let pending = || self.inner.pending().flat_map(|tx| tx.ops.iter());
         let before = match &msg {
-            ServerMsg::Entry { tx, .. } => Before::Held(Held::of(self.inner.view(), tx.ops.iter().chain(pending()))),
+            ServerMsg::Entry { tx, .. } => {
+                Before::Held(Held::of(self.inner.view(), tx.ops.iter().chain(pending())))
+            }
             ServerMsg::Rejected { .. } => Before::Held(Held::of(self.inner.view(), pending())),
             ServerMsg::Fatal(_) => Before::Held(Held(Vec::new())),
             ServerMsg::Rebase { .. } => Before::Whole(self.inner.view().clone()),
@@ -280,13 +345,23 @@ impl BoardReplica {
 }
 
 impl BoardReplica {
-    fn update(&self, before: &Held, msg: Option<mapcro_engine::ClientMsg>, refused: Option<String>) -> Result<String, JsError> {
+    fn update(
+        &self,
+        before: &Held,
+        msg: Option<mapcro_engine::ClientMsg>,
+        refused: Option<String>,
+    ) -> Result<String, JsError> {
         let frames = msg.into_iter().map(|msg| WireIn::Msg { msg }).collect();
         let u = self.changes(before.changed(self.inner.view()), frames, refused);
         serde_json::to_string(&u).map_err(js_err)
     }
 
-    fn update_frames(&self, before: &Before, frames: Vec<WireIn>, refused: Option<String>) -> Result<String, JsError> {
+    fn update_frames(
+        &self,
+        before: &Before,
+        frames: Vec<WireIn>,
+        refused: Option<String>,
+    ) -> Result<String, JsError> {
         let changed = match before {
             Before::Held(held) => held.changed(self.inner.view()),
             Before::Whole(doc) => diff(doc, self.inner.view()),
@@ -294,8 +369,20 @@ impl BoardReplica {
         serde_json::to_string(&self.changes(changed, frames, refused)).map_err(js_err)
     }
 
-    fn changes<'a>(&'a self, changed: Vec<(RecordId, Option<&'a Entry>)>, frames: Vec<WireIn>, refused: Option<String>) -> Update<'a> {
-        Update { frames, changed, status: status(self.inner.status()), can_undo: self.inner.can_undo(), can_redo: self.inner.can_redo(), refused }
+    fn changes<'a>(
+        &'a self,
+        changed: Vec<(RecordId, Option<&'a Entry>)>,
+        frames: Vec<WireIn>,
+        refused: Option<String>,
+    ) -> Update<'a> {
+        Update {
+            frames,
+            changed,
+            status: status(self.inner.status()),
+            can_undo: self.inner.can_undo(),
+            can_redo: self.inner.can_redo(),
+            refused,
+        }
     }
 }
 
@@ -354,7 +441,11 @@ impl StatCalc {
     pub fn new(table_json: &str) -> Result<StatCalc, JsError> {
         let table: mapcro_stats::StatTable = serde_json::from_str(table_json).map_err(js_err)?;
         if table.format != mapcro_stats::TABLE_FORMAT {
-            return Err(js_err(format!("stat table format {} (this build reads {})", table.format, mapcro_stats::TABLE_FORMAT)));
+            return Err(js_err(format!(
+                "stat table format {} (this build reads {})",
+                table.format,
+                mapcro_stats::TABLE_FORMAT
+            )));
         }
         Ok(StatCalc { table })
     }
@@ -363,7 +454,10 @@ impl StatCalc {
     /// doesn't know.
     pub fn calculate(&self, build_json: &str) -> Result<String, JsError> {
         let build: mapcro_stats::Build = serde_json::from_str(build_json).map_err(js_err)?;
-        let out = self.table.calculate(&build).map(|c| StatValues { shown: c.shown(), calculated: c });
+        let out = self.table.calculate(&build).map(|c| StatValues {
+            shown: c.shown(),
+            calculated: c,
+        });
         serde_json::to_string(&out).map_err(js_err)
     }
 }
@@ -374,8 +468,8 @@ impl StatCalc {
 #[cfg(test)]
 mod changed_tests {
     use super::*;
-    use mapcro_engine::wire::Base;
     use mapcro_engine::ClientMsg;
+    use mapcro_engine::wire::Base;
     use mapcro_schema::{Callout, FieldValue, Record, Tx, TxKind, WorldPos, genesis};
     use serde_json::Value;
 
@@ -399,11 +493,23 @@ mod changed_tests {
     }
 
     fn note(id: u128, text: &str) -> Op {
-        Op::Create { id: RecordId(id), record: Record::Callout(Callout { scene: SCENE, pos: WorldPos { x: 0, y: 0 }, text: text.into(), color: None, side: Default::default() }) }
+        Op::Create {
+            id: RecordId(id),
+            record: Record::Callout(Callout {
+                scene: SCENE,
+                pos: WorldPos { x: 0, y: 0 },
+                text: text.into(),
+                color: None,
+                side: Default::default(),
+            }),
+        }
     }
 
     fn text(id: u128, text: &str) -> Op {
-        Op::Set { id: RecordId(id), value: FieldValue::CalloutText(text.into()) }
+        Op::Set {
+            id: RecordId(id),
+            value: FieldValue::CalloutText(text.into()),
+        }
     }
 
     fn ops(ops: &[Op]) -> String {
@@ -411,27 +517,49 @@ mod changed_tests {
     }
 
     fn entry(seq: u64, tx: Tx) -> String {
-        serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Entry { seq, tx } }).expect("frame")
+        serde_json::to_string(&WireOut::Msg {
+            msg: ServerMsg::Entry { seq, tx },
+        })
+        .expect("frame")
     }
 
     fn peer(cseq: u64, ops: Vec<Op>) -> Tx {
-        Tx { client: ClientId(9), cseq, kind: TxKind::Edit, ops }
+        Tx {
+            client: ClientId(9),
+            cseq,
+            kind: TxKind::Edit,
+            ops,
+        }
     }
 
     /// One call: its update, with `changed` held to the whole-document diff. Returns the ids
     /// it reported and the transactions it sent.
-    fn step(r: &mut BoardReplica, what: &str, call: impl FnOnce(&mut BoardReplica) -> Result<String, JsError>) -> (Vec<RecordId>, Vec<Tx>) {
+    fn step(
+        r: &mut BoardReplica,
+        what: &str,
+        call: impl FnOnce(&mut BoardReplica) -> Result<String, JsError>,
+    ) -> (Vec<RecordId>, Vec<Tx>) {
         let before = r.inner.view().clone();
-        let Ok(out) = call(r) else { panic!("{what}: the call failed") };
+        let Ok(out) = call(r) else {
+            panic!("{what}: the call failed")
+        };
         let update: Value = serde_json::from_str(&out).expect("update");
         let want = serde_json::to_value(diff(&before, r.inner.view())).expect("diff");
-        assert_eq!(update["changed"], want, "{what}: changed is not the diff of the view");
-        let ids = diff(&before, r.inner.view()).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(
+            update["changed"], want,
+            "{what}: changed is not the diff of the view"
+        );
+        let ids = diff(&before, r.inner.view())
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
         let frames: Vec<WireIn> = serde_json::from_value(update["frames"].clone()).expect("frames");
         let sent = frames
             .into_iter()
             .filter_map(|f| match f {
-                WireIn::Msg { msg: ClientMsg::Submit(tx) } => Some(tx),
+                WireIn::Msg {
+                    msg: ClientMsg::Submit(tx),
+                } => Some(tx),
                 _ => None,
             })
             .collect();
@@ -446,14 +574,26 @@ mod changed_tests {
         // Local edits, one of them to two records and one that changes nothing.
         let (ids, a) = step(&mut r, "create", |r| r.edit(&ops(&[note(100, "a")])));
         assert_eq!(ids, vec![RecordId(100)]);
-        let (ids, b) = step(&mut r, "silent create", |r| r.edit_silent(&ops(&[note(101, "b")])));
+        let (ids, b) = step(&mut r, "silent create", |r| {
+            r.edit_silent(&ops(&[note(101, "b")]))
+        });
         assert_eq!(ids, vec![RecordId(101)]);
-        let (ids, c) = step(&mut r, "two sets", |r| r.edit(&ops(&[text(101, "d"), text(100, "c"), text(100, "c2")])));
-        assert_eq!(ids, vec![RecordId(100), RecordId(101)], "each record once, in id order");
-        let (ids, same) = step(&mut r, "a set to the value it has", |r| r.edit(&ops(&[text(100, "c2")])));
+        let (ids, c) = step(&mut r, "two sets", |r| {
+            r.edit(&ops(&[text(101, "d"), text(100, "c"), text(100, "c2")]))
+        });
+        assert_eq!(
+            ids,
+            vec![RecordId(100), RecordId(101)],
+            "each record once, in id order"
+        );
+        let (ids, same) = step(&mut r, "a set to the value it has", |r| {
+            r.edit(&ops(&[text(100, "c2")]))
+        });
         assert!(ids.is_empty());
         // Refused: an id already taken, after an op that had applied.
-        let (ids, none) = step(&mut r, "refused", |r| r.edit(&ops(&[text(100, "x"), note(100, "taken")])));
+        let (ids, none) = step(&mut r, "refused", |r| {
+            r.edit(&ops(&[text(100, "x"), note(100, "taken")]))
+        });
         assert!(ids.is_empty() && none.is_empty());
 
         // Undo and redo.
@@ -467,57 +607,121 @@ mod changed_tests {
         let mut seq = 0;
         for tx in [a, b, c, same, undo].into_iter().flatten() {
             seq += 1;
-            assert!(step(&mut r, "own ack", |r| r.receive(&entry(seq, tx))).0.is_empty());
+            assert!(
+                step(&mut r, "own ack", |r| r.receive(&entry(seq, tx)))
+                    .0
+                    .is_empty()
+            );
         }
         // A peer's entry under the pending redo: its new record shows, and so does its write
         // to 100, which the redo no longer covers (a redo is `SetIf` on the value it saw, so it
         // skips a field someone changed since). A record the entry doesn't name changed in the
         // view: the pending work's records are part of what a receive can touch.
         seq += 1;
-        let (ids, _) = step(&mut r, "peer under pending", |r| r.receive(&entry(seq, peer(0, vec![text(100, "theirs"), note(200, "theirs")]))));
+        let (ids, _) = step(&mut r, "peer under pending", |r| {
+            r.receive(&entry(
+                seq,
+                peer(0, vec![text(100, "theirs"), note(200, "theirs")]),
+            ))
+        });
         assert_eq!(ids, vec![RecordId(100), RecordId(200)]);
         // The redo is refused: what it still wrote (101) goes.
         let cseq = redo[0].cseq;
-        let rejected = serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Rejected { cseq, reason: mapcro_schema::Reject::Immutable } }).expect("frame");
+        let rejected = serde_json::to_string(&WireOut::Msg {
+            msg: ServerMsg::Rejected {
+                cseq,
+                reason: mapcro_schema::Reject::Immutable,
+            },
+        })
+        .expect("frame");
         let (ids, _) = step(&mut r, "rejected", |r| r.receive(&rejected));
         assert_eq!(ids, vec![RecordId(101)]);
-        assert!(step(&mut r, "rejected again", |r| r.receive(&rejected)).0.is_empty());
+        assert!(
+            step(&mut r, "rejected again", |r| r.receive(&rejected))
+                .0
+                .is_empty()
+        );
 
         // A peer's entry with nothing pending, and one that deletes.
         seq += 1;
-        let (ids, _) = step(&mut r, "peer", |r| r.receive(&entry(seq, peer(1, vec![text(200, "theirs 2"), note(201, "new")]))));
+        let (ids, _) = step(&mut r, "peer", |r| {
+            r.receive(&entry(
+                seq,
+                peer(1, vec![text(200, "theirs 2"), note(201, "new")]),
+            ))
+        });
         assert_eq!(ids, vec![RecordId(200), RecordId(201)]);
         seq += 1;
-        let (ids, _) = step(&mut r, "peer delete", |r| r.receive(&entry(seq, peer(2, vec![Op::Delete { id: RecordId(201) }]))));
+        let (ids, _) = step(&mut r, "peer delete", |r| {
+            r.receive(&entry(seq, peer(2, vec![Op::Delete { id: RecordId(201) }])))
+        });
         assert_eq!(ids, vec![RecordId(201)]);
         // An entry already held changes nothing.
-        assert!(step(&mut r, "old entry", |r| r.receive(&entry(seq, peer(2, vec![Op::Delete { id: RecordId(201) }])))).0.is_empty());
+        assert!(
+            step(&mut r, "old entry", |r| r.receive(&entry(
+                seq,
+                peer(2, vec![Op::Delete { id: RecordId(201) }])
+            )))
+            .0
+            .is_empty()
+        );
 
         // A pending create whose record a peer's entry takes first: it leaves the view.
-        let (_, mine) = step(&mut r, "create 300", |r| r.edit(&ops(&[note(300, "mine"), note(301, "mine too")])));
+        let (_, mine) = step(&mut r, "create 300", |r| {
+            r.edit(&ops(&[note(300, "mine"), note(301, "mine too")]))
+        });
         seq += 1;
-        let (ids, _) = step(&mut r, "peer takes the id", |r| r.receive(&entry(seq, peer(3, vec![note(300, "theirs")]))));
-        assert_eq!(ids, vec![RecordId(300), RecordId(301)], "300 is the peer's now, 301 vanished");
+        let (ids, _) = step(&mut r, "peer takes the id", |r| {
+            r.receive(&entry(seq, peer(3, vec![note(300, "theirs")])))
+        });
+        assert_eq!(
+            ids,
+            vec![RecordId(300), RecordId(301)],
+            "300 is the peer's now, 301 vanished"
+        );
         assert!(r.inner.view().get(RecordId(301)).is_none());
         drop(mine);
 
         // A rebase onto another board state: everything that differs, records that vanished included.
         let mut other = doc();
         mapcro_schema::apply_tx(&mut other, &peer(0, vec![note(900, "elsewhere")])).expect("apply");
-        let rebase = serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Rebase { doc: other, seq: 50, decided_below: 1_000 } }).expect("frame");
+        let rebase = serde_json::to_string(&WireOut::Msg {
+            msg: ServerMsg::Rebase {
+                doc: other,
+                seq: 50,
+                decided_below: 1_000,
+            },
+        })
+        .expect("frame");
         let (ids, _) = step(&mut r, "rebase", |r| r.receive(&rebase));
-        assert_eq!(ids, vec![RecordId(900), RecordId(100), RecordId(101), RecordId(200), RecordId(201), RecordId(300)]);
+        assert_eq!(
+            ids,
+            vec![
+                RecordId(900),
+                RecordId(100),
+                RecordId(101),
+                RecordId(200),
+                RecordId(201),
+                RecordId(300)
+            ]
+        );
         assert!(step(&mut r, "disconnect", |r| r.disconnect()).0.is_empty());
     }
 
     #[test]
     fn drop_history_for_updates_flags_and_persists_across_restore() {
         let mut r = replica();
-        let _ = r.edit(&ops(&[note(100, "keep")])).unwrap_or_else(|_| panic!("edit keep"));
-        let _ = r.edit(&ops(&[note(101, "drop")])).unwrap_or_else(|_| panic!("edit drop"));
+        let _ = r
+            .edit(&ops(&[note(100, "keep")]))
+            .unwrap_or_else(|_| panic!("edit keep"));
+        let _ = r
+            .edit(&ops(&[note(101, "drop")]))
+            .unwrap_or_else(|_| panic!("edit drop"));
         let _ = r.undo().unwrap_or_else(|_| panic!("undo drop"));
         let ids_json = serde_json::to_string(&[RecordId(101)]).expect("ids");
-        let out = r.drop_history_for(&ids_json).unwrap_or_else(|_| panic!("dropHistoryFor"));
+        let out = r
+            .drop_history_for(&ids_json)
+            .unwrap_or_else(|_| panic!("dropHistoryFor"));
         let update: Value = serde_json::from_str(&out).expect("update");
         assert_eq!(update["frames"], Value::Array(vec![]));
         assert_eq!(update["changed"], Value::Array(vec![]));
@@ -536,7 +740,9 @@ mod rv_fuzz {
     use super::*;
     use mapcro_engine::ClientMsg;
     use mapcro_engine::wire::Base;
-    use mapcro_schema::{Callout, FieldValue, Record, SceneState, Tx, TxKind, WorldPos, apply_tx, genesis};
+    use mapcro_schema::{
+        Callout, FieldValue, Record, SceneState, Tx, TxKind, WorldPos, apply_tx, genesis,
+    };
     use serde_json::Value;
     use std::collections::VecDeque;
 
@@ -582,11 +788,24 @@ mod rv_fuzz {
                     side: Default::default(),
                 }),
             },
-            3 | 4 => Op::Set { id, value: FieldValue::CalloutText(txt(r)) },
-            5 => Op::SetIf { id, expect: FieldValue::CalloutText(txt(r)), value: FieldValue::CalloutText(txt(r)) },
+            3 | 4 => Op::Set {
+                id,
+                value: FieldValue::CalloutText(txt(r)),
+            },
+            5 => Op::SetIf {
+                id,
+                expect: FieldValue::CalloutText(txt(r)),
+                value: FieldValue::CalloutText(txt(r)),
+            },
             6 => Op::Delete { id },
             7 => Op::Restore { id },
-            8 | 9 => Op::Create { id: sid, record: Record::SceneState(SceneState { scene: SCENE, more: Default::default() }) },
+            8 | 9 => Op::Create {
+                id: sid,
+                record: Record::SceneState(SceneState {
+                    scene: SCENE,
+                    more: Default::default(),
+                }),
+            },
             10 => Op::Delete { id: sid },
             _ => Op::Restore { id: sid },
         }
@@ -596,9 +815,15 @@ mod rv_fuzz {
         (0..1 + r.below(3)).map(|_| rand_op(r)).collect()
     }
 
-    fn call(r: &mut BoardReplica, what: &str, f: impl FnOnce(&mut BoardReplica) -> Result<String, JsError>) -> Vec<Tx> {
+    fn call(
+        r: &mut BoardReplica,
+        what: &str,
+        f: impl FnOnce(&mut BoardReplica) -> Result<String, JsError>,
+    ) -> Vec<Tx> {
         let before = r.inner.view().clone();
-        let Ok(out) = f(r) else { panic!("{what}: failed") };
+        let Ok(out) = f(r) else {
+            panic!("{what}: failed")
+        };
         let update: Value = serde_json::from_str(&out).expect("update");
         let want = serde_json::to_value(diff(&before, r.inner.view())).expect("diff");
         assert_eq!(update["changed"], want, "{what}: changed is not the diff");
@@ -607,7 +832,9 @@ mod rv_fuzz {
         frames
             .into_iter()
             .filter_map(|f| match f {
-                WireIn::Msg { msg: ClientMsg::Submit(tx) } => Some(tx),
+                WireIn::Msg {
+                    msg: ClientMsg::Submit(tx),
+                } => Some(tx),
                 _ => None,
             })
             .collect()
@@ -615,7 +842,8 @@ mod rv_fuzz {
 
     #[test]
     fn fuzz_changed_and_view() {
-        let (mut edits, mut entries, mut rejects, mut rebases, mut refusedn) = (0u64, 0u64, 0u64, 0u64, 0u64);
+        let (mut edits, mut entries, mut rejects, mut rebases, mut refusedn) =
+            (0u64, 0u64, 0u64, 0u64, 0u64);
         // 500 seeds (~8 s in debug, 60,000 steps) hits every path thoroughly while keeping `just test` snappy.
         for seed in 1..=500u64 {
             let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -651,11 +879,21 @@ mod rv_fuzz {
                     7 => up.extend(call(&mut r, "redo", |r| r.redo())),
                     8..=10 => {
                         // a peer's transaction, decided by the server
-                        let tx = Tx { client: ClientId(9), cseq: peer_cseq, kind: TxKind::Edit, ops: rand_ops(&mut rng) };
+                        let tx = Tx {
+                            client: ClientId(9),
+                            cseq: peer_cseq,
+                            kind: TxKind::Edit,
+                            ops: rand_ops(&mut rng),
+                        };
                         if apply_tx(&mut server, &tx).is_ok() {
                             peer_cseq += 1;
                             seq += 1;
-                            down.push_back(serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Entry { seq, tx } }).expect("f"));
+                            down.push_back(
+                                serde_json::to_string(&WireOut::Msg {
+                                    msg: ServerMsg::Entry { seq, tx },
+                                })
+                                .expect("f"),
+                            );
                         }
                     }
                     11..=14 => {
@@ -666,9 +904,22 @@ mod rv_fuzz {
                             match apply_tx(&mut server, &tx) {
                                 Ok(_) => {
                                     seq += 1;
-                                    down.push_back(serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Entry { seq, tx } }).expect("f"));
+                                    down.push_back(
+                                        serde_json::to_string(&WireOut::Msg {
+                                            msg: ServerMsg::Entry { seq, tx },
+                                        })
+                                        .expect("f"),
+                                    );
                                 }
-                                Err(reason) => down.push_back(serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Rejected { cseq: tx.cseq, reason } }).expect("f")),
+                                Err(reason) => down.push_back(
+                                    serde_json::to_string(&WireOut::Msg {
+                                        msg: ServerMsg::Rejected {
+                                            cseq: tx.cseq,
+                                            reason,
+                                        },
+                                    })
+                                    .expect("f"),
+                                ),
                             }
                         }
                     }
@@ -690,10 +941,16 @@ mod rv_fuzz {
                         if rng.below(2) == 0 {
                             // edits made offline
                             let o = rand_ops(&mut rng);
-                            call(&mut r, "offline edit", |r| r.edit(&serde_json::to_string(&o).expect("o")));
+                            call(&mut r, "offline edit", |r| {
+                                r.edit(&serde_json::to_string(&o).expect("o"))
+                            });
                         }
                         let rebase = serde_json::to_string(&WireOut::Msg {
-                            msg: ServerMsg::Rebase { doc: server.clone(), seq, decided_below: decided },
+                            msg: ServerMsg::Rebase {
+                                doc: server.clone(),
+                                seq,
+                                decided_below: decided,
+                            },
                         })
                         .expect("f");
                         let resent = call(&mut r, "connect", |r| r.connect());
@@ -708,15 +965,32 @@ mod rv_fuzz {
                 match apply_tx(&mut server, &tx) {
                     Ok(_) => {
                         seq += 1;
-                        down.push_back(serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Entry { seq, tx } }).expect("f"));
+                        down.push_back(
+                            serde_json::to_string(&WireOut::Msg {
+                                msg: ServerMsg::Entry { seq, tx },
+                            })
+                            .expect("f"),
+                        );
                     }
-                    Err(reason) => down.push_back(serde_json::to_string(&WireOut::Msg { msg: ServerMsg::Rejected { cseq: tx.cseq, reason } }).expect("f")),
+                    Err(reason) => down.push_back(
+                        serde_json::to_string(&WireOut::Msg {
+                            msg: ServerMsg::Rejected {
+                                cseq: tx.cseq,
+                                reason,
+                            },
+                        })
+                        .expect("f"),
+                    ),
                 }
             }
             while let Some(f) = down.pop_front() {
                 call(&mut r, "drain", |r| r.receive(&f));
             }
-            assert_eq!(r.inner.view(), &server, "seed {seed}: quiescent view is not the server's");
+            assert_eq!(
+                r.inner.view(),
+                &server,
+                "seed {seed}: quiescent view is not the server's"
+            );
             assert_eq!(r.inner.confirmed(), &server);
         }
         assert!(
@@ -767,7 +1041,12 @@ mod rv_chunk {
                     record: Record::PlayerState(PlayerState::starting(scene, *slot, *team, *idx)),
                 });
             }
-            Tx { client: ClientId(7), cseq: 0, kind: TxKind::Edit, ops }
+            Tx {
+                client: ClientId(7),
+                cseq: 0,
+                kind: TxKind::Edit,
+                ops,
+            }
         };
         let r = apply_tx(&mut doc.clone(), &mk(7));
         assert_eq!(r.err(), Some(Reject::IncompleteScene));

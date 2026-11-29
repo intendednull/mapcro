@@ -41,7 +41,11 @@ pub struct Waiting {
 
 /// The fair order of `items` (indices into it): `key` gives each one's client and arrival, and
 /// `prior` how many jobs each client already has further along.
-pub fn fair<T>(items: &[T], key: impl Fn(&T) -> (&str, u64), prior: &HashMap<Client, usize>) -> Vec<usize> {
+pub fn fair<T>(
+    items: &[T],
+    key: impl Fn(&T) -> (&str, u64),
+    prior: &HashMap<Client, usize>,
+) -> Vec<usize> {
     let mut by_arrival: Vec<usize> = (0..items.len()).collect();
     by_arrival.sort_by_key(|&i| key(&items[i]).1);
     let mut seen: HashMap<&str, usize> = HashMap::new();
@@ -49,7 +53,9 @@ pub fn fair<T>(items: &[T], key: impl Fn(&T) -> (&str, u64), prior: &HashMap<Cli
         .into_iter()
         .map(|i| {
             let (client, seq) = key(&items[i]);
-            let n = seen.entry(client).or_insert_with(|| prior.get(client).copied().unwrap_or(0));
+            let n = seen
+                .entry(client)
+                .or_insert_with(|| prior.get(client).copied().unwrap_or(0));
             let round = *n;
             *n += 1;
             (round, seq, i)
@@ -72,7 +78,12 @@ pub struct Room {
 /// room and a slot of its kind. One that only lacks a slot of its kind, or whose client is
 /// uploading already (one upload at a time each), is passed over; one the bytes or jobs left
 /// can't hold stops the walk, so a large upload isn't starved by smaller ones behind it.
-pub fn admit(line: &[Waiting], order: &[usize], mut room: Room, uploading: &HashSet<Client>) -> Vec<usize> {
+pub fn admit(
+    line: &[Waiting],
+    order: &[usize],
+    mut room: Room,
+    uploading: &HashSet<Client>,
+) -> Vec<usize> {
     let mut start = Vec::new();
     let mut busy: HashSet<&str> = uploading.iter().map(String::as_str).collect();
     for &i in order {
@@ -103,7 +114,11 @@ pub fn admit(line: &[Waiting], order: &[usize], mut room: Room, uploading: &Hash
 
 /// Reservations nobody has asked about within `ttl` (their client went away): their indices.
 pub fn lapsed(line: &[Waiting], now: Instant, ttl: std::time::Duration) -> Vec<usize> {
-    line.iter().enumerate().filter(|(_, w)| w.kind == Kind::Upload && now.saturating_duration_since(w.touched) >= ttl).map(|(i, _)| i).collect()
+    line.iter()
+        .enumerate()
+        .filter(|(_, w)| w.kind == Kind::Upload && now.saturating_duration_since(w.touched) >= ttl)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// How many samples make an estimate worth showing.
@@ -151,8 +166,16 @@ pub fn parse_eta(ahead: usize, workers: usize, parse: f64) -> u64 {
 
 /// Seconds until a fetch waiting in line is ready: its download's turn and the download, then
 /// the parse behind the `queued` jobs already waiting for one.
-pub fn fetch_eta(ahead: usize, downloads: usize, download: f64, queued: usize, workers: usize, parse: f64) -> u64 {
-    ((ahead / downloads.max(1) + 1) as f64 * download).ceil() as u64 + parse_eta(queued, workers, parse)
+pub fn fetch_eta(
+    ahead: usize,
+    downloads: usize,
+    download: f64,
+    queued: usize,
+    workers: usize,
+    parse: f64,
+) -> u64 {
+    ((ahead / downloads.max(1) + 1) as f64 * download).ceil() as u64
+        + parse_eta(queued, workers, parse)
 }
 
 #[cfg(test)]
@@ -161,7 +184,14 @@ mod tests {
     use std::time::Duration;
 
     fn w(job: &str, client: &str, kind: Kind, seq: u64, bytes: u64) -> Waiting {
-        Waiting { job: job.into(), client: client.into(), kind, seq, bytes, touched: Instant::now() }
+        Waiting {
+            job: job.into(),
+            client: client.into(),
+            kind,
+            seq,
+            bytes,
+            touched: Instant::now(),
+        }
     }
 
     fn jobs(line: &[Waiting], idx: &[usize]) -> Vec<String> {
@@ -184,75 +214,171 @@ mod tests {
             w("c1", "C", Kind::Upload, 6, 1),
             w("b2", "B", Kind::Upload, 7, 1),
         ];
-        assert_eq!(order(&line, &HashMap::new()), ["a1", "b1", "c1", "a2", "b2", "a3", "a4"]);
+        assert_eq!(
+            order(&line, &HashMap::new()),
+            ["a1", "b1", "c1", "a2", "b2", "a3", "a4"]
+        );
         // A job A already has further along (parsing, say) puts A a round behind.
         let prior: HashMap<Client, usize> = [("A".to_owned(), 1)].into();
-        assert_eq!(order(&line, &prior), ["b1", "c1", "a1", "b2", "a2", "a3", "a4"]);
+        assert_eq!(
+            order(&line, &prior),
+            ["b1", "c1", "a1", "b2", "a2", "a3", "a4"]
+        );
     }
 
     #[test]
     fn arrival_decides_within_a_round_whatever_the_input_order() {
-        let line = vec![w("b1", "B", Kind::Fetch, 9, 1), w("a1", "A", Kind::Fetch, 3, 1), w("a2", "A", Kind::Fetch, 4, 1)];
+        let line = vec![
+            w("b1", "B", Kind::Fetch, 9, 1),
+            w("a1", "A", Kind::Fetch, 3, 1),
+            w("a2", "A", Kind::Fetch, 4, 1),
+        ];
         assert_eq!(order(&line, &HashMap::new()), ["a1", "b1", "a2"]);
     }
 
     fn room(bytes: u64, jobs: usize, uploads: usize, downloads: usize) -> Room {
-        Room { bytes, jobs, uploads, downloads }
+        Room {
+            bytes,
+            jobs,
+            uploads,
+            downloads,
+        }
     }
 
     #[test]
     fn admission_keeps_the_budgets() {
-        let line = vec![w("a1", "A", Kind::Upload, 1, 400), w("b1", "B", Kind::Upload, 2, 400), w("c1", "C", Kind::Upload, 3, 400)];
+        let line = vec![
+            w("a1", "A", Kind::Upload, 1, 400),
+            w("b1", "B", Kind::Upload, 2, 400),
+            w("c1", "C", Kind::Upload, 3, 400),
+        ];
         let all: Vec<usize> = (0..3).collect();
         let none = HashSet::new();
-        assert_eq!(jobs(&line, &admit(&line, &all, room(1000, 10, 10, 10), &none)), ["a1", "b1"], "bytes");
-        assert_eq!(jobs(&line, &admit(&line, &all, room(800, 10, 10, 10), &none)), ["a1", "b1"], "exactly full fits");
-        assert_eq!(jobs(&line, &admit(&line, &all, room(10_000, 1, 10, 10), &none)), ["a1"], "jobs");
-        assert_eq!(jobs(&line, &admit(&line, &all, room(10_000, 10, 2, 10), &none)), ["a1", "b1"], "upload slots");
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(1000, 10, 10, 10), &none)),
+            ["a1", "b1"],
+            "bytes"
+        );
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(800, 10, 10, 10), &none)),
+            ["a1", "b1"],
+            "exactly full fits"
+        );
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(10_000, 1, 10, 10), &none)),
+            ["a1"],
+            "jobs"
+        );
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(10_000, 10, 2, 10), &none)),
+            ["a1", "b1"],
+            "upload slots"
+        );
         assert!(admit(&line, &all, room(399, 10, 10, 10), &none).is_empty());
     }
 
     #[test]
     fn a_full_slot_passes_over_but_full_room_stops_the_walk() {
-        let line = vec![w("f1", "A", Kind::Fetch, 1, 100), w("u1", "B", Kind::Upload, 2, 100), w("big", "C", Kind::Upload, 3, 900), w("u2", "D", Kind::Upload, 4, 100)];
+        let line = vec![
+            w("f1", "A", Kind::Fetch, 1, 100),
+            w("u1", "B", Kind::Upload, 2, 100),
+            w("big", "C", Kind::Upload, 3, 900),
+            w("u2", "D", Kind::Upload, 4, 100),
+        ];
         let all: Vec<usize> = (0..4).collect();
         let none = HashSet::new();
         // No download slot: the fetch is passed over, the uploads behind it go, until one the
         // bytes can't hold.
-        assert_eq!(jobs(&line, &admit(&line, &all, room(1000, 10, 10, 0), &none)), ["u1", "big"]);
-        assert_eq!(jobs(&line, &admit(&line, &all, room(950, 10, 10, 0), &none)), ["u1"], "the big one stops the walk");
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(1000, 10, 10, 0), &none)),
+            ["u1", "big"]
+        );
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(950, 10, 10, 0), &none)),
+            ["u1"],
+            "the big one stops the walk"
+        );
         // The big upload doesn't fit: nothing behind it jumps it.
-        assert_eq!(jobs(&line, &admit(&line, &all, room(1000, 10, 10, 10), &none)), ["f1", "u1"]);
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(1000, 10, 10, 10), &none)),
+            ["f1", "u1"]
+        );
         // With room for it, all go.
-        assert_eq!(jobs(&line, &admit(&line, &all, room(1200, 10, 10, 10), &none)), ["f1", "u1", "big", "u2"]);
+        assert_eq!(
+            jobs(&line, &admit(&line, &all, room(1200, 10, 10, 10), &none)),
+            ["f1", "u1", "big", "u2"]
+        );
     }
 
     #[test]
     fn download_slots_are_counted() {
-        let line = vec![w("f1", "A", Kind::Fetch, 1, 1), w("f2", "B", Kind::Fetch, 2, 1), w("f3", "C", Kind::Fetch, 3, 1), w("u1", "D", Kind::Upload, 4, 1)];
+        let line = vec![
+            w("f1", "A", Kind::Fetch, 1, 1),
+            w("f2", "B", Kind::Fetch, 2, 1),
+            w("f3", "C", Kind::Fetch, 3, 1),
+            w("u1", "D", Kind::Upload, 4, 1),
+        ];
         let all: Vec<usize> = (0..4).collect();
-        assert_eq!(jobs(&line, &admit(&line, &all, room(100, 10, 10, 2), &HashSet::new())), ["f1", "f2", "u1"]);
-        assert_eq!(jobs(&line, &admit(&line, &all, room(100, 10, 10, 1), &HashSet::new())), ["f1", "u1"]);
+        assert_eq!(
+            jobs(
+                &line,
+                &admit(&line, &all, room(100, 10, 10, 2), &HashSet::new())
+            ),
+            ["f1", "f2", "u1"]
+        );
+        assert_eq!(
+            jobs(
+                &line,
+                &admit(&line, &all, room(100, 10, 10, 1), &HashSet::new())
+            ),
+            ["f1", "u1"]
+        );
     }
 
     #[test]
     fn one_upload_at_a_time_per_client() {
-        let line = vec![w("a1", "A", Kind::Upload, 1, 1), w("a2", "A", Kind::Upload, 2, 1), w("af", "A", Kind::Fetch, 3, 1), w("b1", "B", Kind::Upload, 4, 1)];
+        let line = vec![
+            w("a1", "A", Kind::Upload, 1, 1),
+            w("a2", "A", Kind::Upload, 2, 1),
+            w("af", "A", Kind::Fetch, 3, 1),
+            w("b1", "B", Kind::Upload, 4, 1),
+        ];
         let all: Vec<usize> = (0..4).collect();
-        assert_eq!(jobs(&line, &admit(&line, &all, room(100, 10, 10, 10), &HashSet::new())), ["a1", "af", "b1"]);
+        assert_eq!(
+            jobs(
+                &line,
+                &admit(&line, &all, room(100, 10, 10, 10), &HashSet::new())
+            ),
+            ["a1", "af", "b1"]
+        );
         let uploading: HashSet<Client> = ["A".to_owned()].into();
-        assert_eq!(jobs(&line, &admit(&line, &all, room(100, 10, 10, 10), &uploading)), ["af", "b1"], "A is uploading already");
+        assert_eq!(
+            jobs(
+                &line,
+                &admit(&line, &all, room(100, 10, 10, 10), &uploading)
+            ),
+            ["af", "b1"],
+            "A is uploading already"
+        );
     }
 
     #[test]
     fn reservations_lapse_fetches_dont() {
         let now = Instant::now();
-        let mut line = vec![w("a1", "A", Kind::Upload, 1, 1), w("f1", "A", Kind::Fetch, 2, 1), w("b1", "B", Kind::Upload, 3, 1)];
+        let mut line = vec![
+            w("a1", "A", Kind::Upload, 1, 1),
+            w("f1", "A", Kind::Fetch, 2, 1),
+            w("b1", "B", Kind::Upload, 3, 1),
+        ];
         line[0].touched = now - Duration::from_secs(30);
         line[1].touched = now - Duration::from_secs(30);
         line[2].touched = now - Duration::from_secs(5);
         assert_eq!(lapsed(&line, now, Duration::from_secs(20)), [0]);
-        assert_eq!(lapsed(&line, now, Duration::from_secs(5)), [0, 2], "at the ttl exactly, it's gone");
+        assert_eq!(
+            lapsed(&line, now, Duration::from_secs(5)),
+            [0, 2],
+            "at the ttl exactly, it's gone"
+        );
     }
 
     #[test]
@@ -274,7 +400,11 @@ mod tests {
         assert_eq!(s.download_mean(), Some(8.0));
         assert_eq!(s.parse_mean(), Some(10.0));
         assert_eq!(parse_eta(0, 2, 5.0), 5);
-        assert_eq!(parse_eta(1, 2, 5.0), 5, "one ahead, two workers: it starts now");
+        assert_eq!(
+            parse_eta(1, 2, 5.0),
+            5,
+            "one ahead, two workers: it starts now"
+        );
         assert_eq!(parse_eta(3, 2, 5.0), 10);
         assert_eq!(parse_eta(3, 1, 5.0), 20);
         assert_eq!(fetch_eta(0, 2, 8.0, 0, 2, 5.0), 13);

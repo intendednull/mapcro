@@ -7,9 +7,13 @@
 //! are networked whatever the players see (exploration rounds 3 and 4).
 
 use crate::map::{self, Map};
-use crate::timeline::{Camp, Doorway, Event, FORMAT, MAX_GIVE_UP_S, MAX_REJUV, MidBoss, Objective, Player, Powerup, PowerupSpawn, REJUV_S, Rejuv, Rift, SEEN_MERGE_DS, TIER, Timeline, Urn, UrnAt, UrnSpawn, ZipTrack, event, souls_swings};
 #[cfg(test)]
 use crate::timeline::decode_troopers;
+use crate::timeline::{
+    Camp, Doorway, Event, FORMAT, MAX_GIVE_UP_S, MAX_REJUV, MidBoss, Objective, Player, Powerup,
+    PowerupSpawn, REJUV_S, Rejuv, Rift, SEEN_MERGE_DS, TIER, Timeline, Urn, UrnAt, UrnSpawn,
+    ZipTrack, event, souls_swings,
+};
 use std::collections::BTreeMap;
 
 /// Everything sampled at one game second.
@@ -56,7 +60,10 @@ pub struct CampSlot {
 
 /// Append observed changes, preserving gaps instead of holding an unavailable value.
 fn scalar_change(out: &mut Vec<(u32, Option<u32>)>, second: u32, value: Option<u32>) {
-    if out.last().map_or(value.is_some(), |(_, prev)| *prev != value) {
+    if out
+        .last()
+        .map_or(value.is_some(), |(_, prev)| *prev != value)
+    {
         out.push((second, value));
     }
 }
@@ -332,7 +339,11 @@ fn team_name(t: i64) -> Option<&'static str> {
 }
 
 fn lane_number(key: &str) -> u32 {
-    key.split(':').nth(2).and_then(|l| l.strip_prefix("lane")).and_then(|n| n.parse().ok()).unwrap_or(0)
+    key.split(':')
+        .nth(2)
+        .and_then(|l| l.strip_prefix("lane"))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
 }
 
 /// A death undone in place: back alive within [`REVIVE_S`] seconds, within [`REVIVE_MATCH`] world
@@ -420,7 +431,10 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
             seen.entry(o.ent).or_insert((o.kind, o.pos));
         }
     }
-    let on_site = seen.values().filter(|(k, p)| m.nearest(k, p[0] as f64, p[1] as f64, SITE_MATCH).is_some()).count();
+    let on_site = seen
+        .values()
+        .filter(|(k, p)| m.nearest(k, p[0] as f64, p[1] as f64, SITE_MATCH).is_some())
+        .count();
     if seen.len() >= 3 && on_site * 2 < seen.len() {
         return Err(Refused::OldMap);
     }
@@ -441,7 +455,10 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
     let mut ids_by_slot: BTreeMap<(String, u32), i32> = BTreeMap::new();
     for team in [2i64, 3] {
         for (slot, (&id, _)) in ids.iter().filter(|(_, t)| **t == team).enumerate() {
-            ids_by_slot.insert((team_name(team).unwrap_or("amber").to_owned(), slot as u32), id);
+            ids_by_slot.insert(
+                (team_name(team).unwrap_or("amber").to_owned(), slot as u32),
+                id,
+            );
             let mut p = Player {
                 team: team_name(team).unwrap_or("amber").to_owned(),
                 slot: slot as u32,
@@ -454,7 +471,13 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
                 souls: Vec::new(),
                 ult: Vec::with_capacity(n),
                 respawn: Vec::new(),
-                seen: seen_intervals(obs.vision.iter().filter(|v| v.player == id).map(|v| (v.game, v.visible)), duration_s * 10),
+                seen: seen_intervals(
+                    obs.vision
+                        .iter()
+                        .filter(|v| v.player == id)
+                        .map(|v| (v.game, v.visible)),
+                    duration_s * 10,
+                ),
                 ..Player::default()
             };
             // While dead: the second the game says the hero comes back (the pawn's timer).
@@ -473,19 +496,32 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
                 scalar_change(&mut p.kills, sec as u32, h.and_then(|h| h.kills));
                 scalar_change(&mut p.assists, sec as u32, h.and_then(|h| h.assists));
                 scalar_change(&mut p.level, sec as u32, h.and_then(|h| h.level));
-                scalar_change(&mut p.max_health, sec as u32, h.and_then(|h| u32::try_from(h.max_health).ok()).filter(|v| *v > 0));
+                scalar_change(
+                    &mut p.max_health,
+                    sec as u32,
+                    h.and_then(|h| u32::try_from(h.max_health).ok())
+                        .filter(|v| *v > 0),
+                );
                 if let Some(now) = h.and_then(|h| h.pickups)
                     && p.pickups.last().map_or([0.0; 5], |(_, v)| *v) != now
                 {
                     p.pickups.push((sec as u32, now));
                 }
-                p.health.push(h.filter(|h| h.alive).map_or(0, |h| if h.max_health > 0 { (h.health.max(0) * 100 / h.max_health).clamp(0, 100) as u8 } else { 0 }));
+                p.health.push(h.filter(|h| h.alive).map_or(0, |h| {
+                    if h.max_health > 0 {
+                        (h.health.max(0) * 100 / h.max_health).clamp(0, 100) as u8
+                    } else {
+                        0
+                    }
+                }));
                 if let Some(h) = h
                     && (h.ult_start != 0.0 || h.ult_end != 0.0)
                 {
                     cooldown = (h.ult_start, h.ult_end);
                 }
-                p.ult.push(h.and_then(|h| ult_percent(h.ult_trained, cooldown.0, cooldown.1, s.now)));
+                p.ult.push(
+                    h.and_then(|h| ult_percent(h.ult_trained, cooldown.0, cooldown.1, s.now)),
+                );
                 if let Some(h) = h {
                     if h.hero_id != 0 {
                         p.hero_id = h.hero_id;
@@ -497,7 +533,10 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
                         p.souls.push([sec as u32, h.net_worth]);
                     }
                 }
-                due.push(h.filter(|h| !h.alive && h.respawn_at > 0.0).map(|h| sec as f32 + (h.respawn_at - s.now)));
+                due.push(
+                    h.filter(|h| !h.alive && h.respawn_at > 0.0)
+                        .map(|h| sec as f32 + (h.respawn_at - s.now)),
+                );
                 if was_alive == Some(true) && !alive && h.is_some() {
                     p.deaths.push(sec as u32);
                 }
@@ -512,7 +551,15 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
         }
     }
     // Format 7: builds, abilities, casts, CC, effects, recaps, height and zipline rides.
-    let player_ids: Vec<i32> = players.iter().map(|p| ids_by_slot.get(&(p.team.clone(), p.slot)).copied().unwrap_or(-1)).collect();
+    let player_ids: Vec<i32> = players
+        .iter()
+        .map(|p| {
+            ids_by_slot
+                .get(&(p.team.clone(), p.slot))
+                .copied()
+                .unwrap_or(-1)
+        })
+        .collect();
     crate::hero_data::fill(&mut players, &player_ids, &obs.hero_data, duration_s);
 
     // ---- objectives: destroyed on a seen positive-to-zero change that never recovers ----
@@ -529,7 +576,13 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
     for (sec, s) in obs.seconds.iter().enumerate() {
         let sec = sec as u32;
         for o in &s.objectives {
-            let l = lives.entry(o.ent).or_insert(Life { kind: o.kind, pos: o.pos, positive: false, last_positive: 0, destroyed: None });
+            let l = lives.entry(o.ent).or_insert(Life {
+                kind: o.kind,
+                pos: o.pos,
+                positive: false,
+                last_positive: 0,
+                destroyed: None,
+            });
             if o.health > 0 {
                 if !l.positive {
                     l.pos = o.pos;
@@ -555,34 +608,70 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
     for l in lives.values().filter(|l| l.positive) {
         if l.kind == "mid_boss" {
             if let Some(d) = l.destroyed {
-                mid_boss.push(MidBoss { destroyed_s: d, team_killed: "unknown".into() });
+                mid_boss.push(MidBoss {
+                    destroyed_s: d,
+                    team_killed: "unknown".into(),
+                });
             }
             continue;
         }
-        let Some(site) = m.nearest(l.kind, l.pos[0] as f64, l.pos[1] as f64, SITE_MATCH) else { continue };
+        let Some(site) = m.nearest(l.kind, l.pos[0] as f64, l.pos[1] as f64, SITE_MATCH) else {
+            continue;
+        };
         // Base guardians are one marker per pair: down when every member seen is down.
-        let key = if l.kind == "base_guardian" { site.key.rsplit_once(':').map_or(site.key.clone(), |(k, _)| k.to_owned()) } else { site.key.clone() };
-        let f = sites.entry(key).or_insert(SiteFate { kind: l.kind, team: site.team.clone(), last_alive: 0, falls: Vec::new() });
+        let key = if l.kind == "base_guardian" {
+            site.key
+                .rsplit_once(':')
+                .map_or(site.key.clone(), |(k, _)| k.to_owned())
+        } else {
+            site.key.clone()
+        };
+        let f = sites.entry(key).or_insert(SiteFate {
+            kind: l.kind,
+            team: site.team.clone(),
+            last_alive: 0,
+            falls: Vec::new(),
+        });
         f.last_alive = f.last_alive.max(l.last_positive);
         f.falls.push(l.destroyed);
     }
     for (key, f) in sites {
         // Every lifetime fell, and the last fall came after anything was seen alive here.
-        let Some(falls) = f.falls.iter().copied().collect::<Option<Vec<u32>>>() else { continue };
-        let Some(&d) = falls.iter().max() else { continue };
+        let Some(falls) = f.falls.iter().copied().collect::<Option<Vec<u32>>>() else {
+            continue;
+        };
+        let Some(&d) = falls.iter().max() else {
+            continue;
+        };
         if d <= f.last_alive {
             continue;
         }
         let lane = lane_number(&format!("{key}:"));
-        objectives.push(Objective { key, kind: f.kind.to_owned(), team: f.team, lane, destroyed_s: d });
+        objectives.push(Objective {
+            key,
+            kind: f.kind.to_owned(),
+            team: f.team,
+            lane,
+            destroyed_s: d,
+        });
     }
     // The game ends on the loser's patron; the parse stops on the winner's tick, before the
     // patron reads 0 (129738985, journal 2026-11-08).
     if let Some(loser) = team_name(5 - obs.winner).filter(|_| matches!(obs.winner, 2 | 3)) {
-        for site in m.sites.iter().filter(|s| s.kind == "patron" && s.team == loser) {
+        for site in m
+            .sites
+            .iter()
+            .filter(|s| s.kind == "patron" && s.team == loser)
+        {
             if !objectives.iter().any(|o| o.key == site.key) {
                 let lane = lane_number(&format!("{}:", site.key));
-                objectives.push(Objective { key: site.key.clone(), kind: "patron".into(), team: loser.to_owned(), lane, destroyed_s: duration_s });
+                objectives.push(Objective {
+                    key: site.key.clone(),
+                    kind: "patron".into(),
+                    team: loser.to_owned(),
+                    lane,
+                    destroyed_s: duration_s,
+                });
             }
         }
     }
@@ -595,19 +684,38 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
     let mut open: Option<(String, u32, Option<u32>)> = None;
     for (sec, s) in obs.seconds.iter().enumerate() {
         let at = s.rift_spawner.or(s.rift_live_at);
-        let key = at.and_then(|p| m.nearest("rift", p[0] as f64, p[1] as f64, 2000.0)).map(|s| s.key.clone());
+        let key = at
+            .and_then(|p| m.nearest("rift", p[0] as f64, p[1] as f64, 2000.0))
+            .map(|s| s.key.clone());
         if open.as_ref().map(|o| &o.0) != key.as_ref() {
             if let Some((k, start, live)) = open.take() {
-                rifts.push(Rift { key: k, start_s: start, end_s: sec as u32, live_s: live, give_up_s: None, capture: Vec::new() });
+                rifts.push(Rift {
+                    key: k,
+                    start_s: start,
+                    end_s: sec as u32,
+                    live_s: live,
+                    give_up_s: None,
+                    capture: Vec::new(),
+                });
             }
             open = key.map(|k| (k, sec as u32, None));
         }
-        if let Some(o) = open.as_mut().filter(|o| o.2.is_none() && s.rift_live_at.is_some()) {
+        if let Some(o) = open
+            .as_mut()
+            .filter(|o| o.2.is_none() && s.rift_live_at.is_some())
+        {
             o.2 = Some(sec as u32);
         }
     }
     if let Some((k, start, live)) = open {
-        rifts.push(Rift { key: k, start_s: start, end_s: n as u32, live_s: live, give_up_s: None, capture: Vec::new() });
+        rifts.push(Rift {
+            key: k,
+            start_s: start,
+            end_s: n as u32,
+            live_s: live,
+            give_up_s: None,
+            capture: Vec::new(),
+        });
     }
     for r in &mut rifts {
         rift_capture(obs, r);
@@ -620,7 +728,10 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
         let mut stale = Vec::with_capacity(n);
         let mut last = 0u8;
         for s in &obs.seconds {
-            let here = s.powerups.iter().find(|p| m.nearest("powerup", p.pos[0] as f64, p.pos[1] as f64, 600.0).is_some_and(|q| q.key == key));
+            let here = s.powerups.iter().find(|p| {
+                m.nearest("powerup", p.pos[0] as f64, p.pos[1] as f64, 600.0)
+                    .is_some_and(|q| q.key == key)
+            });
             match here {
                 Some(p) => {
                     last = u8::from(p.active);
@@ -636,10 +747,18 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
             // shows for that second.
             for (sec, a) in available.iter_mut().enumerate() {
                 let sec = sec as u32;
-                *a = u8::from(spawns.iter().any(|p| p.t <= sec && sec < p.taken_s.map_or(u32::MAX, |x| x.max(p.t + 1))));
+                *a =
+                    u8::from(spawns.iter().any(|p| {
+                        p.t <= sec && sec < p.taken_s.map_or(u32::MAX, |x| x.max(p.t + 1))
+                    }));
             }
         }
-        powerups.push(Powerup { key: key.to_owned(), available, stale: runs(&stale), spawns });
+        powerups.push(Powerup {
+            key: key.to_owned(),
+            available,
+            stale: runs(&stale),
+            spawns,
+        });
     }
 
     let zips = zips(obs, m);
@@ -647,10 +766,27 @@ pub fn derive(obs: &Obs, m: &Map) -> Result<Timeline, Refused> {
     let heals = up_down_sites(&obs.heals, m, "heal", HEAL_MATCH, HEAL_RESPAWN_S);
     let crates = up_down_sites(&obs.crates, m, "tough_crate", CRATE_MATCH, CRATE_RESPAWN_S);
 
-    let events = events(obs, m, &players, &objectives, &mid_boss, &rifts, &powerups, duration_s);
+    let events = events(
+        obs,
+        m,
+        &players,
+        &objectives,
+        &mid_boss,
+        &rifts,
+        &powerups,
+        duration_s,
+    );
     let objective_health = objective_health(obs, m);
     let troopers = Some(troopers_at(obs, TROOPER_EVERY_S));
-    let carriers: BTreeMap<i32, (String, u32, u32)> = players.iter().filter_map(|p| Some((*ids_by_slot.get(&(p.team.clone(), p.slot))?, (p.team.clone(), p.slot, p.hero_id)))).collect();
+    let carriers: BTreeMap<i32, (String, u32, u32)> = players
+        .iter()
+        .filter_map(|p| {
+            Some((
+                *ids_by_slot.get(&(p.team.clone(), p.slot))?,
+                (p.team.clone(), p.slot, p.hero_id),
+            ))
+        })
+        .collect();
     let (urn, urn_events) = urn(obs, m, &carriers, duration_s);
     let mut events = events;
     events.extend(urn_events);
@@ -721,14 +857,22 @@ fn rift_capture(obs: &Obs, r: &mut Rift) {
 /// `RejuvStatus` messages and charges: taken with its first shard, a revive each time one is
 /// used, expired when the game says so (else 180 s on, past the recording). Revives left come
 /// from the charges, the game's own count.
-fn rejuvs(obs: &Obs, m: &Map, players: &[Player], carriers: &BTreeMap<i32, (String, u32, u32)>, duration_s: u32) -> (Vec<Rejuv>, Vec<Event>) {
+fn rejuvs(
+    obs: &Obs,
+    m: &Map,
+    players: &[Player],
+    carriers: &BTreeMap<i32, (String, u32, u32)>,
+    duration_s: u32,
+) -> (Vec<Rejuv>, Vec<Event>) {
     let sec = |g: f32| (g.max(0.0) as u32).min(duration_s);
     // Its shards drop where the mid boss fell.
     let mid = m.keys_of("mid_boss").first().map(|k| (*k).to_owned());
     let (mx, my) = mid.as_deref().map_or((None, None), |k| site_xy(m, k));
     let (mut out, mut events) = (Vec::new(), Vec::new());
     for team in [2i64, 3] {
-        let Some(name) = team_name(team) else { continue };
+        let Some(name) = team_name(team) else {
+            continue;
+        };
         let mut open: Option<Rejuv> = None;
         let close = |r: Rejuv, out: &mut Vec<Rejuv>| {
             let mut r = r;
@@ -739,13 +883,32 @@ fn rejuvs(obs: &Obs, m: &Map, players: &[Player], carriers: &BTreeMap<i32, (Stri
             let t = sec(m.game);
             match m.what {
                 RejuvWhat::Taken if open.is_none() => {
-                    open = Some(Rejuv { team: name.into(), taken_s: t, ends_s: t + REJUV_S, left: Vec::new() });
-                    events.push(Event { team: Some(name.into()), key: mid.clone(), x: mx, y: my, ..event(t, "rejuv_taken") });
+                    open = Some(Rejuv {
+                        team: name.into(),
+                        taken_s: t,
+                        ends_s: t + REJUV_S,
+                        left: Vec::new(),
+                    });
+                    events.push(Event {
+                        team: Some(name.into()),
+                        key: mid.clone(),
+                        x: mx,
+                        y: my,
+                        ..event(t, "rejuv_taken")
+                    });
                 }
                 RejuvWhat::Revive if open.is_some() => {
-                    let who = m.player.and_then(|id| carriers.get(&id)).filter(|w| w.0 == name);
-                    let p = who.and_then(|w| players.iter().find(|p| p.team == w.0 && p.slot == w.1));
-                    let at = |v: &[Option<i32>]| v.get(t as usize).copied().flatten().or_else(|| v[..(t as usize).min(v.len())].iter().rev().find_map(|x| *x));
+                    let who = m
+                        .player
+                        .and_then(|id| carriers.get(&id))
+                        .filter(|w| w.0 == name);
+                    let p =
+                        who.and_then(|w| players.iter().find(|p| p.team == w.0 && p.slot == w.1));
+                    let at = |v: &[Option<i32>]| {
+                        v.get(t as usize).copied().flatten().or_else(|| {
+                            v[..(t as usize).min(v.len())].iter().rev().find_map(|x| *x)
+                        })
+                    };
                     events.push(Event {
                         team: Some(name.into()),
                         slot: who.map(|w| w.1),
@@ -758,7 +921,10 @@ fn rejuvs(obs: &Obs, m: &Map, players: &[Player], carriers: &BTreeMap<i32, (Stri
                 RejuvWhat::Expired => {
                     if let Some(mut r) = open.take() {
                         r.ends_s = t.max(r.taken_s + 1);
-                        events.push(Event { team: Some(name.into()), ..event(t, "rejuv_expired") });
+                        events.push(Event {
+                            team: Some(name.into()),
+                            ..event(t, "rejuv_expired")
+                        });
                         close(r, &mut out);
                     }
                 }
@@ -776,9 +942,16 @@ fn rejuvs(obs: &Obs, m: &Map, players: &[Player], carriers: &BTreeMap<i32, (Stri
 /// A team's revives left over `[from, to)`, as `[second, n]` where it changes (the last value in
 /// each second), starting at `from`.
 fn rejuv_left(obs: &Obs, team: i64, from: u32, to: u32, duration_s: u32) -> Vec<[u32; 2]> {
-    let of = |c: &RejuvCount| (if team == 2 { c.amber } else { c.sapphire }).clamp(0, i64::from(MAX_REJUV)) as u32;
+    let of = |c: &RejuvCount| {
+        (if team == 2 { c.amber } else { c.sapphire }).clamp(0, i64::from(MAX_REJUV)) as u32
+    };
     let mut out: Vec<[u32; 2]> = Vec::new();
-    let mut now = obs.rejuv_counts.iter().take_while(|c| (c.game.max(0.0) as u32) < from).last().map_or(0, of);
+    let mut now = obs
+        .rejuv_counts
+        .iter()
+        .take_while(|c| (c.game.max(0.0) as u32) < from)
+        .last()
+        .map_or(0, of);
     out.push([from, now]);
     for c in obs.rejuv_counts.iter().filter(|c| {
         let s = c.game.max(0.0) as u32;
@@ -804,13 +977,20 @@ fn rejuv_left(obs: &Obs, team: i64, from: u32, to: u32, duration_s: u32) -> Vec<
 fn powerup_spawns(obs: &Obs, m: &Map, key: &str, duration_s: u32) -> Vec<PowerupSpawn> {
     let mut out: Vec<PowerupSpawn> = Vec::new();
     let mut up = false;
-    for b in obs.buffs.iter().filter(|b| m.nearest("powerup", f64::from(b.pos[0]), f64::from(b.pos[1]), 600.0).is_some_and(|q| q.key == key)) {
+    for b in obs.buffs.iter().filter(|b| {
+        m.nearest("powerup", f64::from(b.pos[0]), f64::from(b.pos[1]), 600.0)
+            .is_some_and(|q| q.key == key)
+    }) {
         let t = (b.game.max(0.0) as u32).min(duration_s);
         if b.active && !up {
             if out.last().is_some_and(|l| l.t >= t) {
                 out.pop();
             }
-            out.push(PowerupSpawn { t, buff: b.buff.to_owned(), taken_s: None });
+            out.push(PowerupSpawn {
+                t,
+                buff: b.buff.to_owned(),
+                taken_s: None,
+            });
         } else if !b.active
             && up
             && let Some(l) = out.last_mut()
@@ -839,7 +1019,9 @@ fn seen_intervals(changes: impl Iterator<Item = (f32, bool)>, end_ds: u32) -> Ve
     };
     let mut open = None;
     for (game, visible) in changes {
-        let ds = (f64::from(game) * 10.0).round().clamp(0.0, f64::from(end_ds)) as u32;
+        let ds = (f64::from(game) * 10.0)
+            .round()
+            .clamp(0.0, f64::from(end_ds)) as u32;
         match (visible, open) {
             (true, None) => open = Some(ds),
             (false, Some(a)) => {
@@ -857,7 +1039,11 @@ fn seen_intervals(changes: impl Iterator<Item = (f32, bool)>, end_ds: u32) -> Ve
 
 /// Enemy FOW visibility intervals for one doorway, clamped to `[start_ds, end_ds)` with the same
 /// [`SEEN_MERGE_DS`] smoothing as [`seen_intervals`].
-fn door_seen_intervals(changes: impl Iterator<Item = (f32, bool)>, start_ds: u32, end_ds: u32) -> Vec<[u32; 2]> {
+fn door_seen_intervals(
+    changes: impl Iterator<Item = (f32, bool)>,
+    start_ds: u32,
+    end_ds: u32,
+) -> Vec<[u32; 2]> {
     if start_ds >= end_ds {
         return Vec::new();
     }
@@ -875,7 +1061,9 @@ fn door_seen_intervals(changes: impl Iterator<Item = (f32, bool)>, start_ds: u32
     };
     let mut open = None;
     for (game, visible) in changes {
-        let ds = (f64::from(game) * 10.0).round().clamp(f64::from(start_ds), f64::from(end_ds)) as u32;
+        let ds = (f64::from(game) * 10.0)
+            .round()
+            .clamp(f64::from(start_ds), f64::from(end_ds)) as u32;
         match (visible, open) {
             (true, None) => open = Some(ds),
             (false, Some(a)) => {
@@ -922,14 +1110,31 @@ fn doors(obs: &Obs, duration_s: u32) -> Vec<Doorway> {
         let x = d.pos[0].round().clamp(-32768.0, 32768.0) as i32;
         let y = d.pos[1].round().clamp(-32768.0, 32768.0) as i32;
         let start_s = d.start_s.max(0.0);
-        let start_ds = (f64::from(start_s) * 10.0 + 1e-4).floor().clamp(0.0, f64::from(max_ds)) as u32;
+        let start_ds = (f64::from(start_s) * 10.0 + 1e-4)
+            .floor()
+            .clamp(0.0, f64::from(max_ds)) as u32;
         let end_s = d.end_s.unwrap_or(duration_s as f32).max(start_s);
-        let mut end_ds = (f64::from(end_s) * 10.0 - 1e-4).ceil().clamp(0.0, f64::from(max_ds)) as u32;
+        let mut end_ds = (f64::from(end_s) * 10.0 - 1e-4)
+            .ceil()
+            .clamp(0.0, f64::from(max_ds)) as u32;
         if start_ds < max_ds {
             end_ds = end_ds.max(start_ds + 1);
         }
-        let link_ds = d.link_s.map(|l| (f64::from(l.max(0.0)) * 10.0 + 1e-4).floor().clamp(f64::from(start_ds), f64::from(end_ds)) as u32);
-        cands.push(Some(Cand { raw, team, x, y, start_ds, link_ds, end_ds, partner_raw: d.partner }));
+        let link_ds = d.link_s.map(|l| {
+            (f64::from(l.max(0.0)) * 10.0 + 1e-4)
+                .floor()
+                .clamp(f64::from(start_ds), f64::from(end_ds)) as u32
+        });
+        cands.push(Some(Cand {
+            raw,
+            team,
+            x,
+            y,
+            start_ds,
+            link_ds,
+            end_ds,
+            partner_raw: d.partner,
+        }));
     }
     // Enforce symmetric same-team pairs with shared link_ds and end_ds; clear anything dangling.
     for i in 0..cands.len() {
@@ -942,28 +1147,34 @@ fn doors(obs: &Obs, duration_s: u32) -> Vec<Doorway> {
         if a_p <= i {
             // Either self-link (a_p == i) or already processed from the smaller index; verify link wasn't asymmetric.
             let ok = a_p != i
-                && cands.get(a_p).and_then(|x| x.as_ref()).is_some_and(|p| p.partner_raw == Some(i) && p.link_ds.is_some());
-            if !ok
-                && let Some(c) = cands[i].as_mut()
-            {
+                && cands
+                    .get(a_p)
+                    .and_then(|x| x.as_ref())
+                    .is_some_and(|p| p.partner_raw == Some(i) && p.link_ds.is_some());
+            if !ok && let Some(c) = cands[i].as_mut() {
                 c.partner_raw = None;
                 c.link_ds = None;
             }
             continue;
         }
-        let valid_pair = cands.get(a_p).and_then(|x| x.as_ref()).zip(cands[i].as_ref()).and_then(|(b, a)| {
-            if b.partner_raw != Some(i) || a.team != b.team {
-                return None;
-            }
-            let raw_link = match (a.link_ds, b.link_ds) {
-                (Some(la), Some(lb)) => la.max(lb),
-                (Some(l), None) | (None, Some(l)) => l,
-                (None, None) => return None,
-            };
-            let shared_end = a.end_ds.max(b.end_ds);
-            let shared_link = raw_link.max(a.start_ds).max(b.start_ds).min(shared_end);
-            (a.start_ds < shared_end && b.start_ds < shared_end && shared_link < shared_end).then_some((shared_link, shared_end))
-        });
+        let valid_pair = cands
+            .get(a_p)
+            .and_then(|x| x.as_ref())
+            .zip(cands[i].as_ref())
+            .and_then(|(b, a)| {
+                if b.partner_raw != Some(i) || a.team != b.team {
+                    return None;
+                }
+                let raw_link = match (a.link_ds, b.link_ds) {
+                    (Some(la), Some(lb)) => la.max(lb),
+                    (Some(l), None) | (None, Some(l)) => l,
+                    (None, None) => return None,
+                };
+                let shared_end = a.end_ds.max(b.end_ds);
+                let shared_link = raw_link.max(a.start_ds).max(b.start_ds).min(shared_end);
+                (a.start_ds < shared_end && b.start_ds < shared_end && shared_link < shared_end)
+                    .then_some((shared_link, shared_end))
+            });
         if let Some((shared_link, shared_end)) = valid_pair {
             if let Some(a) = cands[i].as_mut() {
                 a.link_ds = Some(shared_link);
@@ -987,8 +1198,17 @@ fn doors(obs: &Obs, duration_s: u32) -> Vec<Doorway> {
         }
     }
     // Keep only non-degenerate doors (start_ds < end_ds), capped at MAX_DOORS.
-    let mut kept: Vec<Cand> = cands.into_iter().flatten().filter(|c| c.start_ds < c.end_ds).take(MAX_DOORS).collect();
-    let raw_to_new: BTreeMap<usize, u16> = kept.iter().enumerate().map(|(i, c)| (c.raw, i as u16)).collect();
+    let mut kept: Vec<Cand> = cands
+        .into_iter()
+        .flatten()
+        .filter(|c| c.start_ds < c.end_ds)
+        .take(MAX_DOORS)
+        .collect();
+    let raw_to_new: BTreeMap<usize, u16> = kept
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.raw, i as u16))
+        .collect();
     for c in &mut kept {
         if let Some(pr) = c.partner_raw
             && !raw_to_new.contains_key(&pr)
@@ -1002,8 +1222,25 @@ fn doors(obs: &Obs, duration_s: u32) -> Vec<Doorway> {
         .map(|(i, c)| {
             let partner = c.partner_raw.and_then(|pr| raw_to_new.get(&pr).copied());
             let link_ds = partner.and(c.link_ds);
-            let seen = door_seen_intervals(obs.door_vision.iter().filter(|v| v.door == c.raw).map(|v| (v.game, v.visible)), c.start_ds, c.end_ds.min(max_ds));
-            Doorway { id: i as u16, team: c.team.to_owned(), x: c.x, y: c.y, start_ds: c.start_ds, link_ds, end_ds: c.end_ds, partner, seen }
+            let seen = door_seen_intervals(
+                obs.door_vision
+                    .iter()
+                    .filter(|v| v.door == c.raw)
+                    .map(|v| (v.game, v.visible)),
+                c.start_ds,
+                c.end_ds.min(max_ds),
+            );
+            Doorway {
+                id: i as u16,
+                team: c.team.to_owned(),
+                x: c.x,
+                y: c.y,
+                start_ds: c.start_ds,
+                link_ds,
+                end_ds: c.end_ds,
+                partner,
+                seen,
+            }
         })
         .collect()
 }
@@ -1016,7 +1253,12 @@ fn respawns(p: &Player, due: &[Option<f32>]) -> Vec<[u32; 2]> {
     for &d in &p.deaths {
         let i = d as usize;
         let seen = (i..p.x.len()).find(|&j| p.x[j].is_some()).map(|j| j as u32);
-        let timer = due[i.min(due.len())..].iter().take_while(|v| v.is_some()).flatten().last().map(|v| v.ceil().max(0.0) as u32);
+        let timer = due[i.min(due.len())..]
+            .iter()
+            .take_while(|v| v.is_some())
+            .flatten()
+            .last()
+            .map(|v| v.ceil().max(0.0) as u32);
         if let Some(back) = seen.or(timer).filter(|b| *b > d) {
             out.push([d, back]);
         }
@@ -1027,21 +1269,50 @@ fn respawns(p: &Player, due: &[Option<f32>]) -> Vec<[u32; 2]> {
 /// The urn's spawns, states and events (exploration round 6) from its tick-exact changes:
 /// nothing → on the ground with no delivery point open is a spawn; on the ground → carried a
 /// pickup; carried → on the ground a drop; carried → nothing as the point closes a delivery.
-fn urn(obs: &Obs, m: &Map, carriers: &BTreeMap<i32, (String, u32, u32)>, duration_s: u32) -> (Option<Urn>, Vec<Event>) {
+fn urn(
+    obs: &Obs,
+    m: &Map,
+    carriers: &BTreeMap<i32, (String, u32, u32)>,
+    duration_s: u32,
+) -> (Option<Urn>, Vec<Event>) {
     if obs.urn.is_empty() {
         return (None, Vec::new());
     }
-    let site = |p: [f32; 2]| m.nearest("urn", f64::from(p[0]), f64::from(p[1]), URN_MATCH).map(|s| s.key.clone());
-    let xy = |p: Option<[f32; 2]>| (p.map(|q| q[0].round() as i32), p.map(|q| q[1].round() as i32));
-    let who = |c: &UrnObs| c.carrier.and_then(|id| carriers.get(&id)).filter(|w| team_name(c.carrier_team) == Some(w.0.as_str()));
-    let state = |c: &UrnObs| if c.ground.is_some() { "ground" } else if team_name(c.carrier_team).is_some() { "carried" } else { "none" };
-    let (mut spawns, mut at, mut events) = (Vec::<UrnSpawn>::new(), Vec::<UrnAt>::new(), Vec::new());
+    let site = |p: [f32; 2]| {
+        m.nearest("urn", f64::from(p[0]), f64::from(p[1]), URN_MATCH)
+            .map(|s| s.key.clone())
+    };
+    let xy = |p: Option<[f32; 2]>| {
+        (
+            p.map(|q| q[0].round() as i32),
+            p.map(|q| q[1].round() as i32),
+        )
+    };
+    let who = |c: &UrnObs| {
+        c.carrier
+            .and_then(|id| carriers.get(&id))
+            .filter(|w| team_name(c.carrier_team) == Some(w.0.as_str()))
+    };
+    let state = |c: &UrnObs| {
+        if c.ground.is_some() {
+            "ground"
+        } else if team_name(c.carrier_team).is_some() {
+            "carried"
+        } else {
+            "none"
+        }
+    };
+    let (mut spawns, mut at, mut events) =
+        (Vec::<UrnSpawn>::new(), Vec::<UrnAt>::new(), Vec::new());
     let mut prev = UrnObs::default();
     for c in &obs.urn {
         let t = (c.game.max(0.0) as u32).min(duration_s);
         let (was, now) = (state(&prev), state(c));
         let holder = who(&prev);
-        let team_of = |w: Option<&(String, u32, u32)>, team: i64| w.map(|w| w.0.clone()).or(team_name(team).map(str::to_owned));
+        let team_of = |w: Option<&(String, u32, u32)>, team: i64| {
+            w.map(|w| w.0.clone())
+                .or(team_name(team).map(str::to_owned))
+        };
         match (was, now) {
             ("none", "ground") if c.delivery.is_none() && prev.delivery.is_none() => {
                 if let Some(key) = c.ground.and_then(site)
@@ -1053,16 +1324,38 @@ fn urn(obs: &Obs, m: &Map, carriers: &BTreeMap<i32, (String, u32, u32)>, duratio
             ("ground", "carried") => {
                 let w = who(c);
                 let (x, y) = xy(prev.ground);
-                events.push(Event { team: team_of(w, c.carrier_team), slot: w.map(|w| w.1), hero_id: w.map(|w| w.2), x, y, ..event(t, "urn_pickup") });
+                events.push(Event {
+                    team: team_of(w, c.carrier_team),
+                    slot: w.map(|w| w.1),
+                    hero_id: w.map(|w| w.2),
+                    x,
+                    y,
+                    ..event(t, "urn_pickup")
+                });
             }
             ("carried", "ground") | ("none", "ground") => {
                 let (x, y) = xy(c.ground);
-                events.push(Event { team: team_of(holder, prev.carrier_team), slot: holder.map(|w| w.1), hero_id: holder.map(|w| w.2), x, y, ..event(t, "urn_drop") });
+                events.push(Event {
+                    team: team_of(holder, prev.carrier_team),
+                    slot: holder.map(|w| w.1),
+                    hero_id: holder.map(|w| w.2),
+                    x,
+                    y,
+                    ..event(t, "urn_drop")
+                });
             }
             ("carried", "none") if prev.delivery.is_some() && c.delivery.is_none() => {
                 let key = prev.delivery.and_then(site);
                 let (x, y) = key.as_deref().map_or((None, None), |k| site_xy(m, k));
-                events.push(Event { team: team_of(holder, prev.carrier_team), slot: holder.map(|w| w.1), hero_id: holder.map(|w| w.2), key, x, y, ..event(t, "urn_delivered") });
+                events.push(Event {
+                    team: team_of(holder, prev.carrier_team),
+                    slot: holder.map(|w| w.1),
+                    hero_id: holder.map(|w| w.2),
+                    key,
+                    x,
+                    y,
+                    ..event(t, "urn_delivered")
+                });
             }
             _ => {}
         }
@@ -1074,21 +1367,44 @@ fn urn(obs: &Obs, m: &Map, carriers: &BTreeMap<i32, (String, u32, u32)>, duratio
             x,
             y,
             // Carried: the carrier's team; on the ground after a drop, the dropper's.
-            team: if now == "carried" { team_of(w, c.carrier_team) } else if now == "ground" && c.delivery.is_some() { team_of(holder, prev.carrier_team).or(at.last().and_then(|l| l.team.clone())) } else { None },
-            slot: if now == "carried" { w.map(|w| w.1) } else { None },
+            team: if now == "carried" {
+                team_of(w, c.carrier_team)
+            } else if now == "ground" && c.delivery.is_some() {
+                team_of(holder, prev.carrier_team).or(at.last().and_then(|l| l.team.clone()))
+            } else {
+                None
+            },
+            slot: if now == "carried" {
+                w.map(|w| w.1)
+            } else {
+                None
+            },
             delivery: c.delivery.and_then(site),
         };
         // One entry per second: the last state in it.
         if at.last().is_some_and(|l| l.t == t) {
             at.pop();
         }
-        if at.last().is_none_or(|l| (&l.state, l.x, l.y, &l.team, l.slot, &l.delivery) != (&entry.state, entry.x, entry.y, &entry.team, entry.slot, &entry.delivery)) {
+        if at.last().is_none_or(|l| {
+            (&l.state, l.x, l.y, &l.team, l.slot, &l.delivery)
+                != (
+                    &entry.state,
+                    entry.x,
+                    entry.y,
+                    &entry.team,
+                    entry.slot,
+                    &entry.delivery,
+                )
+        }) {
             at.push(entry);
         }
         prev = c.clone();
     }
     // Nothing before the first spawn: the urn starts as "none".
-    let first = at.iter().position(|a| a.state != "none").unwrap_or(at.len());
+    let first = at
+        .iter()
+        .position(|a| a.state != "none")
+        .unwrap_or(at.len());
     at.drain(..first);
     if spawns.is_empty() && at.is_empty() {
         return (None, events);
@@ -1107,7 +1423,8 @@ fn zips(obs: &Obs, m: &Map) -> Vec<ZipTrack> {
         .map(|z| {
             let key = format!("lane{}", z.lane);
             let li = m.lanes.iter().position(|l| l.key == key)?;
-            let (t, d) = m.lanes[li].project(map::world_to_map(f64::from(z.pos[0]), f64::from(z.pos[1])));
+            let (t, d) =
+                m.lanes[li].project(map::world_to_map(f64::from(z.pos[0]), f64::from(z.pos[1])));
             (d <= ZIP_MATCH).then_some((li, t))
         })
         .collect();
@@ -1142,7 +1459,10 @@ fn zips(obs: &Obs, m: &Map) -> Vec<ZipTrack> {
             }
         }
         if !at.is_empty() {
-            out.push(ZipTrack { lane: lane.key.to_owned(), at });
+            out.push(ZipTrack {
+                lane: lane.key.to_owned(),
+                at,
+            });
         }
     }
     out.sort_by(|a, b| a.lane.cmp(&b.lane));
@@ -1157,7 +1477,14 @@ fn camps(obs: &Obs, m: &Map) -> Vec<Camp> {
     let sec = |v: f32| v.max(0.0).round() as u32;
     for slot in &obs.camp_slots {
         let kind = if slot.mid_boss { "mid_boss" } else { "camp" };
-        let Some(site) = m.nearest(kind, f64::from(slot.origin[0]), f64::from(slot.origin[1]), CAMP_MATCH) else { continue };
+        let Some(site) = m.nearest(
+            kind,
+            f64::from(slot.origin[0]),
+            f64::from(slot.origin[1]),
+            CAMP_MATCH,
+        ) else {
+            continue;
+        };
         if out.iter().any(|c| c.key == site.key) {
             continue;
         }
@@ -1198,8 +1525,14 @@ fn camps(obs: &Obs, m: &Map) -> Vec<Camp> {
             }
         }
         // A camp that never came up in the recording still says when it would.
-        let Some(first_s) = first.or(due) else { continue };
-        out.push(Camp { key: site.key.clone(), first_s, cleared });
+        let Some(first_s) = first.or(due) else {
+            continue;
+        };
+        out.push(Camp {
+            key: site.key.clone(),
+            first_s,
+            cleared,
+        });
     }
     out.sort_by(|a, b| a.key.cmp(&b.key));
     out
@@ -1211,7 +1544,10 @@ fn camps(obs: &Obs, m: &Map) -> Vec<Camp> {
 /// it. One down when the recording ends is back `respawn_s` later.
 fn up_down_sites(seen: &[HealObs], m: &Map, kind: &str, reach: f64, respawn_s: u32) -> Vec<Camp> {
     let sec = |v: f32| v.max(0.0).round() as u32;
-    let site = |p: [f32; 2]| m.nearest(kind, f64::from(p[0]), f64::from(p[1]), reach).map(|s| s.key.as_str());
+    let site = |p: [f32; 2]| {
+        m.nearest(kind, f64::from(p[0]), f64::from(p[1]), reach)
+            .map(|s| s.key.as_str())
+    };
     // Each entity's one site, or none if it ever came up off a site or on two.
     let mut home: BTreeMap<(i32, u32), Option<&str>> = BTreeMap::new();
     for h in seen.iter().filter(|h| h.active) {
@@ -1224,9 +1560,15 @@ fn up_down_sites(seen: &[HealObs], m: &Map, kind: &str, reach: f64, respawn_s: u
     let mut out: BTreeMap<&str, Camp> = BTreeMap::new();
     let mut down: BTreeMap<&str, u32> = BTreeMap::new();
     for h in seen {
-        let Some(Some(key)) = home.get(&h.ent).copied() else { continue };
+        let Some(Some(key)) = home.get(&h.ent).copied() else {
+            continue;
+        };
         let at = sec(h.game);
-        let c = out.entry(key).or_insert_with(|| Camp { key: key.to_owned(), first_s: at, cleared: Vec::new() });
+        let c = out.entry(key).or_insert_with(|| Camp {
+            key: key.to_owned(),
+            first_s: at,
+            cleared: Vec::new(),
+        });
         if h.active {
             if let Some(from) = down.remove(key) {
                 // Seconds are rounded: a pickup back and taken again can share one.
@@ -1263,9 +1605,16 @@ fn objective_health(obs: &Obs, m: &Map) -> Vec<crate::timeline::ObjectiveHealth>
             let key = if o.kind == "mid_boss" {
                 m.keys_of("mid_boss").first().map(|k| (*k).to_owned())
             } else {
-                m.nearest(o.kind, f64::from(o.pos[0]), f64::from(o.pos[1]), SITE_MATCH).map(|site| {
-                    if o.kind == "base_guardian" { site.key.rsplit_once(':').map_or(site.key.clone(), |(k, _)| k.to_owned()) } else { site.key.clone() }
-                })
+                m.nearest(o.kind, f64::from(o.pos[0]), f64::from(o.pos[1]), SITE_MATCH)
+                    .map(|site| {
+                        if o.kind == "base_guardian" {
+                            site.key
+                                .rsplit_once(':')
+                                .map_or(site.key.clone(), |(k, _)| k.to_owned())
+                        } else {
+                            site.key.clone()
+                        }
+                    })
             };
             let Some(key) = key else { continue };
             if o.kind == "patron" {
@@ -1287,7 +1636,14 @@ fn objective_health(obs: &Obs, m: &Map) -> Vec<crate::timeline::ObjectiveHealth>
             }
         }
     }
-    tracks.into_iter().map(|(key, at)| crate::timeline::ObjectiveHealth { stage: stages.remove(&key).unwrap_or_default(), key, at }).collect()
+    tracks
+        .into_iter()
+        .map(|(key, at)| crate::timeline::ObjectiveHealth {
+            stage: stages.remove(&key).unwrap_or_default(),
+            key,
+            at,
+        })
+        .collect()
 }
 
 /// How often the trooper dots are sampled: 1 Hz (the 15-minute match's are ~100 KB of JSON).
@@ -1298,11 +1654,27 @@ pub fn troopers_at(obs: &Obs, every: usize) -> crate::timeline::Troopers {
     use crate::timeline::{MAX_TROOPERS, RIFT_TROOPER, encode_troopers};
     let q = |v: f32| v.round().clamp(-16384.0, 16384.0) as i16;
     let pack = |team: i64, s: &Sample| {
-        let list: Vec<(u16, i16, i16)> = s.troopers.iter().filter(|t| t.team == team).take(MAX_TROOPERS).map(|t| ((t.id as u16 & !RIFT_TROOPER) | if t.rift { RIFT_TROOPER } else { 0 }, q(t.pos[0]), q(t.pos[1]))).collect();
+        let list: Vec<(u16, i16, i16)> = s
+            .troopers
+            .iter()
+            .filter(|t| t.team == team)
+            .take(MAX_TROOPERS)
+            .map(|t| {
+                (
+                    (t.id as u16 & !RIFT_TROOPER) | if t.rift { RIFT_TROOPER } else { 0 },
+                    q(t.pos[0]),
+                    q(t.pos[1]),
+                )
+            })
+            .collect();
         encode_troopers(&list)
     };
     let picked: Vec<&Sample> = obs.seconds.iter().step_by(every.max(1)).collect();
-    crate::timeline::Troopers { every_s: every.max(1) as u32, amber: picked.iter().map(|s| pack(2, s)).collect(), sapphire: picked.iter().map(|s| pack(3, s)).collect() }
+    crate::timeline::Troopers {
+        every_s: every.max(1) as u32,
+        amber: picked.iter().map(|s| pack(2, s)).collect(),
+        sapphire: picked.iter().map(|s| pack(3, s)).collect(),
+    }
 }
 
 fn site_xy(m: &Map, key: &str) -> (Option<i32>, Option<i32>) {
@@ -1311,41 +1683,91 @@ fn site_xy(m: &Map, key: &str) -> (Option<i32>, Option<i32>) {
         .iter()
         .find(|s| s.key == key || s.key.strip_suffix(":1") == Some(key))
         .filter(|s| s.world.len() >= 2)
-        .map_or((None, None), |s| (Some(s.world[0].round() as i32), Some(s.world[1].round() as i32)))
+        .map_or((None, None), |s| {
+            (
+                Some(s.world[0].round() as i32),
+                Some(s.world[1].round() as i32),
+            )
+        })
 }
 
 /// The events list (spec §6a): deaths where the hero last stood, objectives and the mid boss
 /// at their sites, rifts coming up and being captured, powerups spawning and taken (only on
 /// seconds the spawner is in the recording), and big souls swings.
 #[allow(clippy::too_many_arguments)]
-fn events(obs: &Obs, m: &Map, players: &[Player], objectives: &[Objective], mid_boss: &[MidBoss], rifts: &[Rift], powerups: &[Powerup], duration_s: u32) -> Vec<Event> {
+fn events(
+    obs: &Obs,
+    m: &Map,
+    players: &[Player],
+    objectives: &[Objective],
+    mid_boss: &[MidBoss],
+    rifts: &[Rift],
+    powerups: &[Powerup],
+    duration_s: u32,
+) -> Vec<Event> {
     let mut out = Vec::new();
     for p in players {
         for &d in &p.deaths {
             let i = (d as usize).saturating_sub(1);
-            out.push(Event { team: Some(p.team.clone()), slot: Some(p.slot), hero_id: Some(p.hero_id), x: p.x.get(i).copied().flatten(), y: p.y.get(i).copied().flatten(), ..event(d, "death") });
+            out.push(Event {
+                team: Some(p.team.clone()),
+                slot: Some(p.slot),
+                hero_id: Some(p.hero_id),
+                x: p.x.get(i).copied().flatten(),
+                y: p.y.get(i).copied().flatten(),
+                ..event(d, "death")
+            });
         }
     }
     for o in objectives {
         let (x, y) = site_xy(m, &o.key);
-        out.push(Event { team: Some(o.team.clone()), key: Some(o.key.clone()), x, y, ..event(o.destroyed_s, "objective") });
+        out.push(Event {
+            team: Some(o.team.clone()),
+            key: Some(o.key.clone()),
+            x,
+            y,
+            ..event(o.destroyed_s, "objective")
+        });
     }
     let mid = m.keys_of("mid_boss").first().map(|k| (*k).to_owned());
     for b in mid_boss {
         let (x, y) = mid.as_deref().map_or((None, None), |k| site_xy(m, k));
-        out.push(Event { key: mid.clone(), x, y, ..event(b.destroyed_s, "mid_boss") });
+        out.push(Event {
+            key: mid.clone(),
+            x,
+            y,
+            ..event(b.destroyed_s, "mid_boss")
+        });
     }
     for r in rifts {
         let (x, y) = site_xy(m, &r.key);
-        out.push(Event { key: Some(r.key.clone()), x, y, ..event(r.start_s, "rift_up") });
+        out.push(Event {
+            key: Some(r.key.clone()),
+            x,
+            y,
+            ..event(r.start_s, "rift_up")
+        });
     }
     let mut held = 0i64;
     for (sec, s) in obs.seconds.iter().enumerate() {
-        let scoring = if s.rift_live_at.is_some() { s.rift_scoring } else { 0 };
+        let scoring = if s.rift_live_at.is_some() {
+            s.rift_scoring
+        } else {
+            0
+        };
         if scoring > 0 && held <= 0 {
-            let key = s.rift_live_at.and_then(|p| m.nearest("rift", f64::from(p[0]), f64::from(p[1]), 2000.0)).map(|q| q.key.clone());
+            let key = s
+                .rift_live_at
+                .and_then(|p| m.nearest("rift", f64::from(p[0]), f64::from(p[1]), 2000.0))
+                .map(|q| q.key.clone());
             let (x, y) = key.as_deref().map_or((None, None), |k| site_xy(m, k));
-            out.push(Event { team: team_name(scoring).map(str::to_owned), key, x, y, ..event(sec as u32, "rift_capture") });
+            out.push(Event {
+                team: team_name(scoring).map(str::to_owned),
+                key,
+                x,
+                y,
+                ..event(sec as u32, "rift_capture")
+            });
         }
         held = scoring;
     }
@@ -1353,26 +1775,56 @@ fn events(obs: &Obs, m: &Map, players: &[Player], objectives: &[Objective], mid_
         let (x, y) = site_xy(m, &p.key);
         for sp in &p.spawns {
             let buff = Some(sp.buff.clone());
-            out.push(Event { key: Some(p.key.clone()), x, y, buff: buff.clone(), ..event(sp.t, "powerup_spawn") });
+            out.push(Event {
+                key: Some(p.key.clone()),
+                x,
+                y,
+                buff: buff.clone(),
+                ..event(sp.t, "powerup_spawn")
+            });
             if let Some(t) = sp.taken_s {
-                out.push(Event { key: Some(p.key.clone()), x, y, buff, ..event(t, "powerup_taken") });
+                out.push(Event {
+                    key: Some(p.key.clone()),
+                    x,
+                    y,
+                    buff,
+                    ..event(t, "powerup_taken")
+                });
             }
         }
     }
     for p in powerups.iter().filter(|p| p.spawns.is_empty()) {
-        let seen = |i: usize| !p.stale.iter().any(|[a, b]| (*a as usize) <= i && i < (*b as usize));
+        let seen = |i: usize| {
+            !p.stale
+                .iter()
+                .any(|[a, b]| (*a as usize) <= i && i < (*b as usize))
+        };
         let (x, y) = site_xy(m, &p.key);
         for i in 1..p.available.len() {
             if p.available[i] != p.available[i - 1] && seen(i) && seen(i - 1) {
-                let kind = if p.available[i] == 1 { "powerup_spawn" } else { "powerup_taken" };
-                out.push(Event { key: Some(p.key.clone()), x, y, ..event(i as u32, kind) });
+                let kind = if p.available[i] == 1 {
+                    "powerup_spawn"
+                } else {
+                    "powerup_taken"
+                };
+                out.push(Event {
+                    key: Some(p.key.clone()),
+                    x,
+                    y,
+                    ..event(i as u32, kind)
+                });
             }
         }
     }
     // Ult casts: the game's ImportantAbilityUsed messages cover every ability, so a cast counts
     // as the ult when the hero's ult cooldown starts with it (within two seconds); its name
     // comes from the message. A cooldown starting with no message seen is still a cast.
-    let casts: Vec<(usize, &AbilityObs)> = obs.seconds.iter().enumerate().flat_map(|(sec, s)| s.abilities.iter().map(move |a| (sec, a))).collect();
+    let casts: Vec<(usize, &AbilityObs)> = obs
+        .seconds
+        .iter()
+        .enumerate()
+        .flat_map(|(sec, s)| s.abilities.iter().map(move |a| (sec, a)))
+        .collect();
     for p in players {
         for sec in 1..p.ult.len() {
             let (before, now) = (p.ult[sec - 1], p.ult[sec]);
@@ -1385,23 +1837,44 @@ fn events(obs: &Obs, m: &Map, players: &[Player], objectives: &[Objective], mid_
             // wins; else the latest.
             let cast = casts
                 .iter()
-                .filter(|(s, a)| a.hero_id == p.hero_id && team_name(a.team) == Some(p.team.as_str()) && *s + 2 >= sec && *s <= sec)
+                .filter(|(s, a)| {
+                    a.hero_id == p.hero_id
+                        && team_name(a.team) == Some(p.team.as_str())
+                        && *s + 2 >= sec
+                        && *s <= sec
+                })
                 .min_by_key(|(s, a)| (!a.name.to_ascii_lowercase().contains("ult"), sec - *s));
             let t = cast.map_or(sec, |(s, _)| *s);
-            let name = cast.map(|(_, a)| a.name.to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(64).collect::<String>()).filter(|n| !n.is_empty());
+            let name = cast
+                .map(|(_, a)| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .take(64)
+                        .collect::<String>()
+                })
+                .filter(|n| !n.is_empty());
             let pos = cast.and_then(|(_, a)| a.pos);
             out.push(Event {
                 team: Some(p.team.clone()),
                 slot: Some(p.slot),
                 hero_id: Some(p.hero_id),
-                x: pos.map(|q| q[0].round() as i32).or(p.x.get(t).copied().flatten()),
-                y: pos.map(|q| q[1].round() as i32).or(p.y.get(t).copied().flatten()),
+                x: pos
+                    .map(|q| q[0].round() as i32)
+                    .or(p.x.get(t).copied().flatten()),
+                y: pos
+                    .map(|q| q[1].round() as i32)
+                    .or(p.y.get(t).copied().flatten()),
                 ability: name,
                 ..event(t as u32, "ult")
             });
         }
     }
-    let souls: Vec<(String, Vec<[u32; 2]>)> = players.iter().map(|p| (p.team.clone(), p.souls.clone())).collect();
+    let souls: Vec<(String, Vec<[u32; 2]>)> = players
+        .iter()
+        .map(|p| (p.team.clone(), p.souls.clone()))
+        .collect();
     out.extend(souls_swings(&souls, duration_s));
     out.sort_by(|a, b| (a.t, &a.kind).cmp(&(b.t, &b.kind)));
     out
@@ -1412,7 +1885,10 @@ mod tests {
     #[test]
     fn scoreboard_changes_preserve_missing_values_and_recovery() {
         let mut out = Vec::new();
-        for (sec, value) in [None, Some(5), Some(5), None, None, Some(6)].into_iter().enumerate() {
+        for (sec, value) in [None, Some(5), Some(5), None, None, Some(6)]
+            .into_iter()
+            .enumerate()
+        {
             super::scalar_change(&mut out, sec as u32, value);
         }
         assert_eq!(out, vec![(1, Some(5)), (3, None), (5, Some(6))]);
@@ -1425,15 +1901,37 @@ mod tests {
     use super::*;
 
     fn hero(id: i32, team: i64, alive: bool, pos: [f32; 2]) -> HeroObs {
-        HeroObs { id, team, hero_id: 10 + id as u32, alive, pos: Some(pos), health: if alive { 500 } else { 0 }, max_health: 1000, net_worth: 100 * id as u32, ..Default::default() }
+        HeroObs {
+            id,
+            team,
+            hero_id: 10 + id as u32,
+            alive,
+            pos: Some(pos),
+            health: if alive { 500 } else { 0 },
+            max_health: 1000,
+            net_worth: 100 * id as u32,
+            ..Default::default()
+        }
     }
 
     fn seconds(n: usize) -> Vec<Sample> {
-        (0..n).map(|i| Sample { now: 100.0 + i as f32, ..Default::default() }).collect()
+        (0..n)
+            .map(|i| Sample {
+                now: 100.0 + i as f32,
+                ..Default::default()
+            })
+            .collect()
     }
 
     fn obs(seconds: Vec<Sample>) -> Obs {
-        Obs { match_id: 42, build: 6813, game_mode: 1, winner: 0, seconds, ..Default::default() }
+        Obs {
+            match_id: 42,
+            build: 6813,
+            game_mode: 1,
+            winner: 0,
+            seconds,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -1443,8 +1941,15 @@ mod tests {
         assert!(derive(&obs(s.clone()), map::current()).is_ok());
         // Street Brawl, an unknown mode, and a demo that never set one.
         for mode in [4, 99, 0] {
-            let o = Obs { game_mode: mode, ..obs(s.clone()) };
-            assert_eq!(derive(&o, map::current()).err(), Some(Refused::UnsupportedMode(mode)), "mode {mode}");
+            let o = Obs {
+                game_mode: mode,
+                ..obs(s.clone())
+            };
+            assert_eq!(
+                derive(&o, map::current()).err(),
+                Some(Refused::UnsupportedMode(mode)),
+                "mode {mode}"
+            );
         }
         assert_eq!(Refused::UnsupportedMode(4).reason(), "brawl");
         assert_eq!(Refused::UnsupportedMode(99).reason(), "unsupported_mode");
@@ -1455,19 +1960,39 @@ mod tests {
         let mut s = seconds(6);
         let hp = |v: f32| Some([v, 0.0, 0.0, 0.0, 0.75]);
         // Not read, nothing yet, a first pickup, held, the hero missing for a second, a second pickup.
-        for (sec, pickups) in [None, Some([0.0; 5]), hp(20.0), hp(20.0), None, hp(40.0)].into_iter().enumerate() {
-            s[sec].heroes = vec![HeroObs { pickups, ..hero(1, 2, true, [0.0, 0.0]) }];
+        for (sec, pickups) in [None, Some([0.0; 5]), hp(20.0), hp(20.0), None, hp(40.0)]
+            .into_iter()
+            .enumerate()
+        {
+            s[sec].heroes = vec![HeroObs {
+                pickups,
+                ..hero(1, 2, true, [0.0, 0.0])
+            }];
         }
         s[4].heroes.clear();
         let t = derive(&obs(s), map::current()).expect("derives");
-        assert_eq!(t.players[0].pickups, vec![(2, [20.0, 0.0, 0.0, 0.0, 0.75]), (5, [40.0, 0.0, 0.0, 0.0, 0.75])]);
+        assert_eq!(
+            t.players[0].pickups,
+            vec![
+                (2, [20.0, 0.0, 0.0, 0.0, 0.75]),
+                (5, [40.0, 0.0, 0.0, 0.0, 0.75])
+            ]
+        );
     }
 
     #[test]
     fn pickup_sources_are_the_stat_viewers_tokens() {
         // The tokens 129738985's stat viewer carries (docs/research/scoreboard-values.md).
         let sources = crate::timeline::pickup_sources();
-        for (token, kind, column) in [(305_643_471, 46, 0), (1_781_761_146, 46, 0), (2_201_601_853, 169, 1), (1_058_891_786, 20, 2), (3_448_082_679, 20, 2), (963_723_944, 36, 3), (1_657_689_550, 33, 4)] {
+        for (token, kind, column) in [
+            (305_643_471, 46, 0),
+            (1_781_761_146, 46, 0),
+            (2_201_601_853, 169, 1),
+            (1_058_891_786, 20, 2),
+            (3_448_082_679, 20, 2),
+            (963_723_944, 36, 3),
+            (1_657_689_550, 33, 4),
+        ] {
             assert!(sources.contains(&(token, kind, column)), "{token}");
         }
         assert_eq!(sources.len(), 15);
@@ -1490,7 +2015,20 @@ mod tests {
         for (i, x) in s.iter_mut().enumerate() {
             // Controller 5 is Sapphire; 1 and 3 are Amber, in index order. 3 dies at second 2
             // and is back at the base at 3.
-            x.heroes = vec![hero(5, 3, true, [1.0, 2.0]), hero(3, 2, i != 2, if i == 3 { [-9000.0, -9000.0] } else { [100.4, -200.6] }), hero(1, 2, true, [0.0, 0.0])];
+            x.heroes = vec![
+                hero(5, 3, true, [1.0, 2.0]),
+                hero(
+                    3,
+                    2,
+                    i != 2,
+                    if i == 3 {
+                        [-9000.0, -9000.0]
+                    } else {
+                        [100.4, -200.6]
+                    },
+                ),
+                hero(1, 2, true, [0.0, 0.0]),
+            ];
             x.heroes[1].name = Some(" Coach\u{7} ".into());
             x.heroes[1].ult_trained = i >= 1;
             // Second 3 reads 0/0, a gap: the cooldown holds.
@@ -1500,8 +2038,19 @@ mod tests {
         }
         let t = derive(&obs(s), map::current()).expect("timeline");
         assert_eq!(t.duration_s, 3);
-        let slots: Vec<(String, u32, u32)> = t.players.iter().map(|p| (p.team.clone(), p.slot, p.hero_id)).collect();
-        assert_eq!(slots, [("amber".into(), 0, 11), ("amber".into(), 1, 13), ("sapphire".into(), 0, 15)]);
+        let slots: Vec<(String, u32, u32)> = t
+            .players
+            .iter()
+            .map(|p| (p.team.clone(), p.slot, p.hero_id))
+            .collect();
+        assert_eq!(
+            slots,
+            [
+                ("amber".into(), 0, 11),
+                ("amber".into(), 1, 13),
+                ("sapphire".into(), 0, 15)
+            ]
+        );
         let p = &t.players[1];
         assert_eq!(p.x, [Some(100), Some(100), None, Some(-9000)]);
         assert_eq!(p.y, [Some(-201), Some(-201), None, Some(-9000)]);
@@ -1519,19 +2068,70 @@ mod tests {
         let walker = [-6272.0, -4736.0]; // walker:amber:lane1:1
         let guardian = [0.0, 1792.0]; // guardian:sapphire:lane4:1
         for (i, x) in s.iter_mut().enumerate() {
-            x.objectives.push(ObjObs { ent: (10, 1), kind: "walker", pos: walker, health: if i < 3 { 100 } else { 0 }, max_health: 100, phase: 0 });
+            x.objectives.push(ObjObs {
+                ent: (10, 1),
+                kind: "walker",
+                pos: walker,
+                health: if i < 3 { 100 } else { 0 },
+                max_health: 100,
+                phase: 0,
+            });
             // Seen only at zero (a PVS gap from the start): never "destroyed".
-            x.objectives.push(ObjObs { ent: (11, 1), kind: "guardian", pos: guardian, health: 0, max_health: 100, phase: 0 });
+            x.objectives.push(ObjObs {
+                ent: (11, 1),
+                kind: "guardian",
+                pos: guardian,
+                health: 0,
+                max_health: 100,
+                phase: 0,
+            });
             // Both of Amber's mid base guardians; the pair is down when the second falls.
-            x.objectives.push(ObjObs { ent: (20, 1), kind: "base_guardian", pos: [-1280.0, -5456.0], health: if i < 2 { 1 } else { 0 }, max_health: 100, phase: 0 });
-            x.objectives.push(ObjObs { ent: (21, 1), kind: "base_guardian", pos: [-1290.0, -5450.0], health: if i < 4 { 1 } else { 0 }, max_health: 100, phase: 0 });
-            x.objectives.push(ObjObs { ent: (30, 1), kind: "mid_boss", pos: [0.0, 0.0], health: if i < 1 { 1 } else { 0 }, max_health: 100, phase: 0 });
+            x.objectives.push(ObjObs {
+                ent: (20, 1),
+                kind: "base_guardian",
+                pos: [-1280.0, -5456.0],
+                health: if i < 2 { 1 } else { 0 },
+                max_health: 100,
+                phase: 0,
+            });
+            x.objectives.push(ObjObs {
+                ent: (21, 1),
+                kind: "base_guardian",
+                pos: [-1290.0, -5450.0],
+                health: if i < 4 { 1 } else { 0 },
+                max_health: 100,
+                phase: 0,
+            });
+            x.objectives.push(ObjObs {
+                ent: (30, 1),
+                kind: "mid_boss",
+                pos: [0.0, 0.0],
+                health: if i < 1 { 1 } else { 0 },
+                max_health: 100,
+                phase: 0,
+            });
         }
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         let t = derive(&obs(s), map::current()).expect("timeline");
-        let got: Vec<(&str, u32, u32)> = t.objectives.iter().map(|o| (o.key.as_str(), o.lane, o.destroyed_s)).collect();
-        assert_eq!(got, [("walker:amber:lane1:1", 1, 3), ("base_guardian:amber:lane4", 4, 4)]);
-        assert_eq!(t.mid_boss, [MidBoss { destroyed_s: 1, team_killed: "unknown".into() }]);
+        let got: Vec<(&str, u32, u32)> = t
+            .objectives
+            .iter()
+            .map(|o| (o.key.as_str(), o.lane, o.destroyed_s))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("walker:amber:lane1:1", 1, 3),
+                ("base_guardian:amber:lane4", 4, 4)
+            ]
+        );
+        assert_eq!(
+            t.mid_boss,
+            [MidBoss {
+                destroyed_s: 1,
+                team_killed: "unknown".into()
+            }]
+        );
     }
 
     #[test]
@@ -1541,13 +2141,41 @@ mod tests {
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         for (i, x) in s.iter_mut().enumerate() {
             // A zero read at second 1, alive again after (exploration's 122134063, tick 8055).
-            x.objectives.push(ObjObs { ent: (10, 1), kind: "guardian", pos: mid, health: if i == 1 { 0 } else { 100 }, max_health: 100, phase: 0 });
+            x.objectives.push(ObjObs {
+                ent: (10, 1),
+                kind: "guardian",
+                pos: mid,
+                health: if i == 1 { 0 } else { 100 },
+                max_health: 100,
+                phase: 0,
+            });
         }
         // Amber's west guardian reads zero under one serial, then lives on under another.
         let west = [-8192.0, -1856.0];
-        s[1].objectives.push(ObjObs { ent: (11, 1), kind: "guardian", pos: west, health: 50, max_health: 100, phase: 0 });
-        s[2].objectives.push(ObjObs { ent: (11, 1), kind: "guardian", pos: west, health: 0, max_health: 100, phase: 0 });
-        s[3].objectives.push(ObjObs { ent: (11, 2), kind: "guardian", pos: west, health: 50, max_health: 100, phase: 0 });
+        s[1].objectives.push(ObjObs {
+            ent: (11, 1),
+            kind: "guardian",
+            pos: west,
+            health: 50,
+            max_health: 100,
+            phase: 0,
+        });
+        s[2].objectives.push(ObjObs {
+            ent: (11, 1),
+            kind: "guardian",
+            pos: west,
+            health: 0,
+            max_health: 100,
+            phase: 0,
+        });
+        s[3].objectives.push(ObjObs {
+            ent: (11, 2),
+            kind: "guardian",
+            pos: west,
+            health: 50,
+            max_health: 100,
+            phase: 0,
+        });
         let t = derive(&obs(s), map::current()).expect("timeline");
         assert_eq!(t.objectives, []);
     }
@@ -1558,10 +2186,20 @@ mod tests {
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         // The old map: patrons and shrines ~1280 off (exploration §8).
         for (i, k) in ["patron", "shrine", "shrine", "walker"].iter().enumerate() {
-            s[0].objectives.push(ObjObs { ent: (i as i32, 1), kind: k, pos: [3000.0 + i as f32 * 2000.0, 9000.0], health: 10, max_health: 100, phase: 0 });
+            s[0].objectives.push(ObjObs {
+                ent: (i as i32, 1),
+                kind: k,
+                pos: [3000.0 + i as f32 * 2000.0, 9000.0],
+                health: 10,
+                max_health: 100,
+                phase: 0,
+            });
         }
         assert_eq!(derive(&obs(s), map::current()).err(), Some(Refused::OldMap));
-        assert_eq!(derive(&obs(vec![]), map::current()).err(), Some(Refused::Empty));
+        assert_eq!(
+            derive(&obs(vec![]), map::current()).err(),
+            Some(Refused::Empty)
+        );
     }
 
     #[test]
@@ -1576,8 +2214,22 @@ mod tests {
         assert_eq!(
             t.rifts,
             [
-                Rift { key: "rift:neutral:lane6:1".into(), start_s: 1, end_s: 4, live_s: Some(3), give_up_s: None, capture: vec![] },
-                Rift { key: "rift:neutral:lane1:1".into(), start_s: 5, end_s: 6, live_s: None, give_up_s: None, capture: vec![] }
+                Rift {
+                    key: "rift:neutral:lane6:1".into(),
+                    start_s: 1,
+                    end_s: 4,
+                    live_s: Some(3),
+                    give_up_s: None,
+                    capture: vec![]
+                },
+                Rift {
+                    key: "rift:neutral:lane1:1".into(),
+                    start_s: 5,
+                    end_s: 6,
+                    live_s: None,
+                    give_up_s: None,
+                    capture: vec![]
+                }
             ]
         );
     }
@@ -1587,7 +2239,12 @@ mod tests {
         let mut s = seconds(12);
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         let (west, east) = ([-3936.0, 136.0], [3936.0, -128.0]);
-        let b = |game: f32, pos: [f32; 2], active: bool, buff: &'static str| BuffObs { game, pos, active, buff };
+        let b = |game: f32, pos: [f32; 2], active: bool, buff: &'static str| BuffObs {
+            game,
+            pos,
+            active,
+            buff,
+        };
         let o = Obs {
             buffs: vec![
                 b(2.0, west, true, "survival"),
@@ -1605,18 +2262,44 @@ mod tests {
             ..obs(s)
         };
         let t = derive(&o, map::current()).expect("timeline");
-        let site = |k: &str| t.powerups.iter().find(|p| p.key == k).expect("site").clone();
-        let sp = |t: u32, buff: &str, taken_s: Option<u32>| PowerupSpawn { t, buff: buff.into(), taken_s };
+        let site = |k: &str| {
+            t.powerups
+                .iter()
+                .find(|p| p.key == k)
+                .expect("site")
+                .clone()
+        };
+        let sp = |t: u32, buff: &str, taken_s: Option<u32>| PowerupSpawn {
+            t,
+            buff: buff.into(),
+            taken_s,
+        };
         let w = site("powerup:neutral:lane1:1");
-        assert_eq!(w.spawns, [sp(2, "survival", Some(2)), sp(8, "survival", Some(9))]);
+        assert_eq!(
+            w.spawns,
+            [sp(2, "survival", Some(2)), sp(8, "survival", Some(9))]
+        );
         assert_eq!(w.available, [0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
         let e = site("powerup:neutral:lane6:1");
         assert_eq!(e.spawns, [sp(2, "gun", Some(6)), sp(8, "movement", None)]);
         assert_eq!(e.available, [0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1]);
-        let ev: Vec<(u32, &str, Option<&str>)> = t.events.iter().filter(|e| e.kind.starts_with("powerup")).map(|e| (e.t, e.kind.as_str(), e.buff.as_deref())).collect();
+        let ev: Vec<(u32, &str, Option<&str>)> = t
+            .events
+            .iter()
+            .filter(|e| e.kind.starts_with("powerup"))
+            .map(|e| (e.t, e.kind.as_str(), e.buff.as_deref()))
+            .collect();
         assert_eq!(
             ev,
-            [(2, "powerup_spawn", Some("survival")), (2, "powerup_spawn", Some("gun")), (2, "powerup_taken", Some("survival")), (6, "powerup_taken", Some("gun")), (8, "powerup_spawn", Some("survival")), (8, "powerup_spawn", Some("movement")), (9, "powerup_taken", Some("survival"))]
+            [
+                (2, "powerup_spawn", Some("survival")),
+                (2, "powerup_spawn", Some("gun")),
+                (2, "powerup_taken", Some("survival")),
+                (6, "powerup_taken", Some("gun")),
+                (8, "powerup_spawn", Some("survival")),
+                (8, "powerup_spawn", Some("movement")),
+                (9, "powerup_taken", Some("survival"))
+            ]
         );
         assert!(crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).is_ok());
     }
@@ -1625,16 +2308,39 @@ mod tests {
     fn powerups_hold_through_gaps_and_say_so() {
         let mut s = seconds(5);
         let west = [-3936.0, 136.0];
-        s[0].powerups = vec![PowerupObs { pos: west, active: false }];
-        s[1].powerups = vec![PowerupObs { pos: west, active: true }];
+        s[0].powerups = vec![PowerupObs {
+            pos: west,
+            active: false,
+        }];
+        s[1].powerups = vec![PowerupObs {
+            pos: west,
+            active: true,
+        }];
         // 2 and 3: not in the recording.
-        s[4].powerups = vec![PowerupObs { pos: west, active: false }, PowerupObs { pos: [3936.0, -128.0], active: true }];
+        s[4].powerups = vec![
+            PowerupObs {
+                pos: west,
+                active: false,
+            },
+            PowerupObs {
+                pos: [3936.0, -128.0],
+                active: true,
+            },
+        ];
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         let t = derive(&obs(s), map::current()).expect("timeline");
-        let w = t.powerups.iter().find(|p| p.key == "powerup:neutral:lane1:1").expect("west");
+        let w = t
+            .powerups
+            .iter()
+            .find(|p| p.key == "powerup:neutral:lane1:1")
+            .expect("west");
         assert_eq!(w.available, [0, 1, 1, 1, 0]);
         assert_eq!(w.stale, [[2, 4]]);
-        let e = t.powerups.iter().find(|p| p.key == "powerup:neutral:lane6:1").expect("east");
+        let e = t
+            .powerups
+            .iter()
+            .find(|p| p.key == "powerup:neutral:lane6:1")
+            .expect("east");
         assert_eq!(e.available, [0, 0, 0, 0, 1]);
         assert_eq!(e.stale, [[0, 4]]);
     }
@@ -1643,31 +2349,74 @@ mod tests {
     fn events_cover_deaths_objectives_rifts_and_powerups() {
         let mut s = seconds(6);
         for (i, x) in s.iter_mut().enumerate() {
-            x.heroes = vec![hero(1, 2, i != 3, [if i > 3 { -9000.0 } else { 100.0 + i as f32 }, 200.0])];
-            x.objectives.push(ObjObs { ent: (10, 1), kind: "walker", pos: [-6272.0, -4736.0], health: if i < 4 { 100 } else { 0 }, max_health: 100, phase: 0 });
-            x.powerups.push(PowerupObs { pos: [-3936.0, 136.0], active: (2..4).contains(&i) });
+            x.heroes = vec![hero(
+                1,
+                2,
+                i != 3,
+                [if i > 3 { -9000.0 } else { 100.0 + i as f32 }, 200.0],
+            )];
+            x.objectives.push(ObjObs {
+                ent: (10, 1),
+                kind: "walker",
+                pos: [-6272.0, -4736.0],
+                health: if i < 4 { 100 } else { 0 },
+                max_health: 100,
+                phase: 0,
+            });
+            x.powerups.push(PowerupObs {
+                pos: [-3936.0, 136.0],
+                active: (2..4).contains(&i),
+            });
         }
         s[1].rift_spawner = Some([7648.0, 0.0]);
         s[2].rift_live_at = Some([7648.0, 0.0]);
         s[3].rift_live_at = Some([7648.0, 0.0]);
         s[3].rift_scoring = 3;
         let t = derive(&obs(s), map::current()).expect("timeline");
-        let got: Vec<(u32, &str, Option<&str>, Option<i32>)> = t.events.iter().map(|e| (e.t, e.kind.as_str(), e.key.as_deref().or(e.team.as_deref()), e.x)).collect();
+        let got: Vec<(u32, &str, Option<&str>, Option<i32>)> = t
+            .events
+            .iter()
+            .map(|e| {
+                (
+                    e.t,
+                    e.kind.as_str(),
+                    e.key.as_deref().or(e.team.as_deref()),
+                    e.x,
+                )
+            })
+            .collect();
         assert_eq!(
             got,
             [
                 (1, "rift_up", Some("rift:neutral:lane6:1"), Some(7648)),
-                (2, "powerup_spawn", Some("powerup:neutral:lane1:1"), Some(-3936)),
+                (
+                    2,
+                    "powerup_spawn",
+                    Some("powerup:neutral:lane1:1"),
+                    Some(-3936)
+                ),
                 (3, "death", Some("amber"), Some(102)),
                 (3, "rift_capture", Some("rift:neutral:lane6:1"), Some(7648)),
                 (4, "objective", Some("walker:amber:lane1:1"), Some(-6272)),
-                (4, "powerup_taken", Some("powerup:neutral:lane1:1"), Some(-3936)),
+                (
+                    4,
+                    "powerup_taken",
+                    Some("powerup:neutral:lane1:1"),
+                    Some(-3936)
+                ),
             ]
         );
-        let capture = t.events.iter().find(|e| e.kind == "rift_capture").expect("capture");
+        let capture = t
+            .events
+            .iter()
+            .find(|e| e.kind == "rift_capture")
+            .expect("capture");
         assert_eq!(capture.team.as_deref(), Some("sapphire"));
         let death = &t.events[2];
-        assert_eq!((death.slot, death.hero_id, death.y), (Some(0), Some(11), Some(200)));
+        assert_eq!(
+            (death.slot, death.hero_id, death.y),
+            (Some(0), Some(11), Some(200))
+        );
     }
 
     #[test]
@@ -1676,11 +2425,27 @@ mod tests {
         let mid = m.lanes.iter().find(|l| l.key == "lane4").expect("mid");
         // Four nodes on the mid lane, Amber end first, then one off the lane.
         let r = 10752.0f32;
-        let world = |q: map::Pt| [(q.x as f32) / 1000.0 * 2.0 * r - r, r - (q.y as f32) / 1000.0 * 2.0 * r];
-        let on: Vec<[f32; 2]> = [40, 48, 52, 60].iter().map(|pc| world(mid.points[mid.points.len() * pc / 100])).collect();
-        let t_of = |i: usize| u32::from(mid.project(map::world_to_map(f64::from(on[i][0]), f64::from(on[i][1]))).0);
+        let world = |q: map::Pt| {
+            [
+                (q.x as f32) / 1000.0 * 2.0 * r - r,
+                r - (q.y as f32) / 1000.0 * 2.0 * r,
+            ]
+        };
+        let on: Vec<[f32; 2]> = [40, 48, 52, 60]
+            .iter()
+            .map(|pc| world(mid.points[mid.points.len() * pc / 100]))
+            .collect();
+        let t_of = |i: usize| {
+            u32::from(
+                mid.project(map::world_to_map(f64::from(on[i][0]), f64::from(on[i][1])))
+                    .0,
+            )
+        };
         let mut zip_nodes: Vec<ZipNode> = on.iter().map(|p| ZipNode { lane: 4, pos: *p }).collect();
-        zip_nodes.push(ZipNode { lane: 4, pos: [5000.0, -3000.0] });
+        zip_nodes.push(ZipNode {
+            lane: 4,
+            pos: [5000.0, -3000.0],
+        });
         let mut s = seconds(5);
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         // 0: neutral middle. 1: Amber takes the second, Sapphire holds the last two. 2: no nodes in the
@@ -1690,13 +2455,30 @@ mod tests {
         s[1].zip_teams = vec![2, 2, 3, 3, 2];
         s[3].zip_teams = vec![2, 2, 3, 3, 3];
         s[4].zip_teams = vec![3, 3, 3, 3, 2];
-        let t = derive(&Obs { zip_nodes, ..obs(s) }, m).expect("timeline");
+        let t = derive(
+            &Obs {
+                zip_nodes,
+                ..obs(s)
+            },
+            m,
+        )
+        .expect("timeline");
         assert_eq!(t.zips.len(), 1, "only lanes with nodes");
         let z = &t.zips[0];
         assert_eq!(z.lane, "lane4");
         assert!(t_of(0) < t_of(1) && t_of(1) < t_of(2) && t_of(2) < t_of(3));
-        assert_eq!(z.at, [[0, t_of(0), t_of(3)], [1, t_of(1), t_of(2)], [4, 0, t_of(0)]]);
-        assert_eq!(crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).map(|_| ()), Ok(()));
+        assert_eq!(
+            z.at,
+            [
+                [0, t_of(0), t_of(3)],
+                [1, t_of(1), t_of(2)],
+                [4, 0, t_of(0)]
+            ]
+        );
+        assert_eq!(
+            crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).map(|_| ()),
+            Ok(())
+        );
     }
 
     #[test]
@@ -1707,23 +2489,67 @@ mod tests {
         let camp_slots = vec![
             // Slot 0 sits on camp 3 (strong): first up at 480, cleared at 677.4, back at 1012.4.
             // The recording's first tick reads −1 for every timer.
-            CampSlot { origin: [-4916.0, -1792.0], mid_boss: false, changes: vec![(0.0, -1.0), (0.0, 480.0), (480.05, -1.0), (677.44, 1012.44), (1012.45, -1.0)] },
+            CampSlot {
+                origin: [-4916.0, -1792.0],
+                mid_boss: false,
+                changes: vec![
+                    (0.0, -1.0),
+                    (0.0, 480.0),
+                    (480.05, -1.0),
+                    (677.44, 1012.44),
+                    (1012.45, -1.0),
+                ],
+            },
             // The mid boss (its origin a couple of units off the centre): up from the start.
-            CampSlot { origin: [-2.0, -1.0], mid_boss: true, changes: vec![(0.0, -1.0), (0.0, 0.0), (0.02, -1.0), (864.7, 1284.7)] },
+            CampSlot {
+                origin: [-2.0, -1.0],
+                mid_boss: true,
+                changes: vec![(0.0, -1.0), (0.0, 0.0), (0.02, -1.0), (864.7, 1284.7)],
+            },
             // An origin on no site, and a camp that never spawns in the recording.
-            CampSlot { origin: [9999.0, 9999.0], mid_boss: false, changes: vec![(0.0, 120.0)] },
-            CampSlot { origin: [6304.0, 964.0], mid_boss: false, changes: vec![(0.0, 2000.0)] },
+            CampSlot {
+                origin: [9999.0, 9999.0],
+                mid_boss: false,
+                changes: vec![(0.0, 120.0)],
+            },
+            CampSlot {
+                origin: [6304.0, 964.0],
+                mid_boss: false,
+                changes: vec![(0.0, 2000.0)],
+            },
         ];
-        let t = derive(&Obs { camp_slots, ..obs(s) }, m).expect("timeline");
+        let t = derive(
+            &Obs {
+                camp_slots,
+                ..obs(s)
+            },
+            m,
+        )
+        .expect("timeline");
         assert_eq!(
             t.camps,
             [
-                Camp { key: "camp:neutral:lane0:3".into(), first_s: 480, cleared: vec![[677, 1012]] },
-                Camp { key: "camp:neutral:lane0:45".into(), first_s: 2000, cleared: vec![] },
-                Camp { key: "mid_boss:neutral:lane0:1".into(), first_s: 0, cleared: vec![[865, 1285]] },
+                Camp {
+                    key: "camp:neutral:lane0:3".into(),
+                    first_s: 480,
+                    cleared: vec![[677, 1012]]
+                },
+                Camp {
+                    key: "camp:neutral:lane0:45".into(),
+                    first_s: 2000,
+                    cleared: vec![]
+                },
+                Camp {
+                    key: "mid_boss:neutral:lane0:1".into(),
+                    first_s: 0,
+                    cleared: vec![[865, 1285]]
+                },
             ]
         );
-        assert_eq!(crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).map(|_| ()), Ok(()));
+        assert_eq!(
+            crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).map(|_| ()),
+            Ok(())
+        );
     }
 
     #[test]
@@ -1733,20 +2559,45 @@ mod tests {
             x.heroes = vec![hero(1, 2, true, [0.0, 0.0]), hero(2, 3, true, [0.0, 0.0])];
         }
         // Sapphire's hero casts two abilities; only the one its ult cooldown starts with is the ult.
-        s[1].abilities = vec![AbilityObs { hero_id: 12, team: 3, pos: Some([1.0, 1.0]), name: "ability_haze_dagger".into() }];
-        s[2].abilities = vec![AbilityObs { hero_id: 12, team: 3, pos: Some([10.4, -20.0]), name: "Ability_Haze_Bullet<Dance>".into() }];
+        s[1].abilities = vec![AbilityObs {
+            hero_id: 12,
+            team: 3,
+            pos: Some([1.0, 1.0]),
+            name: "ability_haze_dagger".into(),
+        }];
+        s[2].abilities = vec![AbilityObs {
+            hero_id: 12,
+            team: 3,
+            pos: Some([10.4, -20.0]),
+            name: "Ability_Haze_Bullet<Dance>".into(),
+        }];
         for (i, x) in s.iter_mut().enumerate() {
             x.heroes[1].ult_trained = true;
-            (x.heroes[1].ult_start, x.heroes[1].ult_end) = if i >= 2 { (x.now, x.now + 100.0) } else { (0.0, 0.0) };
+            (x.heroes[1].ult_start, x.heroes[1].ult_end) = if i >= 2 {
+                (x.now, x.now + 100.0)
+            } else {
+                (0.0, 0.0)
+            };
         }
         let t = derive(&obs(s.clone()), map::current()).expect("timeline");
         let ults: Vec<&Event> = t.events.iter().filter(|e| e.kind == "ult").collect();
         assert_eq!(ults.len(), 1, "{ults:?}");
         // A cast that names itself the ult wins over a later one in the window.
         let mut s2 = s.clone();
-        s2[1].abilities = vec![AbilityObs { hero_id: 12, team: 3, pos: None, name: "ability_haze_ultimate".into() }];
+        s2[1].abilities = vec![AbilityObs {
+            hero_id: 12,
+            team: 3,
+            pos: None,
+            name: "ability_haze_ultimate".into(),
+        }];
         let t2 = derive(&obs(s2), map::current()).expect("timeline");
-        assert_eq!(t2.events.iter().find(|e| e.kind == "ult").and_then(|e| e.ability.as_deref()), Some("ability_haze_ultimate"));
+        assert_eq!(
+            t2.events
+                .iter()
+                .find(|e| e.kind == "ult")
+                .and_then(|e| e.ability.as_deref()),
+            Some("ability_haze_ultimate")
+        );
         // A hero first seen with its cooldown running: no cast.
         let mut s3 = s.clone();
         for x in s3.iter_mut().take(2) {
@@ -1755,8 +2606,28 @@ mod tests {
         let t3 = derive(&obs(s3), map::current()).expect("timeline");
         assert!(t3.events.iter().all(|e| e.kind != "ult"));
         let u = ults[0];
-        assert_eq!((u.t, u.team.as_deref(), u.slot, u.hero_id, u.x, u.ability.as_deref()), (2, Some("sapphire"), Some(0), Some(12), Some(10), Some("ability_haze_bulletdance")));
-        assert_eq!(crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).map(|_| ()), Ok(()));
+        assert_eq!(
+            (
+                u.t,
+                u.team.as_deref(),
+                u.slot,
+                u.hero_id,
+                u.x,
+                u.ability.as_deref()
+            ),
+            (
+                2,
+                Some("sapphire"),
+                Some(0),
+                Some(12),
+                Some(10),
+                Some("ability_haze_bulletdance")
+            )
+        );
+        assert_eq!(
+            crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).map(|_| ()),
+            Ok(())
+        );
     }
 
     #[test]
@@ -1765,29 +2636,69 @@ mod tests {
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         let walker = [-6272.0, -4736.0];
         for (i, h) in [3000, 3000, 2970, 1500].into_iter().enumerate() {
-            s[i].objectives.push(ObjObs { ent: (10, 1), kind: "walker", pos: walker, health: h, max_health: 3000, phase: 0 });
+            s[i].objectives.push(ObjObs {
+                ent: (10, 1),
+                kind: "walker",
+                pos: walker,
+                health: h,
+                max_health: 3000,
+                phase: 0,
+            });
         }
         let t = derive(&obs(s), map::current()).expect("timeline");
-        let w = t.objective_health.iter().find(|o| o.key == "walker:amber:lane1:1").expect("walker");
+        let w = t
+            .objective_health
+            .iter()
+            .find(|o| o.key == "walker:amber:lane1:1")
+            .expect("walker");
         assert_eq!(w.at, [[0, 100], [2, 99], [3, 50]]);
     }
 
     #[test]
     fn the_patron_has_stages_and_the_loser_s_falls_at_the_end() {
         let m = map::current();
-        let site = m.sites.iter().find(|x| x.kind == "patron" && x.team == "sapphire").expect("patron");
+        let site = m
+            .sites
+            .iter()
+            .find(|x| x.kind == "patron" && x.team == "sapphire")
+            .expect("patron");
         let at = [site.world[0] as f32, site.world[1] as f32];
         let mut s = seconds(4);
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
-        for (i, (h, phase)) in [(1000, 0), (500, 0), (2000, 1), (1000, 1)].into_iter().enumerate() {
-            s[i].objectives.push(ObjObs { ent: (40, 1), kind: "patron", pos: at, health: h, max_health: 2000, phase });
+        for (i, (h, phase)) in [(1000, 0), (500, 0), (2000, 1), (1000, 1)]
+            .into_iter()
+            .enumerate()
+        {
+            s[i].objectives.push(ObjObs {
+                ent: (40, 1),
+                kind: "patron",
+                pos: at,
+                health: h,
+                max_health: 2000,
+                phase,
+            });
         }
-        let t = derive(&Obs { winner: 2, ..obs(s) }, m).expect("timeline");
-        let p = t.objective_health.iter().find(|o| o.key == site.key).expect("patron health");
+        let t = derive(
+            &Obs {
+                winner: 2,
+                ..obs(s)
+            },
+            m,
+        )
+        .expect("timeline");
+        let p = t
+            .objective_health
+            .iter()
+            .find(|o| o.key == site.key)
+            .expect("patron health");
         assert_eq!(p.at, [[0, 50], [1, 25], [2, 100], [3, 50]]);
         assert_eq!(p.stage, [[0, 1], [2, 2]]);
         // Amber won: Sapphire's patron falls at the end, though the parse never saw it at 0.
-        let fell = t.objectives.iter().find(|o| o.key == site.key).expect("patron down");
+        let fell = t
+            .objectives
+            .iter()
+            .find(|o| o.key == site.key)
+            .expect("patron down");
         assert_eq!((fell.destroyed_s, fell.team.as_str()), (3, "sapphire"));
     }
 
@@ -1797,20 +2708,39 @@ mod tests {
         for (i, x) in s.iter_mut().enumerate() {
             // Down 3 s at 5 and back where it fell; down at 12 and back at the base 12 s later.
             let alive = !(5..8).contains(&i) && !(12..24).contains(&i);
-            let pos = if i >= 24 { [-9000.0, -9000.0] } else { [100.0, 100.0] };
+            let pos = if i >= 24 {
+                [-9000.0, -9000.0]
+            } else {
+                [100.0, 100.0]
+            };
             x.heroes = vec![hero(1, 2, alive, pos)];
         }
         let t = derive(&obs(s), map::current()).expect("timeline");
         assert_eq!(t.players[0].deaths, [12]);
         assert_eq!(t.players[0].x[6], None, "still hidden while down");
-        assert_eq!(t.events.iter().filter(|e| e.kind == "death").map(|e| e.t).collect::<Vec<_>>(), [12]);
+        assert_eq!(
+            t.events
+                .iter()
+                .filter(|e| e.kind == "death")
+                .map(|e| e.t)
+                .collect::<Vec<_>>(),
+            [12]
+        );
     }
 
     #[test]
     fn a_dead_hero_has_no_health() {
         let mut s = seconds(2);
-        s[0].heroes = vec![HeroObs { health: 300, max_health: 600, ..hero(1, 2, true, [0.0, 0.0]) }];
-        s[1].heroes = vec![HeroObs { health: 300, max_health: 600, ..hero(1, 2, false, [0.0, 0.0]) }];
+        s[0].heroes = vec![HeroObs {
+            health: 300,
+            max_health: 600,
+            ..hero(1, 2, true, [0.0, 0.0])
+        }];
+        s[1].heroes = vec![HeroObs {
+            health: 300,
+            max_health: 600,
+            ..hero(1, 2, false, [0.0, 0.0])
+        }];
         let t = derive(&obs(s), map::current()).expect("timeline");
         assert_eq!(t.players[0].health, [50, 0]);
     }
@@ -1819,15 +2749,42 @@ mod tests {
     fn troopers_are_packed_per_team_per_second_and_gaps_stay_empty() {
         let mut s = seconds(3);
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
-        s[0].troopers = vec![TrooperObs { id: 70001, team: 2, lane: 4, pos: [100.4, -200.6], rift: false }, TrooperObs { id: 5, team: 3, lane: 1, pos: [9.0, 9.0], rift: false }];
-        s[2].troopers = vec![TrooperObs { id: 70001, team: 2, lane: 4, pos: [150.0, -150.0], rift: false }];
+        s[0].troopers = vec![
+            TrooperObs {
+                id: 70001,
+                team: 2,
+                lane: 4,
+                pos: [100.4, -200.6],
+                rift: false,
+            },
+            TrooperObs {
+                id: 5,
+                team: 3,
+                lane: 1,
+                pos: [9.0, 9.0],
+                rift: false,
+            },
+        ];
+        s[2].troopers = vec![TrooperObs {
+            id: 70001,
+            team: 2,
+            lane: 4,
+            pos: [150.0, -150.0],
+            rift: false,
+        }];
         let t = derive(&obs(s), map::current()).expect("timeline");
         let tr = t.troopers.expect("troopers");
         assert_eq!(tr.every_s, 1);
-        assert_eq!(decode_troopers(&tr.amber[0]), Some(vec![(70001u32 as u16, 100, -201)]));
+        assert_eq!(
+            decode_troopers(&tr.amber[0]),
+            Some(vec![(70001u32 as u16, 100, -201)])
+        );
         assert_eq!(decode_troopers(&tr.sapphire[0]), Some(vec![(5, 9, 9)]));
         assert_eq!(tr.amber[1], "", "a gap is an empty sample");
-        assert_eq!(decode_troopers(&tr.amber[2]), Some(vec![(70001u32 as u16, 150, -150)]));
+        assert_eq!(
+            decode_troopers(&tr.amber[2]),
+            Some(vec![(70001u32 as u16, 150, -150)])
+        );
     }
 
     #[test]
@@ -1835,12 +2792,33 @@ mod tests {
         use crate::timeline::RIFT_TROOPER;
         let mut s = seconds(1);
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
-        let t = |id, rift| TrooperObs { id, team: 2, lane: 1, pos: [0.0, 0.0], rift };
+        let t = |id, rift| TrooperObs {
+            id,
+            team: 2,
+            lane: 1,
+            pos: [0.0, 0.0],
+            rift,
+        };
         // 16,383 is the largest entity index; one at or above 32,768 must not read as a rift's.
         s[0].troopers = vec![t(16383, true), t(16383, false), t(7, true), t(40000, false)];
-        let tr = derive(&obs(s), map::current()).expect("timeline").troopers.expect("troopers");
-        let ids: Vec<u16> = decode_troopers(&tr.amber[0]).expect("sample").into_iter().map(|(id, _, _)| id).collect();
-        assert_eq!(ids, [16383 | RIFT_TROOPER, 16383, 7 | RIFT_TROOPER, 40000 & !RIFT_TROOPER]);
+        let tr = derive(&obs(s), map::current())
+            .expect("timeline")
+            .troopers
+            .expect("troopers");
+        let ids: Vec<u16> = decode_troopers(&tr.amber[0])
+            .expect("sample")
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                16383 | RIFT_TROOPER,
+                16383,
+                7 | RIFT_TROOPER,
+                40000 & !RIFT_TROOPER
+            ]
+        );
     }
 
     #[test]
@@ -1851,8 +2829,23 @@ mod tests {
             // wait short: seen wins); dies again at 9 and the recording ends with it dead, its
             // timer at now 100 + 9 + 20.4 (second 29.4: back at 30).
             let alive = !(2..6).contains(&i) && i < 9;
-            let mut h = hero(1, 2, alive, if i >= 6 { [-9000.0, -9000.0] } else { [0.0, 0.0] });
-            h.respawn_at = if alive { 0.0 } else if i >= 9 { 129.4 } else { 108.0 };
+            let mut h = hero(
+                1,
+                2,
+                alive,
+                if i >= 6 {
+                    [-9000.0, -9000.0]
+                } else {
+                    [0.0, 0.0]
+                },
+            );
+            h.respawn_at = if alive {
+                0.0
+            } else if i >= 9 {
+                129.4
+            } else {
+                108.0
+            };
             x.heroes = vec![h];
         }
         let t = derive(&obs(s), map::current()).expect("timeline");
@@ -1879,12 +2872,26 @@ mod tests {
     fn the_urn_spawns_is_carried_dropped_and_delivered() {
         let mut s = seconds(40);
         for x in &mut s {
-            x.heroes = vec![hero(1, 2, true, [0.0, 0.0]), hero(3, 2, true, [0.0, 0.0]), hero(7, 3, true, [0.0, 0.0])];
+            x.heroes = vec![
+                hero(1, 2, true, [0.0, 0.0]),
+                hero(3, 2, true, [0.0, 0.0]),
+                hero(7, 3, true, [0.0, 0.0]),
+            ];
         }
         let mut o = obs(s);
         let west = Some([-6584.0, 0.0]);
         let east = Some([6304.0, -96.0]);
-        let u = |game: f32, ground: Option<[f32; 2]>, carrier_team: i64, carrier: Option<i32>, delivery: Option<[f32; 2]>| UrnObs { game, ground, carrier_team, carrier, delivery };
+        let u = |game: f32,
+                 ground: Option<[f32; 2]>,
+                 carrier_team: i64,
+                 carrier: Option<i32>,
+                 delivery: Option<[f32; 2]>| UrnObs {
+            game,
+            ground,
+            carrier_team,
+            carrier,
+            delivery,
+        };
         o.urn = vec![
             u(5.0, west, 0, None, None),
             u(17.5, west, 0, None, east),
@@ -1896,11 +2903,44 @@ mod tests {
         ];
         let t = derive(&o, map::current()).expect("timeline");
         let urn = t.urn.as_ref().expect("urn");
-        assert_eq!(urn.spawns, [UrnSpawn { t: 5, key: "urn:neutral:lane1:1".into() }]);
-        type AtRow<'a> = (u32, &'a str, Option<i32>, Option<&'a str>, Option<u32>, Option<&'a str>);
-        type EvRow<'a> = (u32, &'a str, Option<&'a str>, Option<u32>, Option<u32>, Option<i32>, Option<&'a str>);
-        let at: Vec<AtRow> =
-            urn.at.iter().map(|a| (a.t, a.state.as_str(), a.x, a.team.as_deref(), a.slot, a.delivery.as_deref())).collect();
+        assert_eq!(
+            urn.spawns,
+            [UrnSpawn {
+                t: 5,
+                key: "urn:neutral:lane1:1".into()
+            }]
+        );
+        type AtRow<'a> = (
+            u32,
+            &'a str,
+            Option<i32>,
+            Option<&'a str>,
+            Option<u32>,
+            Option<&'a str>,
+        );
+        type EvRow<'a> = (
+            u32,
+            &'a str,
+            Option<&'a str>,
+            Option<u32>,
+            Option<u32>,
+            Option<i32>,
+            Option<&'a str>,
+        );
+        let at: Vec<AtRow> = urn
+            .at
+            .iter()
+            .map(|a| {
+                (
+                    a.t,
+                    a.state.as_str(),
+                    a.x,
+                    a.team.as_deref(),
+                    a.slot,
+                    a.delivery.as_deref(),
+                )
+            })
+            .collect();
         let e = Some("urn:neutral:lane6:1");
         assert_eq!(
             at,
@@ -1916,15 +2956,57 @@ mod tests {
             .events
             .iter()
             .filter(|e| e.kind.starts_with("urn_"))
-            .map(|e| (e.t, e.kind.as_str(), e.team.as_deref(), e.slot, e.hero_id, e.x, e.key.as_deref()))
+            .map(|e| {
+                (
+                    e.t,
+                    e.kind.as_str(),
+                    e.team.as_deref(),
+                    e.slot,
+                    e.hero_id,
+                    e.x,
+                    e.key.as_deref(),
+                )
+            })
             .collect();
         assert_eq!(
             ev,
             [
-                (18, "urn_pickup", Some("amber"), Some(1), Some(13), Some(-6584), None),
-                (24, "urn_drop", Some("amber"), Some(1), Some(13), Some(4267), None),
-                (24, "urn_pickup", Some("amber"), Some(0), Some(11), Some(4267), None),
-                (31, "urn_delivered", Some("amber"), Some(0), Some(11), Some(6304), e),
+                (
+                    18,
+                    "urn_pickup",
+                    Some("amber"),
+                    Some(1),
+                    Some(13),
+                    Some(-6584),
+                    None
+                ),
+                (
+                    24,
+                    "urn_drop",
+                    Some("amber"),
+                    Some(1),
+                    Some(13),
+                    Some(4267),
+                    None
+                ),
+                (
+                    24,
+                    "urn_pickup",
+                    Some("amber"),
+                    Some(0),
+                    Some(11),
+                    Some(4267),
+                    None
+                ),
+                (
+                    31,
+                    "urn_delivered",
+                    Some("amber"),
+                    Some(0),
+                    Some(11),
+                    Some(6304),
+                    e
+                ),
             ]
         );
         let bytes = serde_json::to_vec(&t).expect("json");
@@ -1940,14 +3022,49 @@ mod tests {
         let mut o = obs(s);
         let east = Some([6304.0, -96.0]);
         o.urn = vec![
-            UrnObs { game: 2.0, ground: Some([-6584.0, 0.0]), ..Default::default() },
-            UrnObs { game: 4.0, ground: None, carrier_team: 3, carrier: Some(7), delivery: east },
-            UrnObs { game: 6.0, ground: Some([100.0, 100.0]), delivery: east, ..Default::default() },
-            UrnObs { game: 8.0, ground: Some([300.0, 100.0]), delivery: east, ..Default::default() },
+            UrnObs {
+                game: 2.0,
+                ground: Some([-6584.0, 0.0]),
+                ..Default::default()
+            },
+            UrnObs {
+                game: 4.0,
+                ground: None,
+                carrier_team: 3,
+                carrier: Some(7),
+                delivery: east,
+            },
+            UrnObs {
+                game: 6.0,
+                ground: Some([100.0, 100.0]),
+                delivery: east,
+                ..Default::default()
+            },
+            UrnObs {
+                game: 8.0,
+                ground: Some([300.0, 100.0]),
+                delivery: east,
+                ..Default::default()
+            },
         ];
         let t = derive(&o, map::current()).expect("timeline");
-        let teams: Vec<(u32, &str, Option<&str>)> = t.urn.as_ref().expect("urn").at.iter().map(|a| (a.t, a.state.as_str(), a.team.as_deref())).collect();
-        assert_eq!(teams, [(2, "ground", None), (4, "carried", Some("sapphire")), (6, "ground", Some("sapphire")), (8, "ground", Some("sapphire"))]);
+        let teams: Vec<(u32, &str, Option<&str>)> = t
+            .urn
+            .as_ref()
+            .expect("urn")
+            .at
+            .iter()
+            .map(|a| (a.t, a.state.as_str(), a.team.as_deref()))
+            .collect();
+        assert_eq!(
+            teams,
+            [
+                (2, "ground", None),
+                (4, "carried", Some("sapphire")),
+                (6, "ground", Some("sapphire")),
+                (8, "ground", Some("sapphire"))
+            ]
+        );
     }
 
     /// 129738985's first rift, shortened: its cash-in opens at 2.6 s (the second samples first
@@ -1963,7 +3080,12 @@ mod tests {
             x.rift_live_at = Some([-7612.0, 0.0]);
         }
         let mut o = obs(s);
-        let k = |game: f32, amber: f32, sapphire: f32, give_up: Option<f32>| KothObs { game, amber, sapphire, give_up };
+        let k = |game: f32, amber: f32, sapphire: f32, give_up: Option<f32>| KothObs {
+            game,
+            amber,
+            sapphire,
+            give_up,
+        };
         o.koth = vec![
             k(2.5, 0.0, 0.0, Some(63.1)),
             k(3.0, 0.02, 0.01, Some(63.1)),
@@ -1982,8 +3104,24 @@ mod tests {
         ];
         let t = derive(&o, map::current()).expect("timeline");
         let r = &t.rifts[0];
-        assert_eq!((r.start_s, r.live_s, r.end_s, r.give_up_s), (1, Some(3), 10, Some(63)));
-        assert_eq!(r.capture, [[25, 0, 0], [30, 2, 1], [35, 5, 2], [40, 10, 20], [45, 10, 40], [60, 10, 40], [65, 10, 70], [70, 12, 100], [75, 12, 100]]);
+        assert_eq!(
+            (r.start_s, r.live_s, r.end_s, r.give_up_s),
+            (1, Some(3), 10, Some(63))
+        );
+        assert_eq!(
+            r.capture,
+            [
+                [25, 0, 0],
+                [30, 2, 1],
+                [35, 5, 2],
+                [40, 10, 20],
+                [45, 10, 40],
+                [60, 10, 40],
+                [65, 10, 70],
+                [70, 12, 100],
+                [75, 12, 100]
+            ]
+        );
         let bytes = serde_json::to_vec(&t).expect("json");
         assert_eq!(crate::timeline::validate(&bytes), Ok(t));
     }
@@ -1995,11 +3133,24 @@ mod tests {
     fn a_rejuvenator_is_taken_used_and_expires() {
         let mut s = seconds(40);
         for x in &mut s {
-            x.heroes = vec![hero(1, 2, true, [100.0, 200.0]), hero(5, 3, true, [-300.0, 400.0]), hero(7, 3, true, [-500.0, 600.0])];
+            x.heroes = vec![
+                hero(1, 2, true, [100.0, 200.0]),
+                hero(5, 3, true, [-300.0, 400.0]),
+                hero(7, 3, true, [-500.0, 600.0]),
+            ];
         }
         let mut o = obs(s);
-        let m = |game: f32, what: RejuvWhat, team: i64, player: Option<i32>| RejuvObs { game, what, team, player };
-        let c = |game: f32, amber: i64, sapphire: i64| RejuvCount { game, amber, sapphire };
+        let m = |game: f32, what: RejuvWhat, team: i64, player: Option<i32>| RejuvObs {
+            game,
+            what,
+            team,
+            player,
+        };
+        let c = |game: f32, amber: i64, sapphire: i64| RejuvCount {
+            game,
+            amber,
+            sapphire,
+        };
         o.rejuv = vec![
             m(2.3, RejuvWhat::Taken, 3, Some(5)),
             m(2.5, RejuvWhat::Taken, 3, Some(7)),
@@ -2012,17 +3163,56 @@ mod tests {
             m(20.3, RejuvWhat::Expired, 3, Some(7)),
             m(30.0, RejuvWhat::Taken, 2, Some(1)),
         ];
-        o.rejuv_counts = vec![c(2.3, 0, 1), c(2.5, 0, 3), c(5.5, 0, 2), c(9.7, 0, 1), c(20.3, 0, 0), c(30.0, 1, 0), c(31.2, 2, 0)];
+        o.rejuv_counts = vec![
+            c(2.3, 0, 1),
+            c(2.5, 0, 3),
+            c(5.5, 0, 2),
+            c(9.7, 0, 1),
+            c(20.3, 0, 0),
+            c(30.0, 1, 0),
+            c(31.2, 2, 0),
+        ];
         let t = derive(&o, map::current()).expect("timeline");
         assert_eq!(
             t.rejuv,
             [
-                Rejuv { team: "sapphire".into(), taken_s: 2, ends_s: 20, left: vec![[2, 3], [5, 2], [9, 1]] },
-                Rejuv { team: "amber".into(), taken_s: 30, ends_s: 30 + REJUV_S, left: vec![[30, 1], [31, 2]] },
+                Rejuv {
+                    team: "sapphire".into(),
+                    taken_s: 2,
+                    ends_s: 20,
+                    left: vec![[2, 3], [5, 2], [9, 1]]
+                },
+                Rejuv {
+                    team: "amber".into(),
+                    taken_s: 30,
+                    ends_s: 30 + REJUV_S,
+                    left: vec![[30, 1], [31, 2]]
+                },
             ]
         );
-        type Row<'a> = (u32, &'a str, Option<&'a str>, Option<u32>, Option<u32>, Option<i32>);
-        let ev: Vec<Row> = t.events.iter().filter(|e| e.kind.starts_with("rejuv_")).map(|e| (e.t, e.kind.as_str(), e.team.as_deref(), e.slot, e.hero_id, e.x)).collect();
+        type Row<'a> = (
+            u32,
+            &'a str,
+            Option<&'a str>,
+            Option<u32>,
+            Option<u32>,
+            Option<i32>,
+        );
+        let ev: Vec<Row> = t
+            .events
+            .iter()
+            .filter(|e| e.kind.starts_with("rejuv_"))
+            .map(|e| {
+                (
+                    e.t,
+                    e.kind.as_str(),
+                    e.team.as_deref(),
+                    e.slot,
+                    e.hero_id,
+                    e.x,
+                )
+            })
+            .collect();
         let s = Some("sapphire");
         assert_eq!(
             ev,
@@ -2041,9 +3231,20 @@ mod tests {
     #[test]
     fn heals_are_taken_and_back_and_drops_are_not_heals() {
         let m = map::current();
-        let site = |k: &str| m.sites.iter().find(|s| s.key == k).map(|s| [s.world[0] as f32, s.world[1] as f32]).expect("site");
+        let site = |k: &str| {
+            m.sites
+                .iter()
+                .find(|s| s.key == k)
+                .map(|s| [s.world[0] as f32, s.world[1] as f32])
+                .expect("site")
+        };
         let (a, b) = (site("heal:neutral:lane1:7"), site("heal:neutral:lane4:1"));
-        let h = |game: f32, ent: i32, pos: [f32; 2], active: bool| HealObs { game, ent: (ent, 1), pos, active };
+        let h = |game: f32, ent: i32, pos: [f32; 2], active: bool| HealObs {
+            game,
+            ent: (ent, 1),
+            pos,
+            active,
+        };
         let heals = vec![
             // A drop from the pool comes up on site b once, then elsewhere: not b's pickup.
             h(40.0, 9, b, true),
@@ -2060,18 +3261,42 @@ mod tests {
         let mut s = seconds(2640);
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         let t = derive(&Obs { heals, ..obs(s) }, m).expect("timeline");
-        let got: Vec<(&str, u32, Vec<[u32; 2]>)> = t.heals.iter().map(|c| (c.key.as_str(), c.first_s, c.cleared.clone())).collect();
-        assert_eq!(got, [("heal:neutral:lane1:7", 150, vec![[402, 582], [2600, 2780]]), ("heal:neutral:lane4:1", 150, vec![])]);
+        let got: Vec<(&str, u32, Vec<[u32; 2]>)> = t
+            .heals
+            .iter()
+            .map(|c| (c.key.as_str(), c.first_s, c.cleared.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("heal:neutral:lane1:7", 150, vec![[402, 582], [2600, 2780]]),
+                ("heal:neutral:lane4:1", 150, vec![])
+            ]
+        );
     }
 
     #[test]
     fn tough_crates_break_and_are_back_on_their_own_sites() {
         let m = map::current();
-        let site = |k: &str| m.sites.iter().find(|s| s.key == k).map(|s| [s.world[0] as f32, s.world[1] as f32]).expect("site");
-        let (a, b) = (site("tough_crate:neutral:lane4:3"), site("tough_crate:neutral:lane1:1"));
+        let site = |k: &str| {
+            m.sites
+                .iter()
+                .find(|s| s.key == k)
+                .map(|s| [s.world[0] as f32, s.world[1] as f32])
+                .expect("site")
+        };
+        let (a, b) = (
+            site("tough_crate:neutral:lane4:3"),
+            site("tough_crate:neutral:lane1:1"),
+        );
         // A crate stands within a unit of its built-in site; within the reach is enough.
         let (a, b) = ([a[0] + 20.0, a[1]], [b[0], b[1] - 20.0]);
-        let c = |game: f32, ent: i32, pos: [f32; 2], active: bool| CrateObs { game, ent: (ent, 1), pos, active };
+        let c = |game: f32, ent: i32, pos: [f32; 2], active: bool| CrateObs {
+            game,
+            ent: (ent, 1),
+            pos,
+            active,
+        };
         let crates = vec![
             // Up from the start; something up off every crate site isn't one, nor one just out
             // of a site's reach.
@@ -2089,17 +3314,38 @@ mod tests {
         let mut s = seconds(2640);
         s[0].heroes = vec![hero(1, 2, true, [0.0, 0.0])];
         let t = derive(&Obs { crates, ..obs(s) }, m).expect("timeline");
-        let got: Vec<(&str, u32, Vec<[u32; 2]>)> = t.crates.iter().map(|c| (c.key.as_str(), c.first_s, c.cleared.clone())).collect();
-        assert_eq!(got, [("tough_crate:neutral:lane1:1", 0, vec![]), ("tough_crate:neutral:lane4:3", 0, vec![[181, 361], [2630, 2810]])]);
+        let got: Vec<(&str, u32, Vec<[u32; 2]>)> = t
+            .crates
+            .iter()
+            .map(|c| (c.key.as_str(), c.first_s, c.cleared.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("tough_crate:neutral:lane1:1", 0, vec![]),
+                (
+                    "tough_crate:neutral:lane4:3",
+                    0,
+                    vec![[181, 361], [2630, 2810]]
+                )
+            ]
+        );
         assert!(t.heals.is_empty(), "a crate isn't a heal");
-        assert_eq!(crate::timeline::validate(&serde_json::to_vec(&t).expect("json")).map(|v| v.crates.len()), Ok(2));
+        assert_eq!(
+            crate::timeline::validate(&serde_json::to_vec(&t).expect("json"))
+                .map(|v| v.crates.len()),
+            Ok(2)
+        );
     }
 
     #[test]
     fn derived_timelines_pass_the_servers_checks() {
         let mut s = seconds(3);
         for x in &mut s {
-            x.heroes = vec![hero(1, 2, true, [10.0, 10.0]), hero(2, 3, true, [10.0, 10.0])];
+            x.heroes = vec![
+                hero(1, 2, true, [10.0, 10.0]),
+                hero(2, 3, true, [10.0, 10.0]),
+            ];
         }
         let t = derive(&obs(s), map::current()).expect("timeline");
         let bytes = serde_json::to_vec(&t).expect("json");
@@ -2110,9 +3356,28 @@ mod tests {
     fn seen_intervals_round_merge_short_gaps_and_run_to_the_end() {
         let iv = |c: &[(f32, bool)], end| seen_intervals(c.iter().copied(), end);
         // Tenths, rounded; a hide repeated or a hide before any sighting changes nothing.
-        assert_eq!(iv(&[(0.5, false), (1.04, true), (2.26, false), (2.3, false)], 100), [[10, 23]]);
+        assert_eq!(
+            iv(
+                &[(0.5, false), (1.04, true), (2.26, false), (2.3, false)],
+                100
+            ),
+            [[10, 23]]
+        );
         // A gap of 0.4 s is merged; one of 0.5 s is kept.
-        assert_eq!(iv(&[(1.0, true), (2.0, false), (2.4, true), (3.0, false), (3.5, true), (4.0, false)], 100), [[10, 30], [35, 40]]);
+        assert_eq!(
+            iv(
+                &[
+                    (1.0, true),
+                    (2.0, false),
+                    (2.4, true),
+                    (3.0, false),
+                    (3.5, true),
+                    (4.0, false)
+                ],
+                100
+            ),
+            [[10, 30], [35, 40]]
+        );
         // A glimpse shorter than a tenth still counts as one.
         assert_eq!(iv(&[(5.0, true), (5.02, false)], 100), [[50, 51]]);
         // Still seen at the end: to the end; a change past the end is the end.
@@ -2120,7 +3385,20 @@ mod tests {
         assert_eq!(iv(&[(9.0, true), (12.0, false)], 95), [[90, 95]]);
         assert_eq!(iv(&[(9.6, true)], 95), Vec::<[u32; 2]>::new());
         // Merging chains: each short gap joins the next sighting on.
-        assert_eq!(iv(&[(1.0, true), (1.1, false), (1.4, true), (1.5, false), (1.8, true), (2.0, false)], 100), [[10, 20]]);
+        assert_eq!(
+            iv(
+                &[
+                    (1.0, true),
+                    (1.1, false),
+                    (1.4, true),
+                    (1.5, false),
+                    (1.8, true),
+                    (2.0, false)
+                ],
+                100
+            ),
+            [[10, 20]]
+        );
     }
 
     #[test]
@@ -2129,11 +3407,34 @@ mod tests {
         for x in &mut s {
             x.heroes = vec![hero(1, 2, true, [0.0, 0.0]), hero(2, 3, true, [100.0, 0.0])];
         }
-        let v = |game: f32, player: i32, visible: bool| VisionObs { game, player, visible };
-        let vision = vec![v(0.0, 2, true), v(1.5, 1, true), v(3.0, 2, false), v(4.25, 1, false), v(6.0, 1, true), v(6.3, 1, false), v(6.6, 1, true), v(8.0, 1, false)];
+        let v = |game: f32, player: i32, visible: bool| VisionObs {
+            game,
+            player,
+            visible,
+        };
+        let vision = vec![
+            v(0.0, 2, true),
+            v(1.5, 1, true),
+            v(3.0, 2, false),
+            v(4.25, 1, false),
+            v(6.0, 1, true),
+            v(6.3, 1, false),
+            v(6.6, 1, true),
+            v(8.0, 1, false),
+        ];
         let t = derive(&Obs { vision, ..obs(s) }, map::current()).expect("timeline");
-        let seen: Vec<(&str, &[[u32; 2]])> = t.players.iter().map(|p| (p.team.as_str(), p.seen.as_slice())).collect();
-        assert_eq!(seen, [("amber", &[[15, 43], [60, 80]][..]), ("sapphire", &[[0, 30]][..])]);
+        let seen: Vec<(&str, &[[u32; 2]])> = t
+            .players
+            .iter()
+            .map(|p| (p.team.as_str(), p.seen.as_slice()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("amber", &[[15, 43], [60, 80]][..]),
+                ("sapphire", &[[0, 30]][..])
+            ]
+        );
         let bytes = serde_json::to_vec(&t).expect("json");
         assert_eq!(crate::timeline::validate(&bytes), Ok(t));
     }
@@ -2146,23 +3447,90 @@ mod tests {
         }
         let doors = vec![
             // 0: valid unpaired sapphire door (10.0s .. 25.0s)
-            DoorObs { team: 3, pos: [-1200.4, 800.6], start_s: 10.0, link_s: None, end_s: Some(25.0), partner: None },
+            DoorObs {
+                team: 3,
+                pos: [-1200.4, 800.6],
+                start_s: 10.0,
+                link_s: None,
+                end_s: Some(25.0),
+                partner: None,
+            },
             // 1: invalid team -> dropped, forcing re-indexing of subsequent doors
-            DoorObs { team: 9, pos: [0.0, 0.0], start_s: 12.0, link_s: None, end_s: Some(20.0), partner: None },
+            DoorObs {
+                team: 9,
+                pos: [0.0, 0.0],
+                start_s: 12.0,
+                link_s: None,
+                end_s: Some(20.0),
+                partner: None,
+            },
             // 2 & 3: linked amber pair (30.0s -> linked 40.0s -> closed 55.2s; slightly skew end_s normalized)
-            DoorObs { team: 2, pos: [100.0, -200.0], start_s: 30.0, link_s: Some(40.0), end_s: Some(55.2), partner: Some(3) },
-            DoorObs { team: 2, pos: [3500.0, 2100.0], start_s: 40.0, link_s: Some(40.0), end_s: Some(55.1), partner: Some(2) },
+            DoorObs {
+                team: 2,
+                pos: [100.0, -200.0],
+                start_s: 30.0,
+                link_s: Some(40.0),
+                end_s: Some(55.2),
+                partner: Some(3),
+            },
+            DoorObs {
+                team: 2,
+                pos: [3500.0, 2100.0],
+                start_s: 40.0,
+                link_s: Some(40.0),
+                end_s: Some(55.1),
+                partner: Some(2),
+            },
             // 4: dangling partner (points to dropped door 1) -> degrades cleanly to unpaired
-            DoorObs { team: 3, pos: [500.0, 500.0], start_s: 60.0, link_s: Some(61.0), end_s: Some(70.0), partner: Some(1) },
+            DoorObs {
+                team: 3,
+                pos: [500.0, 500.0],
+                start_s: 60.0,
+                link_s: Some(61.0),
+                end_s: Some(70.0),
+                partner: Some(1),
+            },
             // 5: cross-team mismatch with 6 -> both degrade to unpaired
-            DoorObs { team: 2, pos: [600.0, 600.0], start_s: 75.0, link_s: Some(76.0), end_s: Some(80.0), partner: Some(6) },
-            DoorObs { team: 3, pos: [700.0, 700.0], start_s: 76.0, link_s: Some(76.0), end_s: Some(80.0), partner: Some(5) },
+            DoorObs {
+                team: 2,
+                pos: [600.0, 600.0],
+                start_s: 75.0,
+                link_s: Some(76.0),
+                end_s: Some(80.0),
+                partner: Some(6),
+            },
+            DoorObs {
+                team: 3,
+                pos: [700.0, 700.0],
+                start_s: 76.0,
+                link_s: Some(76.0),
+                end_s: Some(80.0),
+                partner: Some(5),
+            },
             // 7: still open at match end (end_s = None -> clamped to duration_s = 99s)
-            DoorObs { team: 3, pos: [-300.0, -400.0], start_s: 90.0, link_s: None, end_s: None, partner: None },
+            DoorObs {
+                team: 3,
+                pos: [-300.0, -400.0],
+                start_s: 90.0,
+                link_s: None,
+                end_s: None,
+                partner: None,
+            },
             // 8: degenerate final-tick spawn at 99.0s with end_s 99.0s -> dropped
-            DoorObs { team: 2, pos: [0.0, 0.0], start_s: 99.0, link_s: None, end_s: Some(99.0), partner: None },
+            DoorObs {
+                team: 2,
+                pos: [0.0, 0.0],
+                start_s: 99.0,
+                link_s: None,
+                end_s: Some(99.0),
+                partner: None,
+            },
         ];
-        let dv = |game: f32, door: usize, visible: bool| DoorVisionObs { game, door, visible };
+        let dv = |game: f32, door: usize, visible: bool| DoorVisionObs {
+            game,
+            door,
+            visible,
+        };
         let door_vision = vec![
             // Door 0: seen 12.0..15.0, brief 0.3s flicker off (merged by SEEN_MERGE_DS), back 15.3..18.0, then 20.0..28.0 (clamped to end_ds 250)
             dv(12.0, 0, true),
@@ -2176,19 +3544,83 @@ mod tests {
             dv(41.0, 3, true),
             dv(45.0, 3, false),
         ];
-        let t = derive(&Obs { doors, door_vision, ..obs(s) }, map::current()).expect("timeline");
-        assert_eq!(t.doors.len(), 7, "dropped unknown-team door 1 and zero-duration door 8");
+        let t = derive(
+            &Obs {
+                doors,
+                door_vision,
+                ..obs(s)
+            },
+            map::current(),
+        )
+        .expect("timeline");
+        assert_eq!(
+            t.doors.len(),
+            7,
+            "dropped unknown-team door 1 and zero-duration door 8"
+        );
         // Dense sequential IDs 0..7
-        assert!(t.doors.iter().enumerate().all(|(i, d)| usize::from(d.id) == i));
+        assert!(
+            t.doors
+                .iter()
+                .enumerate()
+                .all(|(i, d)| usize::from(d.id) == i)
+        );
         // Door 0: unpaired, rounded coords, merged & clamped seen
-        assert_eq!(t.doors[0], Doorway { id: 0, team: "sapphire".into(), x: -1200, y: 801, start_ds: 100, link_ds: None, end_ds: 250, partner: None, seen: vec![[120, 180], [200, 250]] });
+        assert_eq!(
+            t.doors[0],
+            Doorway {
+                id: 0,
+                team: "sapphire".into(),
+                x: -1200,
+                y: 801,
+                start_ds: 100,
+                link_ds: None,
+                end_ds: 250,
+                partner: None,
+                seen: vec![[120, 180], [200, 250]]
+            }
+        );
         // Doors 1 & 2 (were raw 2 & 3): remapped symmetric partner IDs, normalized end_ds = 552
-        assert_eq!(t.doors[1], Doorway { id: 1, team: "amber".into(), x: 100, y: -200, start_ds: 300, link_ds: Some(400), end_ds: 552, partner: Some(2), seen: vec![[410, 450]] });
-        assert_eq!(t.doors[2], Doorway { id: 2, team: "amber".into(), x: 3500, y: 2100, start_ds: 400, link_ds: Some(400), end_ds: 552, partner: Some(1), seen: vec![[410, 450]] });
+        assert_eq!(
+            t.doors[1],
+            Doorway {
+                id: 1,
+                team: "amber".into(),
+                x: 100,
+                y: -200,
+                start_ds: 300,
+                link_ds: Some(400),
+                end_ds: 552,
+                partner: Some(2),
+                seen: vec![[410, 450]]
+            }
+        );
+        assert_eq!(
+            t.doors[2],
+            Doorway {
+                id: 2,
+                team: "amber".into(),
+                x: 3500,
+                y: 2100,
+                start_ds: 400,
+                link_ds: Some(400),
+                end_ds: 552,
+                partner: Some(1),
+                seen: vec![[410, 450]]
+            }
+        );
         // Door 3 (was raw 4): dangling partner cleaned up
         assert_eq!((t.doors[3].partner, t.doors[3].link_ds), (None, None));
         // Doors 4 & 5 (were raw 5 & 6): cross-team link cleaned up
-        assert_eq!((t.doors[4].partner, t.doors[4].link_ds, t.doors[5].partner, t.doors[5].link_ds), (None, None, None, None));
+        assert_eq!(
+            (
+                t.doors[4].partner,
+                t.doors[4].link_ds,
+                t.doors[5].partner,
+                t.doors[5].link_ds
+            ),
+            (None, None, None, None)
+        );
         // Door 6 (was raw 7): open at match end closed to duration_s * 10 = 990
         assert_eq!((t.doors[6].start_ds, t.doors[6].end_ds), (900, 990));
         // Must pass strict server validator

@@ -170,21 +170,19 @@ fn decode_v5(reader: &mut Reader<'_>) -> Result<Value> {
     }
 
     let compressed1 = reader.bytes(size_compressed_buffer1)?;
-    let buffer1 = decompress_buffer(
-        compressed1,
-        size_uncompressed_buffer1,
-        compression,
-    )?;
+    let buffer1 = decompress_buffer(compressed1, size_uncompressed_buffer1, compression)?;
     let compressed2 = reader.bytes(size_compressed_buffer2)?;
-    let buffer2 = decompress_buffer(
-        compressed2,
-        size_uncompressed_buffer2,
-        compression,
-    )?;
+    let buffer2 = decompress_buffer(compressed2, size_uncompressed_buffer2, compression)?;
 
     // Buffer 1 is the auxiliary lane and also holds the string table.
     let mut cursor1 = Slice::new(&buffer1);
-    let mut aux = Buffers::from_cursor(&mut cursor1, count_bytes1, count_bytes2, count_bytes4, count_bytes8)?;
+    let mut aux = Buffers::from_cursor(
+        &mut cursor1,
+        count_bytes1,
+        count_bytes2,
+        count_bytes4,
+        count_bytes8,
+    )?;
     if cursor1.remaining() != 0 {
         return Err(Error::MalformedKv3);
     }
@@ -398,12 +396,7 @@ fn zstd_decompress_frames(input: &[u8], expected: usize) -> Result<Vec<u8>> {
             if read == 0 {
                 break;
             }
-            if output
-                .len()
-                .checked_add(read)
-                .ok_or(Error::Kv3TooLarge)?
-                > expected
-            {
+            if output.len().checked_add(read).ok_or(Error::Kv3TooLarge)? > expected {
                 return Err(Error::Kv3TooLarge);
             }
             output.extend_from_slice(&buffer[..read]);
@@ -502,10 +495,7 @@ fn read_value(
         }
         7 => {
             let index = context.next_blob;
-            let blob = context
-                .blobs
-                .get(index)
-                .ok_or(Error::Kv3BlobOutOfRange)?;
+            let blob = context.blobs.get(index).ok_or(Error::Kv3BlobOutOfRange)?;
             context.next_blob = index + 1;
             Ok(Value::BinaryBlob(blob.clone()))
         }
@@ -555,7 +545,11 @@ fn read_value(
             }
 
             let (value_type, value_flag) = read_type(types)?;
-            let element_lane = if datatype == 25 { Lane::Aux } else { Lane::Main };
+            let element_lane = if datatype == 25 {
+                Lane::Aux
+            } else {
+                Lane::Main
+            };
             let mut values = Vec::new();
             for _ in 0..length {
                 values.push(read_value(
@@ -776,11 +770,7 @@ impl<'a> Slice<'a> {
 
     fn align(&mut self, alignment: usize) -> Result<()> {
         let mask = alignment - 1;
-        let aligned = self
-            .position
-            .checked_add(mask)
-            .ok_or(Error::TruncatedKv3)?
-            & !mask;
+        let aligned = self.position.checked_add(mask).ok_or(Error::TruncatedKv3)? & !mask;
         if aligned > self.data.len() {
             return Err(Error::TruncatedKv3);
         }

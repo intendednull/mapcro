@@ -210,7 +210,11 @@ fn upgrade(version: u64, bytes: &[u8]) -> Result<BoardFile, Refusal> {
 /// A new board's document and match list from a file, under fresh ids from `next_id`.
 /// Titled "Imported board" if the file's title is blank. `admit` is what a record may carry
 /// now (the route's is `Admit::DEPLOYED`); a record it refuses makes the file invalid.
-pub fn read(bytes: &[u8], next_id: impl FnMut() -> RecordId, admit: &Admit) -> Result<(Doc, Vec<u64>), Refusal> {
+pub fn read(
+    bytes: &[u8],
+    next_id: impl FnMut() -> RecordId,
+    admit: &Admit,
+) -> Result<(Doc, Vec<u64>), Refusal> {
     if bytes.len() > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
@@ -224,18 +228,24 @@ pub fn read(bytes: &[u8], next_id: impl FnMut() -> RecordId, admit: &Admit) -> R
     }
     // A file from a build with more map-state rows than this one: its records may name keys
     // this build can't hold. Said before the records are parsed, where it would read as damage.
-    if head.rows.is_some_and(|n| n > mapcro_schema::ROWS.len() as u64) {
+    if head
+        .rows
+        .is_some_and(|n| n > mapcro_schema::ROWS.len() as u64)
+    {
         return Err(Refusal::Newer);
     }
     let file = upgrade(head.version, bytes)?;
     if file.matches.len() > crate::replays::ATTACHED_MAX {
         return Err(Refusal::Invalid);
     }
-    let doc = mapcro_schema::import_records(file.records, next_id, admit).map_err(|_| Refusal::Invalid)?;
+    let doc = mapcro_schema::import_records(file.records, next_id, admit)
+        .map_err(|_| Refusal::Invalid)?;
     // The board as the server holds it, not the file's bytes: a file can be shorter than its
     // board (a point as `[0,0]`). Past the cap, the board couldn't be sent as one snapshot nor
     // downloaded again.
-    if json_len(&doc) > MAX_BYTES || json_len(&self::file(&doc, file.matches.clone(), i64::MAX)) > MAX_BYTES {
+    if json_len(&doc) > MAX_BYTES
+        || json_len(&self::file(&doc, file.matches.clone(), i64::MAX)) > MAX_BYTES
+    {
         return Err(Refusal::TooLarge);
     }
     let title = doc
@@ -246,7 +256,11 @@ pub fn read(bytes: &[u8], next_id: impl FnMut() -> RecordId, admit: &Admit) -> R
         })
         .unwrap_or_default();
     debug_assert!(title.chars().count() <= LIMITS.max_title);
-    let title = if title.is_empty() { "Imported board".to_owned() } else { title };
+    let title = if title.is_empty() {
+        "Imported board".to_owned()
+    } else {
+        title
+    };
     Ok((mapcro_schema::retitle(doc, &title), file.matches))
 }
 
@@ -283,7 +297,11 @@ fn refuse(r: Refusal) -> Response {
 /// Clone: anyone who can see the board could copy it by hand. Its size is known before
 /// anything is copied (the room's snapshot), so a board too large for a file is refused first,
 /// and the copy and the file are built under the server-wide [`EXPORT_BUDGET_KIB`].
-pub async fn export(State(app): State<AppState>, Path(board): Path<String>, headers: HeaderMap) -> Response {
+pub async fn export(
+    State(app): State<AppState>,
+    Path(board): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     if let Err(r) = require_link(&app, &board, &headers).await {
         return r;
     }
@@ -302,10 +320,11 @@ pub async fn export(State(app): State<AppState>, Path(board): Path<String>, head
         Err(e) => return internal(e),
     };
     let matches = crate::replays::attached_ids(&app, &board).await;
-    let bytes = match tokio::task::spawn_blocking(move || write(&doc, matches, now(), json + 1024)).await {
-        Ok(b) => b,
-        Err(e) => return internal(e),
-    };
+    let bytes =
+        match tokio::task::spawn_blocking(move || write(&doc, matches, now(), json + 1024)).await {
+            Ok(b) => b,
+            Err(e) => return internal(e),
+        };
     // Never a file this server couldn't import again.
     if bytes.len() > MAX_BYTES {
         return refuse(Refusal::TooLarge);
@@ -314,7 +333,10 @@ pub async fn export(State(app): State<AppState>, Path(board): Path<String>, head
         [
             (header::CONTENT_TYPE, "application/json"),
             (header::CACHE_CONTROL, "no-store"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"board.mapcro.json\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"board.mapcro.json\"",
+            ),
         ],
         bytes,
     )
@@ -337,7 +359,12 @@ struct Imported {
 /// a JSON body from this site or no browser at all (a cross-site page can't post one without a
 /// preflight, which nothing here answers), a stated length under the cap, a free import slot
 /// ([`IMPORTS_AT_ONCE`]) and the creation limits. Then it must arrive within [`IMPORT_READ`].
-pub async fn import(State(app): State<AppState>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, body: Body) -> Response {
+pub async fn import(
+    State(app): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
     let json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -347,11 +374,19 @@ pub async fn import(State(app): State<AppState>, ConnectInfo(peer): ConnectInfo<
         return err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type");
     }
     if let Some(origin) = headers.get(header::ORIGIN)
-        && !app.config.allowed_origins.iter().any(|o| o.as_bytes() == origin.as_bytes())
+        && !app
+            .config
+            .allowed_origins
+            .iter()
+            .any(|o| o.as_bytes() == origin.as_bytes())
     {
         return err(StatusCode::FORBIDDEN, "origin");
     }
-    let Some(length) = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok()) else {
+    let Some(length) = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<usize>().ok())
+    else {
         return err(StatusCode::LENGTH_REQUIRED, "length_required");
     };
     if length > MAX_BYTES {
@@ -361,10 +396,15 @@ pub async fn import(State(app): State<AppState>, ConnectInfo(peer): ConnectInfo<
         return err(StatusCode::SERVICE_UNAVAILABLE, "busy");
     };
     let ip = client_ip(peer, &headers);
-    if !app.limiter.allow(ip, app.config.create_per_hour, app.config.create_global_per_hour) {
+    if !app.limiter.allow(
+        ip,
+        app.config.create_per_hour,
+        app.config.create_global_per_hour,
+    ) {
         return err(StatusCode::TOO_MANY_REQUESTS, "rate_limited");
     }
-    let body = match tokio::time::timeout(IMPORT_READ, axum::body::to_bytes(body, MAX_BYTES)).await {
+    let body = match tokio::time::timeout(IMPORT_READ, axum::body::to_bytes(body, MAX_BYTES)).await
+    {
         Ok(Ok(b)) => b,
         Ok(Err(_)) => return refuse(Refusal::TooLarge),
         Err(_) => return err(StatusCode::REQUEST_TIMEOUT, "timeout"),
@@ -387,12 +427,33 @@ pub async fn import(State(app): State<AppState>, ConnectInfo(peer): ConnectInfo<
         .unwrap_or_default();
     let board = links::new_board_id();
     let owner_token = links::new_token();
-    match app.store.create_board(board.clone(), doc, links::hash(&owner_token), now(), app.config.max_boards, app.config.max_storage_bytes).await {
+    match app
+        .store
+        .create_board(
+            board.clone(),
+            doc,
+            links::hash(&owner_token),
+            now(),
+            app.config.max_boards,
+            app.config.max_storage_bytes,
+        )
+        .await
+    {
         Ok(()) => {
             let client = crate::api::client_key(ip).to_string();
             let matches = crate::replays::attach_imported(&app, &board, &matches, client).await;
-            crate::metrics::get().boards_created.inc((crate::metrics::How::Import,));
-            (StatusCode::CREATED, Json(Imported { created: Created { board, owner_token }, title, matches })).into_response()
+            crate::metrics::get()
+                .boards_created
+                .inc((crate::metrics::How::Import,));
+            (
+                StatusCode::CREATED,
+                Json(Imported {
+                    created: Created { board, owner_token },
+                    title,
+                    matches,
+                }),
+            )
+                .into_response()
         }
         Err(crate::store::StoreError::Full) => server_full(),
         Err(e) => internal(e),
@@ -427,7 +488,12 @@ mod tests {
 
     /// Simulate an older release's header + admission checks: rejects when `head.rows > old_rows`
     /// OR `head.version > old_reads` as `Newer`, then checks admission under `admit`.
-    fn read_as_older(bytes: &[u8], old_reads: u64, old_rows: u64, admit: &Admit) -> Result<(), Refusal> {
+    fn read_as_older(
+        bytes: &[u8],
+        old_reads: u64,
+        old_rows: u64,
+        admit: &Admit,
+    ) -> Result<(), Refusal> {
         let head: Head = serde_json::from_slice(bytes).map_err(|_| Refusal::NotABoard)?;
         if head.rows.is_some_and(|n| n > old_rows) || head.version > old_reads {
             return Err(Refusal::Newer);
@@ -445,25 +511,59 @@ mod tests {
         /// The newest file version and row count the v11 build reads, and its gate.
         const V11_READS: u64 = 2;
         const V11_ROWS: u64 = 15;
-        let v11 = Admit { long_scene_name: Status::Ahead, callout_side: Status::Ahead, stroke_color: Status::Ahead, ..Admit::DEPLOYED };
+        let v11 = Admit {
+            long_scene_name: Status::Ahead,
+            callout_side: Status::Ahead,
+            stroke_color: Status::Ahead,
+            ..Admit::DEPLOYED
+        };
         let base = mapcro_schema::genesis(ids(0), "t");
-        let scene = base.iter_live().find(|(_, r)| matches!(r, Record::Scene(_))).map(|(id, _)| id).expect("scene");
+        let scene = base
+            .iter_live()
+            .find(|(_, r)| matches!(r, Record::Scene(_)))
+            .map(|(id, _)| id)
+            .expect("scene");
         let with = |ops: Vec<Op>| {
             let mut doc = base.clone();
             if !ops.is_empty() {
-                mapcro_schema::apply_tx(&mut doc, &Tx { client: mapcro_schema::ClientId(1), cseq: 0, kind: TxKind::Edit, ops }).expect("edit");
+                mapcro_schema::apply_tx(
+                    &mut doc,
+                    &Tx {
+                        client: mapcro_schema::ClientId(1),
+                        cseq: 0,
+                        kind: TxKind::Edit,
+                        ops,
+                    },
+                )
+                .expect("edit");
             }
             write(&doc, Vec::new(), 0, 0)
         };
-        let comment = |side| Op::Create { id: RecordId(900), record: Record::Callout(Callout { scene, pos: WorldPos::default(), text: "x".into(), color: Some(3), side }) };
-        let name = |n: usize| Op::Set { id: scene, value: FieldValue::SceneName("é".repeat(n)) };
+        let comment = |side| Op::Create {
+            id: RecordId(900),
+            record: Record::Callout(Callout {
+                scene,
+                pos: WorldPos::default(),
+                text: "x".into(),
+                color: Some(3),
+                side,
+            }),
+        };
+        let name = |n: usize| Op::Set {
+            id: scene,
+            value: FieldValue::SceneName("é".repeat(n)),
+        };
         for (what, ops, newer) in [
             ("nothing new", vec![], false),
             ("a comment above", vec![comment(Side::Above)], false),
             ("a 24-character name", vec![name(LIMITS.max_name)], false),
             ("a comment on its left", vec![comment(Side::Left)], true),
             ("a 25-character name", vec![name(LIMITS.max_name + 1)], true),
-            ("both", vec![comment(Side::Below), name(LIMITS.max_scene_name)], true),
+            (
+                "both",
+                vec![comment(Side::Below), name(LIMITS.max_scene_name)],
+                true,
+            ),
         ] {
             let bytes = with(ops);
             let head: Head = serde_json::from_slice(&bytes).expect("head");
@@ -472,12 +572,22 @@ mod tests {
             assert_eq!(head.rows, Some(V11_ROWS), "{what}");
             // What v11 does with it: both `head.rows <= 15` and `head.version <= 2`, then its gate.
             if !newer {
-                read_as_older(&bytes, V11_READS, V11_ROWS, &v11).unwrap_or_else(|e| panic!("{what}: the v11 build imports it: {e:?}"));
+                read_as_older(&bytes, V11_READS, V11_ROWS, &v11)
+                    .unwrap_or_else(|e| panic!("{what}: the v11 build imports it: {e:?}"));
             } else {
-                assert_eq!(read_as_older(&bytes, V11_READS, V11_ROWS, &v11).err(), Some(Refusal::Newer), "{what}");
-                assert_eq!(read(&bytes, ids(1000), &v11).err(), Some(Refusal::Invalid), "{what}: as version 2 it would be a bad file");
+                assert_eq!(
+                    read_as_older(&bytes, V11_READS, V11_ROWS, &v11).err(),
+                    Some(Refusal::Newer),
+                    "{what}"
+                );
+                assert_eq!(
+                    read(&bytes, ids(1000), &v11).err(),
+                    Some(Refusal::Invalid),
+                    "{what}: as version 2 it would be a bad file"
+                );
             }
-            read(&bytes, ids(1000), &Admit::DEPLOYED).unwrap_or_else(|e| panic!("{what}: imports here: {e:?}"));
+            read(&bytes, ids(1000), &Admit::DEPLOYED)
+                .unwrap_or_else(|e| panic!("{what}: imports here: {e:?}"));
         }
     }
 
@@ -493,31 +603,85 @@ mod tests {
         const V13_READS: u64 = 3;
         const V12_READS: u64 = 2;
         const V12_TO_V14_ROWS: u64 = 16;
-        let v13 = Admit { row: |r| if r.key() == "has_heroes" { Status::Ahead } else { r.row().status }, ..Admit::DEPLOYED };
+        let v13 = Admit {
+            row: |r| {
+                if r.key() == "has_heroes" {
+                    Status::Ahead
+                } else {
+                    r.row().status
+                }
+            },
+            ..Admit::DEPLOYED
+        };
         let v14 = Admit {
-            row: |r| if mapcro_schema::ROWS.iter().position(|x| x.key == r.key()).unwrap_or(0) >= 16 { Status::Ahead } else { r.row().status },
+            row: |r| {
+                if mapcro_schema::ROWS
+                    .iter()
+                    .position(|x| x.key == r.key())
+                    .unwrap_or(0)
+                    >= 16
+                {
+                    Status::Ahead
+                } else {
+                    r.row().status
+                }
+            },
             ..Admit::DEPLOYED
         };
         let v14_reads = |bytes: &[u8]| read_as_older(bytes, V14_READS, V12_TO_V14_ROWS, &v14);
         let v13_reads = |bytes: &[u8]| read_as_older(bytes, V13_READS, V12_TO_V14_ROWS, &v13);
         let v12_reads = |bytes: &[u8]| read_as_older(bytes, V12_READS, V12_TO_V14_ROWS, &v13);
-        let state = |more: serde_json::Value| move |v: &mut serde_json::Value| {
-            let scene = first(v, "Scene").0;
-            records(v).push(serde_json::json!([STATE_ID, { "SceneState": { "scene": scene, "more": more.clone() } }]));
+        let state = |more: serde_json::Value| {
+            move |v: &mut serde_json::Value| {
+                let scene = first(v, "Scene").0;
+                records(v).push(serde_json::json!([STATE_ID, { "SceneState": { "scene": scene, "more": more.clone() } }]));
+            }
         };
-        let long = |v: &mut serde_json::Value| first(v, "Scene").1["name"] = serde_json::json!("n".repeat(LIMITS.max_scene_name));
+        let long = |v: &mut serde_json::Value| {
+            first(v, "Scene").1["name"] = serde_json::json!("n".repeat(LIMITS.max_scene_name))
+        };
         let rows = mapcro_schema::ROWS.len();
         type Change<'a> = Box<dyn Fn(&mut serde_json::Value) + 'a>;
         let cases: [(&str, Change, u64, u64); 6] = [
             ("nothing new", Box::new(|_| {}), 2, 15),
-            ("a scene's state without it", Box::new(state(serde_json::json!({ "rows": rows, "has_builds": true }))), 2, 15),
+            (
+                "a scene's state without it",
+                Box::new(state(
+                    serde_json::json!({ "rows": rows, "has_builds": true }),
+                )),
+                2,
+                15,
+            ),
             ("a long name", Box::new(long), 3, 15),
-            ("a scene that holds its heroes", Box::new(state(serde_json::json!({ "rows": rows, "has_heroes": true }))), 4, 16),
-            ("the flag said false", Box::new(state(serde_json::json!({ "rows": rows, "has_heroes": false }))), 4, 16),
-            ("both", Box::new(|v: &mut serde_json::Value| { long(v); state(serde_json::json!({ "rows": rows, "has_heroes": true }))(v) }), 4, 16),
+            (
+                "a scene that holds its heroes",
+                Box::new(state(
+                    serde_json::json!({ "rows": rows, "has_heroes": true }),
+                )),
+                4,
+                16,
+            ),
+            (
+                "the flag said false",
+                Box::new(state(
+                    serde_json::json!({ "rows": rows, "has_heroes": false }),
+                )),
+                4,
+                16,
+            ),
+            (
+                "both",
+                Box::new(|v: &mut serde_json::Value| {
+                    long(v);
+                    state(serde_json::json!({ "rows": rows, "has_heroes": true }))(v)
+                }),
+                4,
+                16,
+            ),
         ];
         for (what, change, version, want_rows) in cases {
-            let (doc, _) = read(&file_with(change), ids(1000), &Admit::DEPLOYED).unwrap_or_else(|e| panic!("{what}: imports here: {e:?}"));
+            let (doc, _) = read(&file_with(change), ids(1000), &Admit::DEPLOYED)
+                .unwrap_or_else(|e| panic!("{what}: imports here: {e:?}"));
             let bytes = write(&doc, Vec::new(), 0, 0);
             let head: Head = serde_json::from_slice(&bytes).expect("head");
             assert_eq!(head.version, version, "{what}");
@@ -525,18 +689,32 @@ mod tests {
             // v14 (`READS = 4, ROWS = 16`) imports ALL v2/v3/v4 boards exported by R2!
             v14_reads(&bytes).unwrap_or_else(|e| panic!("{what}: the v14 build imports it: {e:?}"));
             // What v13 and v12 do with it: import it, or say it is newer. Never "Bad file".
-            assert_eq!(v13_reads(&bytes).err(), (version > V13_READS).then_some(Refusal::Newer), "{what}: on the v13 build");
+            assert_eq!(
+                v13_reads(&bytes).err(),
+                (version > V13_READS).then_some(Refusal::Newer),
+                "{what}: on the v13 build"
+            );
             if version > V12_READS {
-                assert_eq!(v12_reads(&bytes).err(), Some(Refusal::Newer), "{what}: on the v12 build");
+                assert_eq!(
+                    v12_reads(&bytes).err(),
+                    Some(Refusal::Newer),
+                    "{what}: on the v12 build"
+                );
             } else {
-                v12_reads(&bytes).unwrap_or_else(|e| panic!("{what}: the v12 build imports it: {e:?}"));
+                v12_reads(&bytes)
+                    .unwrap_or_else(|e| panic!("{what}: the v12 build imports it: {e:?}"));
             }
-            read(&bytes, ids(1000), &Admit::DEPLOYED).unwrap_or_else(|e| panic!("{what}: imports here: {e:?}"));
+            read(&bytes, ids(1000), &Admit::DEPLOYED)
+                .unwrap_or_else(|e| panic!("{what}: imports here: {e:?}"));
             // As version 3 it would be a bad file on the v13 build.
             if version == 4 {
                 let mut as3: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
                 as3["version"] = serde_json::json!(3);
-                assert_eq!(v13_reads(&serde_json::to_vec(&as3).expect("json")).err(), Some(Refusal::Invalid), "{what}");
+                assert_eq!(
+                    v13_reads(&serde_json::to_vec(&as3).expect("json")).err(),
+                    Some(Refusal::Invalid),
+                    "{what}"
+                );
             }
         }
     }
@@ -545,7 +723,10 @@ mod tests {
     fn depth_is_counted_outside_strings() {
         assert!(!too_deep(br#"{"a":[[1]]}"#, 3));
         assert!(too_deep(br#"{"a":[[[1]]]}"#, 3));
-        assert!(!too_deep(br#"{"a":"[[[[[[\"[[[["}"#, 1), "brackets in strings, escaped quotes too");
+        assert!(
+            !too_deep(br#"{"a":"[[[[[[\"[[[["}"#, 1),
+            "brackets in strings, escaped quotes too"
+        );
         assert!(too_deep(&b"[".repeat(100_000), MAX_DEPTH));
     }
 
@@ -576,7 +757,8 @@ mod tests {
     /// A board's file as JSON, changed by `f`.
     fn file_with(f: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
         let doc = mapcro_schema::genesis(ids(0), "Scrim");
-        let mut v: serde_json::Value = serde_json::from_slice(&write(&doc, Vec::new(), 0, 0)).expect("json");
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&write(&doc, Vec::new(), 0, 0)).expect("json");
         f(&mut v);
         serde_json::to_vec(&v).expect("json")
     }
@@ -586,8 +768,14 @@ mod tests {
     }
 
     /// The first record of `kind`: `(its id, its body)`.
-    fn first<'a>(v: &'a mut serde_json::Value, kind: &str) -> (serde_json::Value, &'a mut serde_json::Value) {
-        let r = records(v).iter_mut().find(|r| r[1].get(kind).is_some()).unwrap_or_else(|| panic!("no {kind}"));
+    fn first<'a>(
+        v: &'a mut serde_json::Value,
+        kind: &str,
+    ) -> (serde_json::Value, &'a mut serde_json::Value) {
+        let r = records(v)
+            .iter_mut()
+            .find(|r| r[1].get(kind).is_some())
+            .unwrap_or_else(|| panic!("no {kind}"));
         (r[0].clone(), &mut r[1][kind])
     }
 
@@ -613,24 +801,51 @@ mod tests {
     #[test]
     fn a_file_holding_a_row_or_kind_still_ahead_is_refused_at_either_version() {
         use mapcro_schema::Status;
-        let ahead = Admit { row: |_| Status::Ahead, scene_state: Status::Ahead, unfit_undo: Status::Ahead, ..Admit::AHEAD };
+        let ahead = Admit {
+            row: |_| Status::Ahead,
+            scene_state: Status::Ahead,
+            unfit_undo: Status::Ahead,
+            ..Admit::AHEAD
+        };
         read(&file_with(|_| {}), ids(1000), &ahead).expect("a board with neither imports");
         for version in [1, 2] {
-            assert_eq!(read(&file_with(|v| snapshot(v, version)), ids(1000), &ahead).err(), Some(Refusal::Invalid), "version {version}");
+            assert_eq!(
+                read(&file_with(|v| snapshot(v, version)), ids(1000), &ahead).err(),
+                Some(Refusal::Invalid),
+                "version {version}"
+            );
             let hero_only = file_with(|v| {
                 first(v, "PlayerState").1["more"] = serde_json::json!({ "level": 3 });
                 v["version"] = serde_json::json!(version);
             });
-            assert_eq!(read(&hero_only, ids(1000), &ahead).err(), Some(Refusal::Invalid), "version {version}");
+            assert_eq!(
+                read(&hero_only, ids(1000), &ahead).err(),
+                Some(Refusal::Invalid),
+                "version {version}"
+            );
             let state_only = file_with(|v| {
                 let scene = first(v, "Scene").0;
-                records(v).push(serde_json::json!([STATE_ID, { "SceneState": { "scene": scene } }]));
+                records(v)
+                    .push(serde_json::json!([STATE_ID, { "SceneState": { "scene": scene } }]));
                 v["version"] = serde_json::json!(version);
             });
-            assert_eq!(read(&state_only, ids(1000), &ahead).err(), Some(Refusal::Invalid), "version {version}");
+            assert_eq!(
+                read(&state_only, ids(1000), &ahead).err(),
+                Some(Refusal::Invalid),
+                "version {version}"
+            );
             // The rows live and the kind not: the hero's values alone are not enough.
-            let rows_live = Admit { row: |_| Status::Live, scene_state: Status::Ahead, unfit_undo: Status::Ahead, ..Admit::AHEAD };
-            assert_eq!(read(&state_only, ids(1000), &rows_live).err(), Some(Refusal::Invalid), "version {version}");
+            let rows_live = Admit {
+                row: |_| Status::Live,
+                scene_state: Status::Ahead,
+                unfit_undo: Status::Ahead,
+                ..Admit::AHEAD
+            };
+            assert_eq!(
+                read(&state_only, ids(1000), &rows_live).err(),
+                Some(Refusal::Invalid),
+                "version {version}"
+            );
             read(&hero_only, ids(1000), &rows_live).expect("the row is live");
         }
     }
@@ -642,26 +857,49 @@ mod tests {
         use serde_json::json;
         let bytes = file_with(|v| snapshot(v, 2));
         let (doc, _) = read(&bytes, ids(1000), &Admit::READS).expect("imports");
-        let mut out: serde_json::Value = serde_json::from_slice(&write(&doc, Vec::new(), 0, 0)).expect("json");
-        assert_eq!(out["version"], 2, "this build writes rows: version 2, which a build from before the reader refuses as newer");
+        let mut out: serde_json::Value =
+            serde_json::from_slice(&write(&doc, Vec::new(), 0, 0)).expect("json");
+        assert_eq!(
+            out["version"], 2,
+            "this build writes rows: version 2, which a build from before the reader refuses as newer"
+        );
         // Snapshot holds only rows 0..14 (no `has_heroes` or Phase 5 rows), so `rows` stays 15
         // for v11..v14 compatibility.
         assert_eq!(out["rows"], json!(mapcro_schema::BASE_FILE_ROWS));
-        let find = |v: &mut serde_json::Value, kind: &str| -> Vec<serde_json::Value> { records(v).iter().filter_map(|r| r[1].get(kind).cloned()).collect() };
+        let find = |v: &mut serde_json::Value, kind: &str| -> Vec<serde_json::Value> {
+            records(v)
+                .iter()
+                .filter_map(|r| r[1].get(kind).cloned())
+                .collect()
+        };
         let states = find(&mut out, "SceneState");
         assert_eq!(states.len(), 1);
-        assert_eq!(states[0]["more"], json!({ "rows": mapcro_schema::ROWS.len(), "has_builds": true, "build": 6839 }));
-        let heroes: Vec<_> = find(&mut out, "PlayerState").into_iter().filter(|p| p.get("more").is_some()).collect();
+        assert_eq!(
+            states[0]["more"],
+            json!({ "rows": mapcro_schema::ROWS.len(), "has_builds": true, "build": 6839 })
+        );
+        let heroes: Vec<_> = find(&mut out, "PlayerState")
+            .into_iter()
+            .filter(|p| p.get("more").is_some())
+            .collect();
         assert_eq!(heroes.len(), 1, "an empty `more` is not written");
-        assert_eq!(heroes[0]["more"], json!({ "hero": 13, "name": "Solo", "items": [9000, -1, 4294967295u64], "level": 12, "health": 55 }));
+        assert_eq!(
+            heroes[0]["more"],
+            json!({ "hero": 13, "name": "Solo", "items": [9000, -1, 4294967295u64], "level": 12, "health": 55 })
+        );
         assert!(find(&mut out, "ObjectiveState")[0].get("more").is_none());
         // And a second scene state for the same scene is refused, as on the board.
         let twice = file_with(|v| {
             snapshot(v, 2);
             let scene = first(v, "Scene").0;
-            records(v).push(json!(["00000000000000000000000000005003", { "SceneState": { "scene": scene } }]));
+            records(v).push(
+                json!(["00000000000000000000000000005003", { "SceneState": { "scene": scene } }]),
+            );
         });
-        assert_eq!(read(&twice, ids(1000), &Admit::READS).err(), Some(Refusal::Invalid));
+        assert_eq!(
+            read(&twice, ids(1000), &Admit::READS).err(),
+            Some(Refusal::Invalid)
+        );
     }
 
     /// TD-108 + Doorman R2: `READS` derives from `FILE_VERSIONS` as 7, `written_rows()` is 42,
@@ -679,9 +917,15 @@ mod tests {
         assert_eq!(mapcro_schema::written_rows(), 42);
         // v8+ files and `rows > ROWS.len()` (42) are refused as `Newer` (before body parsing).
         let v8_bytes = file_with(|v| v["version"] = json!(8));
-        assert_eq!(read(&v8_bytes, ids(1000), &Admit::DEPLOYED).err(), Some(Refusal::Newer));
+        assert_eq!(
+            read(&v8_bytes, ids(1000), &Admit::DEPLOYED).err(),
+            Some(Refusal::Newer)
+        );
         let rows_over_bytes = file_with(|v| v["rows"] = json!(mapcro_schema::ROWS.len() + 1));
-        assert_eq!(read(&rows_over_bytes, ids(1000), &Admit::DEPLOYED).err(), Some(Refusal::Newer));
+        assert_eq!(
+            read(&rows_over_bytes, ids(1000), &Admit::DEPLOYED).err(),
+            Some(Refusal::Newer)
+        );
 
         const R1_READS: u64 = 4;
         const R1_ROWS: u64 = 40;
@@ -691,15 +935,48 @@ mod tests {
         const DOORS_R1_READS: u64 = 6;
         const DOORS_R1_ROWS: u64 = 42;
         let r1_gate = Admit {
-            row: |r| if mapcro_schema::ROWS.iter().position(|x| x.key == r.key()).unwrap_or(0) >= 16 { Status::Ahead } else { r.row().status },
+            row: |r| {
+                if mapcro_schema::ROWS
+                    .iter()
+                    .position(|x| x.key == r.key())
+                    .unwrap_or(0)
+                    >= 16
+                {
+                    Status::Ahead
+                } else {
+                    r.row().status
+                }
+            },
             ..Admit::DEPLOYED
         };
         let r2_gate = Admit {
-            row: |r| if mapcro_schema::ROWS.iter().position(|x| x.key == r.key()).unwrap_or(0) >= 27 { Status::Ahead } else { r.row().status },
+            row: |r| {
+                if mapcro_schema::ROWS
+                    .iter()
+                    .position(|x| x.key == r.key())
+                    .unwrap_or(0)
+                    >= 27
+                {
+                    Status::Ahead
+                } else {
+                    r.row().status
+                }
+            },
             ..Admit::DEPLOYED
         };
         let doors_r1_gate = Admit {
-            row: |r| if mapcro_schema::ROWS.iter().position(|x| x.key == r.key()).unwrap_or(0) >= 40 { Status::Ahead } else { r.row().status },
+            row: |r| {
+                if mapcro_schema::ROWS
+                    .iter()
+                    .position(|x| x.key == r.key())
+                    .unwrap_or(0)
+                    >= 40
+                {
+                    Status::Ahead
+                } else {
+                    r.row().status
+                }
+            },
             ..Admit::DEPLOYED
         };
 
@@ -708,24 +985,45 @@ mod tests {
         // and is refused as `Newer` on R1 (`READS == 4`) and v14.
         let v5_group_a = file_with(|v| {
             let scene = first(v, "Scene").0;
-            first(v, "PlayerState").1["more"] = json!({ "unseen": true, "cc": 1, "height": 2, "zipline": true });
+            first(v, "PlayerState").1["more"] =
+                json!({ "unseen": true, "cc": 1, "height": 2, "zipline": true });
             records(v).push(json!(["00000000000000000000000000005002", { "Wave": { "scene": scene, "lane": "lane4", "t": 500, "more": { "edges": [420, 580] } } }]));
             records(v).push(json!([STATE_ID, { "SceneState": { "scene": scene, "more": { "rows": 27, "has_heroes": true, "has_sight": true, "has_cc": true, "has_movement": true, "has_lanes": true, "has_skulls": true, "skulls": [3, 10, 1] } } }]));
             v["version"] = json!(5);
             v["rows"] = json!(27);
         });
-        let (doc_a, _) = read(&v5_group_a, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 admits Group A");
+        let (doc_a, _) =
+            read(&v5_group_a, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 admits Group A");
         let out_a_bytes = write(&doc_a, Vec::new(), 0, 0);
         let out_a: serde_json::Value = serde_json::from_slice(&out_a_bytes).expect("json");
         assert_eq!(out_a["version"], 5);
         assert_eq!(out_a["rows"], json!(27));
-        read_as_older(&out_a_bytes, R2_READS, R2_ROWS, &r2_gate).expect("R2 imports v5 Group A export");
-        read_as_older(&out_a_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate).expect("Doorman R1 imports v5 Group A export");
-        assert_eq!(read_as_older(&out_a_bytes, R1_READS, R1_ROWS, &r1_gate).err(), Some(Refusal::Newer), "R1 answers Newer for a Group A file");
-        assert_eq!(read_as_older(&out_a_bytes, R1_READS, V14_ROWS, &r1_gate).err(), Some(Refusal::Newer), "v14 answers Newer for a Group A file");
+        read_as_older(&out_a_bytes, R2_READS, R2_ROWS, &r2_gate)
+            .expect("R2 imports v5 Group A export");
+        read_as_older(&out_a_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate)
+            .expect("Doorman R1 imports v5 Group A export");
+        assert_eq!(
+            read_as_older(&out_a_bytes, R1_READS, R1_ROWS, &r1_gate).err(),
+            Some(Refusal::Newer),
+            "R1 answers Newer for a Group A file"
+        );
+        assert_eq!(
+            read_as_older(&out_a_bytes, R1_READS, V14_ROWS, &r1_gate).err(),
+            Some(Refusal::Newer),
+            "v14 answers Newer for a Group A file"
+        );
         let mut forged_v4 = out_a.clone();
         forged_v4["version"] = json!(4);
-        assert_eq!(read_as_older(&serde_json::to_vec(&forged_v4).expect("json"), R1_READS, R1_ROWS, &r1_gate).err(), Some(Refusal::Invalid));
+        assert_eq!(
+            read_as_older(
+                &serde_json::to_vec(&forged_v4).expect("json"),
+                R1_READS,
+                R1_ROWS,
+                &r1_gate
+            )
+            .err(),
+            Some(Refusal::Invalid)
+        );
 
         // Legacy/v4 boards (holding no Group A/B/doors rows) still export version 4 with
         // `rows == 16`, so v14 (`ROWS == 16`), R1, R2, and Doorman R1 import them cleanly!
@@ -740,10 +1038,14 @@ mod tests {
         let out_v4: serde_json::Value = serde_json::from_slice(&out_v4_bytes).expect("json");
         assert_eq!(out_v4["version"], 4);
         assert_eq!(out_v4["rows"], json!(16));
-        read_as_older(&out_v4_bytes, R1_READS, V14_ROWS, &r1_gate).expect("v14 imports v4-only export");
-        read_as_older(&out_v4_bytes, R1_READS, R1_ROWS, &r1_gate).expect("R1 imports v4-only export");
-        read_as_older(&out_v4_bytes, R2_READS, R2_ROWS, &r2_gate).expect("R2 imports v4-only export");
-        read_as_older(&out_v4_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate).expect("Doorman R1 imports v4-only export");
+        read_as_older(&out_v4_bytes, R1_READS, V14_ROWS, &r1_gate)
+            .expect("v14 imports v4-only export");
+        read_as_older(&out_v4_bytes, R1_READS, R1_ROWS, &r1_gate)
+            .expect("R1 imports v4-only export");
+        read_as_older(&out_v4_bytes, R2_READS, R2_ROWS, &r2_gate)
+            .expect("R2 imports v4-only export");
+        read_as_older(&out_v4_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate)
+            .expect("Doorman R1 imports v4-only export");
 
         // A v6 file carrying Group B (rows 27–39, no doors) imports under `Admit::DEPLOYED`, exports as
         // version 6 with `rows == 40`, imports cleanly on Doorman R1 (`READS == 6`), and is refused as
@@ -776,18 +1078,39 @@ mod tests {
             v["version"] = json!(6);
             v["rows"] = json!(40);
         });
-        let (doc_b, _) = read(&v6_group_b, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 admits Group B v6");
+        let (doc_b, _) =
+            read(&v6_group_b, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 admits Group B v6");
         let out_b_bytes = write(&doc_b, Vec::new(), 0, 0);
         let out_b: serde_json::Value = serde_json::from_slice(&out_b_bytes).expect("json");
         assert_eq!(out_b["version"], 6);
         assert_eq!(out_b["rows"], json!(40));
-        read(&out_b_bytes, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 re-imports its own v6 export");
-        read_as_older(&out_b_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate).expect("Doorman R1 imports v6 board without doors");
-        assert_eq!(read_as_older(&out_b_bytes, R2_READS, R2_ROWS, &r2_gate).err(), Some(Refusal::Newer), "R2 answers Newer for a Group B file");
-        assert_eq!(read_as_older(&out_b_bytes, R1_READS, R1_ROWS, &r1_gate).err(), Some(Refusal::Newer), "R1 answers Newer for a Group B file");
+        read(&out_b_bytes, ids(1000), &Admit::DEPLOYED)
+            .expect("Doorman R2 re-imports its own v6 export");
+        read_as_older(&out_b_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate)
+            .expect("Doorman R1 imports v6 board without doors");
+        assert_eq!(
+            read_as_older(&out_b_bytes, R2_READS, R2_ROWS, &r2_gate).err(),
+            Some(Refusal::Newer),
+            "R2 answers Newer for a Group B file"
+        );
+        assert_eq!(
+            read_as_older(&out_b_bytes, R1_READS, R1_ROWS, &r1_gate).err(),
+            Some(Refusal::Newer),
+            "R1 answers Newer for a Group B file"
+        );
         let mut forged_v5 = out_b.clone();
         forged_v5["version"] = json!(5);
-        assert_eq!(read_as_older(&serde_json::to_vec(&forged_v5).expect("json"), R2_READS, R2_ROWS, &r2_gate).err(), Some(Refusal::Invalid), "forged v5 carrying Group B is Invalid on R2");
+        assert_eq!(
+            read_as_older(
+                &serde_json::to_vec(&forged_v5).expect("json"),
+                R2_READS,
+                R2_ROWS,
+                &r2_gate
+            )
+            .err(),
+            Some(Refusal::Invalid),
+            "forged v5 carrying Group B is Invalid on R2"
+        );
 
         // A v7 file carrying Doorman doorways (rows 40–41) imports under `Admit::DEPLOYED`, exports as
         // version 7 with `rows == 42`, re-imports cleanly on R2 (`READS == 7`), is refused as `Newer`
@@ -808,18 +1131,34 @@ mod tests {
             v["version"] = json!(7);
             v["rows"] = json!(42);
         });
-        let (doc_d, _) = read(&v7_doors, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 admits v7 doors");
+        let (doc_d, _) =
+            read(&v7_doors, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 admits v7 doors");
         let out_d_bytes = write(&doc_d, Vec::new(), 0, 0);
         let out_d: serde_json::Value = serde_json::from_slice(&out_d_bytes).expect("json");
         assert_eq!(out_d["version"], 7);
         assert_eq!(out_d["rows"], json!(42));
-        read(&out_d_bytes, ids(1000), &Admit::DEPLOYED).expect("Doorman R2 re-imports its own v7 export");
-        assert_eq!(read_as_older(&out_d_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate).err(), Some(Refusal::Newer), "Doorman R1 answers Newer for a v7 doors file");
-        assert_eq!(read_as_older(&out_d_bytes, R2_READS, R2_ROWS, &r2_gate).err(), Some(Refusal::Newer), "R2 answers Newer for a v7 doors file");
+        read(&out_d_bytes, ids(1000), &Admit::DEPLOYED)
+            .expect("Doorman R2 re-imports its own v7 export");
+        assert_eq!(
+            read_as_older(&out_d_bytes, DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate).err(),
+            Some(Refusal::Newer),
+            "Doorman R1 answers Newer for a v7 doors file"
+        );
+        assert_eq!(
+            read_as_older(&out_d_bytes, R2_READS, R2_ROWS, &r2_gate).err(),
+            Some(Refusal::Newer),
+            "R2 answers Newer for a v7 doors file"
+        );
         let mut forged_v6 = out_d.clone();
         forged_v6["version"] = json!(6);
         assert_eq!(
-            read_as_older(&serde_json::to_vec(&forged_v6).expect("json"), DOORS_R1_READS, DOORS_R1_ROWS, &doors_r1_gate).err(),
+            read_as_older(
+                &serde_json::to_vec(&forged_v6).expect("json"),
+                DOORS_R1_READS,
+                DOORS_R1_ROWS,
+                &doors_r1_gate
+            )
+            .err(),
             Some(Refusal::Invalid),
             "forged v6 carrying rows 40–41 is Invalid on Doorman R1",
         );

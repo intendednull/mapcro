@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::pack::HudSource;
-use crate::{allow, panorama, resource, sha256_hex, Error, Result, Vpk};
+use crate::{Error, Result, Vpk, allow, panorama, resource, sha256_hex};
 
 const SOURCES: [(&str, &str, Kind); 18] = [
     (
@@ -11,21 +11,13 @@ const SOURCES: [(&str, &str, Kind); 18] = [
         "panorama/styles/hud_minimap.vcss_c",
         Kind::Style,
     ),
-    (
-        "hud/hud.vcss",
-        "panorama/styles/hud.vcss_c",
-        Kind::Style,
-    ),
+    ("hud/hud.vcss", "panorama/styles/hud.vcss_c", Kind::Style),
     (
         "hud/hud_minimap.vxml",
         "panorama/layout/hud_minimap.vxml_c",
         Kind::Layout,
     ),
-    (
-        "hud/hud.vxml",
-        "panorama/layout/hud.vxml_c",
-        Kind::Layout,
-    ),
+    ("hud/hud.vxml", "panorama/layout/hud.vxml_c", Kind::Layout),
     (
         "hud/citadel_hud_top_bar.vxml",
         "panorama/layout/citadel_hud_top_bar.vxml_c",

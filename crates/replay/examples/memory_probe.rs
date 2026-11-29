@@ -32,7 +32,11 @@ fn mb(b: usize) -> String {
 /// kB fields of /proc/self/status, in bytes.
 fn status(key: &str) -> usize {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    s.lines().find_map(|l| l.strip_prefix(key)).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<usize>().ok()).unwrap_or(0) * 1024
+    s.lines()
+        .find_map(|l| l.strip_prefix(key))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<usize>().ok())
+        .unwrap_or(0)
+        * 1024
 }
 
 /// The largest RssAnon and RssFile seen (sampled every 20 ms), since the last `reset`.
@@ -79,23 +83,58 @@ fn v<T>(x: &Vec<T>) -> usize {
 
 fn obs_sizes(o: &mapcro_replay::derive::Obs) {
     let s = &o.seconds;
-    let heroes: usize = s.iter().map(|x| v(&x.heroes) + x.heroes.iter().map(|h| h.name.as_ref().map_or(0, String::capacity)).sum::<usize>()).sum();
+    let heroes: usize = s
+        .iter()
+        .map(|x| {
+            v(&x.heroes)
+                + x.heroes
+                    .iter()
+                    .map(|h| h.name.as_ref().map_or(0, String::capacity))
+                    .sum::<usize>()
+        })
+        .sum();
     let objectives: usize = s.iter().map(|x| v(&x.objectives)).sum();
     let troopers: usize = s.iter().map(|x| v(&x.troopers)).sum();
     let powerups: usize = s.iter().map(|x| v(&x.powerups)).sum();
-    let abilities: usize = s.iter().map(|x| v(&x.abilities) + x.abilities.iter().map(|a| a.name.capacity()).sum::<usize>()).sum();
+    let abilities: usize = s
+        .iter()
+        .map(|x| v(&x.abilities) + x.abilities.iter().map(|a| a.name.capacity()).sum::<usize>())
+        .sum();
     let zips: usize = s.iter().map(|x| v(&x.zip_teams)).sum();
     let tr_n: usize = s.iter().map(|x| x.troopers.len()).sum();
-    println!("obs seconds {} (Sample {} B, HeroObs {} B, TrooperObs {} B, ObjObs {} B)", s.len(), size_of::<mapcro_replay::derive::Sample>(), size_of::<mapcro_replay::derive::HeroObs>(), size_of::<mapcro_replay::derive::TrooperObs>(), size_of::<mapcro_replay::derive::ObjObs>());
+    println!(
+        "obs seconds {} (Sample {} B, HeroObs {} B, TrooperObs {} B, ObjObs {} B)",
+        s.len(),
+        size_of::<mapcro_replay::derive::Sample>(),
+        size_of::<mapcro_replay::derive::HeroObs>(),
+        size_of::<mapcro_replay::derive::TrooperObs>(),
+        size_of::<mapcro_replay::derive::ObjObs>()
+    );
     println!("  seconds vec   {}", mb(v(s)));
     println!("  heroes        {}", mb(heroes));
     println!("  objectives    {}", mb(objectives));
-    println!("  troopers      {} ({tr_n} rows, {:.0}/s)", mb(troopers), tr_n as f64 / s.len().max(1) as f64);
+    println!(
+        "  troopers      {} ({tr_n} rows, {:.0}/s)",
+        mb(troopers),
+        tr_n as f64 / s.len().max(1) as f64
+    );
     println!("  powerups      {}", mb(powerups));
     println!("  abilities     {}", mb(abilities));
     println!("  zip_teams     {}", mb(zips));
     let cs: usize = o.camp_slots.iter().map(|c| v(&c.changes)).sum::<usize>() + v(&o.camp_slots);
-    println!("  events: zip_nodes {} camps {} urn {} buffs {} heals {} crates {} rejuv {} koth {} vision {} ({} rows)", mb(v(&o.zip_nodes)), mb(cs), mb(v(&o.urn)), mb(v(&o.buffs)), mb(v(&o.heals)), mb(v(&o.crates)), mb(v(&o.rejuv) + v(&o.rejuv_counts)), mb(v(&o.koth)), mb(v(&o.vision)), o.vision.len());
+    println!(
+        "  events: zip_nodes {} camps {} urn {} buffs {} heals {} crates {} rejuv {} koth {} vision {} ({} rows)",
+        mb(v(&o.zip_nodes)),
+        mb(cs),
+        mb(v(&o.urn)),
+        mb(v(&o.buffs)),
+        mb(v(&o.heals)),
+        mb(v(&o.crates)),
+        mb(v(&o.rejuv) + v(&o.rejuv_counts)),
+        mb(v(&o.koth)),
+        mb(v(&o.vision)),
+        o.vision.len()
+    );
     let d = &o.hero_data;
     println!(
         "  hero_data: items {} sells {} levels {} casts {} charges {} cc {} effects {} ({} rows) applied {} ({} rows) damage {} ({} rows) height {} zip {}",
@@ -159,11 +198,20 @@ fn boon_run(parser: boon::Parser) {
                 ents = ents.max(ctx.entities().iter().count());
                 events += ev.len();
                 max_tick_events = max_tick_events.max(ev.iter().map(|e| e.payload.len()).sum());
-                tables = tables.max(ctx.string_tables().tables().iter().map(|t| t.entries().len()).sum());
+                tables = tables.max(
+                    ctx.string_tables()
+                        .tables()
+                        .iter()
+                        .map(|t| t.entries().len())
+                        .sum(),
+                );
             })
             .expect("run")
     });
-    println!("entities max {ents}  events {events}  largest tick's event payloads {}  string-table entries max {tables}", mb(max_tick_events));
+    println!(
+        "entities max {ents}  events {events}  largest tick's event payloads {}  string-table entries max {tables}",
+        mb(max_tick_events)
+    );
 }
 
 /// Entity state by class (fields held, at the tick with the most), and boon's modifier table
@@ -178,43 +226,94 @@ fn state(path: &std::path::Path, filtered: bool) {
     let (mut mods_max, mut mods_cap, mut changes) = (0usize, 0usize, 0usize);
     let mut tick = 0;
     // `filtered`: the worker's property filter (parse.rs `observe`), else every field.
-    let origin = ["CBodyComponent.m_skeletonInstance.m_vecOrigin", "CBodyComponent"].into_iter().flat_map(|o| ["m_cellX", "m_cellY", "m_cellZ", "m_vecX", "m_vecY", "m_vecZ"].map(|c| format!("{o}.{c}")));
+    let origin = [
+        "CBodyComponent.m_skeletonInstance.m_vecOrigin",
+        "CBodyComponent",
+    ]
+    .into_iter()
+    .flat_map(|o| {
+        [
+            "m_cellX", "m_cellY", "m_cellZ", "m_vecX", "m_vecY", "m_vecZ",
+        ]
+        .map(|c| format!("{o}.{c}"))
+    });
     let origin: Vec<String> = origin.collect();
-    let with = |f: &[&str]| -> Vec<String> { origin.iter().cloned().chain(f.iter().map(|x| (*x).to_owned())).collect() };
-    let kept = [("CNPC_Trooper", with(&["m_iHealth", "m_iMaxHealth", "m_lifeState", "m_iTeamNum", "m_iLane"])), ("CCitadel_BreakableProp", with(&["m_nSubclassID"])), ("CCitadelZipLineNode", with(&["m_iTeamNum", "m_iPrimaryLane"]))];
-    let kept: Vec<(&str, Vec<&str>)> = kept.iter().map(|(c, f)| (*c, f.iter().map(String::as_str).collect())).collect();
-    let properties: Vec<(&str, &[&str])> = if filtered { kept.iter().map(|(c, f)| (*c, f.as_slice())).collect() } else { Vec::new() };
+    let with = |f: &[&str]| -> Vec<String> {
+        origin
+            .iter()
+            .cloned()
+            .chain(f.iter().map(|x| (*x).to_owned()))
+            .collect()
+    };
+    let kept = [
+        (
+            "CNPC_Trooper",
+            with(&[
+                "m_iHealth",
+                "m_iMaxHealth",
+                "m_lifeState",
+                "m_iTeamNum",
+                "m_iLane",
+            ]),
+        ),
+        ("CCitadel_BreakableProp", with(&["m_nSubclassID"])),
+        (
+            "CCitadelZipLineNode",
+            with(&["m_iTeamNum", "m_iPrimaryLane"]),
+        ),
+    ];
+    let kept: Vec<(&str, Vec<&str>)> = kept
+        .iter()
+        .map(|(c, f)| (*c, f.iter().map(String::as_str).collect()))
+        .collect();
+    let properties: Vec<(&str, &[&str])> = if filtered {
+        kept.iter().map(|(c, f)| (*c, f.as_slice())).collect()
+    } else {
+        Vec::new()
+    };
     parser
-        .run_to_end_with_properties(&set, &properties, Some(&HashSet::from([300, 309, 350, 360, 365])), |ctx, _| {
-            changes += mods.update(ctx).len();
-            mods_max = mods_max.max(mods.entries().len());
-            mods_cap = mods_cap.max(mods.entries().capacity());
-            tick += 1;
-            if tick % 640 != 0 {
-                return;
-            }
-            let mut by: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
-            let mut total = 0;
-            for (_, e) in ctx.entities().iter() {
-                let b = e.fields.capacity() * field;
-                total += b;
-                let x = by.entry(e.class_name.to_string()).or_default();
-                x.0 += 1;
-                x.1 += b;
-            }
-            if total > best.0 {
-                best = (total, by);
-            }
-        })
+        .run_to_end_with_properties(
+            &set,
+            &properties,
+            Some(&HashSet::from([300, 309, 350, 360, 365])),
+            |ctx, _| {
+                changes += mods.update(ctx).len();
+                mods_max = mods_max.max(mods.entries().len());
+                mods_cap = mods_cap.max(mods.entries().capacity());
+                tick += 1;
+                if tick % 640 != 0 {
+                    return;
+                }
+                let mut by: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
+                let mut total = 0;
+                for (_, e) in ctx.entities().iter() {
+                    let b = e.fields.capacity() * field;
+                    total += b;
+                    let x = by.entry(e.class_name.to_string()).or_default();
+                    x.0 += 1;
+                    x.1 += b;
+                }
+                if total > best.0 {
+                    best = (total, by);
+                }
+            },
+        )
         .expect("run");
-    println!("entity field maps at their largest: {} ((u64, FieldValue) slot {} B)", mb(best.0), field - 1);
+    println!(
+        "entity field maps at their largest: {} ((u64, FieldValue) slot {} B)",
+        mb(best.0),
+        field - 1
+    );
     let mut rows: Vec<_> = best.1.into_iter().collect();
     rows.sort_by_key(|(_, (_, b))| std::cmp::Reverse(*b));
     for (c, (n, b)) in rows.iter().take(14) {
         println!("  {c:<36} {n:>5} entities  {:>8}", mb(*b));
     }
     let entry = size_of::<(u32, boon_proto::proto::CModifierTableEntry)>();
-    println!("modifier state: {changes} changes, at most {mods_max} live entries, capacity {mods_cap} × {entry} B = {}", mb(mods_cap * (entry + 1)));
+    println!(
+        "modifier state: {changes} changes, at most {mods_max} live entries, capacity {mods_cap} × {entry} B = {}",
+        mb(mods_cap * (entry + 1))
+    );
 }
 
 /// A raw varint from a reader, with its bytes appended to `raw`.
@@ -239,7 +338,8 @@ fn read_varint(r: &mut impl std::io::Read, raw: &mut Vec<u8>) -> Option<u32> {
 /// events kept) and given once, with the next stretch's restored state and both sets of events.
 fn spliced(path: &std::path::Path) -> mapcro_replay::derive::Obs {
     use std::io::Read;
-    let mut r = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path).expect("open"));
+    let mut r =
+        std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path).expect("open"));
     let mut head = [0u8; 16];
     r.read_exact(&mut head).expect("head");
     let mut signon = head.to_vec();
@@ -260,55 +360,73 @@ fn spliced(path: &std::path::Path) -> mapcro_replay::derive::Obs {
     }
     let first = boon::Parser::from_bytes(signon.clone());
     let fh = first.file_header().expect("file header");
-    let build = mapcro_replay::content_build(&fh.game_directory.unwrap_or_default()).expect("build");
+    let build =
+        mapcro_replay::content_build(&fh.game_directory.unwrap_or_default()).expect("build");
     let server_start = fh.server_start_tick.unwrap_or(0).max(0);
     let ability = mapcro_replay::parse_hero::ability_classes(&first);
     drop(first);
     let mut largest = 0usize;
     let mut segments = 0usize;
-    let obs = mapcro_replay::parse::observe_with(0, build, server_start, &ability, |classes, properties, events, on_tick| {
-        let mut buf = signon.clone();
-        let mut held: Option<(i32, Vec<boon::GameEvent>)> = None;
-        let mut play = |buf: Vec<u8>, until: Option<i32>, held: &mut Option<(i32, Vec<boon::GameEvent>)>| {
-            largest = largest.max(buf.len());
-            segments += 1;
-            let p = boon::Parser::from_bytes(buf);
-            p.run_to_end_with_properties(classes, properties, Some(events), |ctx, ev| {
-                if Some(ctx.tick()) == until {
-                    *held = Some((ctx.tick(), ev.to_vec()));
-                    return;
+    let obs = mapcro_replay::parse::observe_with(
+        0,
+        build,
+        server_start,
+        &ability,
+        |classes, properties, events, on_tick| {
+            let mut buf = signon.clone();
+            let mut held: Option<(i32, Vec<boon::GameEvent>)> = None;
+            let mut play =
+                |buf: Vec<u8>,
+                 until: Option<i32>,
+                 held: &mut Option<(i32, Vec<boon::GameEvent>)>| {
+                    largest = largest.max(buf.len());
+                    segments += 1;
+                    let p = boon::Parser::from_bytes(buf);
+                    p.run_to_end_with_properties(classes, properties, Some(events), |ctx, ev| {
+                        if Some(ctx.tick()) == until {
+                            *held = Some((ctx.tick(), ev.to_vec()));
+                            return;
+                        }
+                        match held.take() {
+                            Some((t, mut before)) if t == ctx.tick() => {
+                                before.extend_from_slice(ev);
+                                on_tick(ctx, &before);
+                            }
+                            Some((_, before)) => {
+                                panic!("a held tick ({} events) wasn't resumed", before.len())
+                            }
+                            None => on_tick(ctx, ev),
+                        }
+                    })
+                    .expect("segment");
+                };
+            loop {
+                let mut raw = Vec::new();
+                let Some(cmd) = read_varint(&mut r, &mut raw) else {
+                    break;
+                };
+                let tick = read_varint(&mut r, &mut raw).expect("tick") as i32;
+                let size = read_varint(&mut r, &mut raw).expect("size") as usize;
+                let cmd = cmd & !64;
+                if cmd == 13 && buf.len() > signon.len() {
+                    play(
+                        std::mem::replace(&mut buf, signon.clone()),
+                        Some(tick),
+                        &mut held,
+                    );
                 }
-                match held.take() {
-                    Some((t, mut before)) if t == ctx.tick() => {
-                        before.extend_from_slice(ev);
-                        on_tick(ctx, &before);
-                    }
-                    Some((_, before)) => panic!("a held tick ({} events) wasn't resumed", before.len()),
-                    None => on_tick(ctx, ev),
+                buf.extend_from_slice(&raw);
+                let at = buf.len();
+                buf.resize(at + size, 0);
+                r.read_exact(&mut buf[at..]).expect("body");
+                if cmd == 0 {
+                    break;
                 }
-            })
-            .expect("segment");
-        };
-        loop {
-            let mut raw = Vec::new();
-            let Some(cmd) = read_varint(&mut r, &mut raw) else { break };
-            let tick = read_varint(&mut r, &mut raw).expect("tick") as i32;
-            let size = read_varint(&mut r, &mut raw).expect("size") as usize;
-            let cmd = cmd & !64;
-            if cmd == 13 && buf.len() > signon.len() {
-                play(std::mem::replace(&mut buf, signon.clone()), Some(tick), &mut held);
             }
-            buf.extend_from_slice(&raw);
-            let at = buf.len();
-            buf.resize(at + size, 0);
-            r.read_exact(&mut buf[at..]).expect("body");
-            if cmd == 0 {
-                break;
-            }
-        }
-        play(buf, None, &mut held);
-        Ok(())
-    })
+            play(buf, None, &mut held);
+            Ok(())
+        },
+    )
     .expect("observe");
     println!("spliced: {segments} stretches, the largest {}", mb(largest));
     obs
@@ -326,18 +444,35 @@ fn census(path: &std::path::Path) {
     }
     println!("commands {}", msgs.len());
     // What sits either side of a full packet (a segment boundary for a spliced read).
-    for (i, m) in msgs.iter().enumerate().filter(|(_, m)| m.cmd == 13).skip(1).take(3) {
-        let around: Vec<String> = msgs[i.saturating_sub(2)..(i + 3).min(msgs.len())].iter().map(|m| format!("{}@{}", m.cmd, m.tick)).collect();
+    for (i, m) in msgs
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.cmd == 13)
+        .skip(1)
+        .take(3)
+    {
+        let around: Vec<String> = msgs[i.saturating_sub(2)..(i + 3).min(msgs.len())]
+            .iter()
+            .map(|m| format!("{}@{}", m.cmd, m.tick))
+            .collect();
         println!("  full packet at tick {}: {}", m.tick, around.join(" "));
     }
     for (cmd, (n, total, max)) in by {
-        println!("  cmd {cmd:>2}: {n:>7}  {:>9}  largest {}", mb(total as usize), mb(max as usize));
+        println!(
+            "  cmd {cmd:>2}: {n:>7}  {:>9}  largest {}",
+            mb(total as usize),
+            mb(max as usize)
+        );
     }
     // The largest decompressed body (boon's per-command scratch).
     let data = std::fs::read(path).expect("read");
     let mut max_out = 0usize;
     for m in msgs.iter().filter(|m| m.compressed) {
-        let hdr = 1 + varint_len(m.tick as u32) + varint_len(m.body_size) + varint_len((m.cmd as u32) | 64) - 1;
+        let hdr = 1
+            + varint_len(m.tick as u32)
+            + varint_len(m.body_size)
+            + varint_len((m.cmd as u32) | 64)
+            - 1;
         let at = m.offset + hdr;
         if let Ok(n) = snap::raw::decompress_len(&data[at..at + m.body_size as usize]) {
             max_out = max_out.max(n);
@@ -368,10 +503,16 @@ fn main() {
     let t = Instant::now();
     match mode {
         "full" | "full-mapped" => {
-            let observe = if mode == "full" { mapcro_replay::parse::observe } else { mapcro_replay::parse::observe_mapped };
+            let observe = if mode == "full" {
+                mapcro_replay::parse::observe
+            } else {
+                mapcro_replay::parse::observe_mapped
+            };
             let obs = phase("observe", || observe(&path, 0).expect("observe"));
             obs_sizes(&obs);
-            let tl = phase("derive", || mapcro_replay::derive::derive(&obs, mapcro_replay::map::current()).expect("derive"));
+            let tl = phase("derive", || {
+                mapcro_replay::derive::derive(&obs, mapcro_replay::map::current()).expect("derive")
+            });
             let bytes = phase("serialise", || serde_json::to_vec(&tl).expect("json"));
             println!("timeline json {}", mb(bytes.len()));
             if let Some(out) = args.get(3) {
@@ -380,12 +521,17 @@ fn main() {
             drop(tl);
             drop(obs);
         }
-        "boon" => boon_run(phase("from_file", || boon::Parser::from_file(&path).expect("open"))),
-        "bytes" => boon_run(phase("read+from_bytes", || boon::Parser::from_bytes(std::fs::read(&path).expect("read")))),
+        "boon" => boon_run(phase("from_file", || {
+            boon::Parser::from_file(&path).expect("open")
+        })),
+        "bytes" => boon_run(phase("read+from_bytes", || {
+            boon::Parser::from_bytes(std::fs::read(&path).expect("read"))
+        })),
         "census" => census(&path),
         "spliced" => {
             let obs = phase("spliced observe", || spliced(&path));
-            let tl = mapcro_replay::derive::derive(&obs, mapcro_replay::map::current()).expect("derive");
+            let tl =
+                mapcro_replay::derive::derive(&obs, mapcro_replay::map::current()).expect("derive");
             let bytes = serde_json::to_vec(&tl).expect("json");
             if let Some(out) = args.get(3) {
                 std::fs::write(out, &bytes).expect("write");
@@ -393,7 +539,9 @@ fn main() {
         }
         "state" => state(&path, false),
         "state-filtered" => state(&path, true),
-        _ => panic!("mode: full | full-mapped | boon | bytes | census | spliced | state | state-filtered"),
+        _ => panic!(
+            "mode: full | full-mapped | boon | bytes | census | spliced | state | state-filtered"
+        ),
     }
     STOP.store(true, Relaxed);
     let _ = sampler.join();

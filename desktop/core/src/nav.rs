@@ -44,7 +44,11 @@ mod tests {
 
     #[test]
     fn the_sites_own_pages_stay_in_the_window() {
-        for u in ["https://mapcro.dmgdeadlock.com/", "https://mapcro.dmgdeadlock.com/b/abc#token", "https://mapcro.dmgdeadlock.com:443/x?y=1"] {
+        for u in [
+            "https://mapcro.dmgdeadlock.com/",
+            "https://mapcro.dmgdeadlock.com/b/abc#token",
+            "https://mapcro.dmgdeadlock.com:443/x?y=1",
+        ] {
             assert_eq!(route_str(u, &site()), Route::App, "{u}");
         }
         // A debug build's dev server is its own site.
@@ -69,7 +73,16 @@ mod tests {
 
     #[test]
     fn other_schemes_and_junk_are_dropped() {
-        for u in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,hi", "about:blank", "mapcro://b/x#y", "ms-settings:", "", "not a url"] {
+        for u in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "about:blank",
+            "mapcro://b/x#y",
+            "ms-settings:",
+            "",
+            "not a url",
+        ] {
             assert_eq!(route_str(u, &site()), Route::Drop, "{u}");
         }
     }

@@ -84,7 +84,9 @@ pub fn encode(json: &[u8]) -> (Codec, Vec<u8>) {
 /// Decode a stored row back to its JSON, refusing anything that would decode past `limit`.
 pub fn decode(codec: Codec, stored: &[u8], limit: usize) -> Result<Vec<u8>, CodecError> {
     match codec {
-        Codec::Json if stored.len() > limit => Err(CodecError::TooLarge(stored.len() as u64, limit)),
+        Codec::Json if stored.len() > limit => {
+            Err(CodecError::TooLarge(stored.len() as u64, limit))
+        }
         Codec::Json => Ok(stored.to_vec()),
         Codec::ZstdV1 => {
             let mut frame = Vec::with_capacity(MAGIC.len() + stored.len());
@@ -100,10 +102,16 @@ pub fn decode(codec: Codec, stored: &[u8], limit: usize) -> Result<Vec<u8>, Code
             let out = DECOMPRESSOR.with(|cell| {
                 let mut cell = cell.borrow_mut();
                 if cell.is_none() {
-                    *cell = Some(zstd::bulk::Decompressor::with_dictionary(DICT_V1).map_err(|e| CodecError::Corrupt(e.to_string()))?);
+                    *cell = Some(
+                        zstd::bulk::Decompressor::with_dictionary(DICT_V1)
+                            .map_err(|e| CodecError::Corrupt(e.to_string()))?,
+                    );
                 }
-                let d = cell.as_mut().ok_or_else(|| CodecError::Corrupt("no decompressor".into()))?;
-                d.decompress(&frame, size as usize).map_err(|e| CodecError::Corrupt(e.to_string()))
+                let d = cell
+                    .as_mut()
+                    .ok_or_else(|| CodecError::Corrupt("no decompressor".into()))?;
+                d.decompress(&frame, size as usize)
+                    .map_err(|e| CodecError::Corrupt(e.to_string()))
             })?;
             if out.len() as u64 != size {
                 return Err(CodecError::Corrupt("content size mismatch".into()));
@@ -122,7 +130,12 @@ mod tests {
         let tx = br#"{"client":"0123456789abcdef0123456789abcdef","cseq":7,"kind":"Edit","ops":[{"Set":{"id":"00000000000000000000000000000001","value":{"PlayerPos":{"x":120,"y":-3400}}}}]}"#;
         let (codec, stored) = encode(tx);
         assert_eq!(codec, Codec::ZstdV1);
-        assert!(stored.len() < tx.len() / 2, "{} of {}", stored.len(), tx.len());
+        assert!(
+            stored.len() < tx.len() / 2,
+            "{} of {}",
+            stored.len(),
+            tx.len()
+        );
         assert_eq!(decode(codec, &stored, 1 << 16).expect("decodes"), tx);
         // Two bytes don't compress: stored as JSON.
         assert_eq!(encode(b"{}"), (Codec::Json, b"{}".to_vec()));
@@ -132,7 +145,10 @@ mod tests {
     fn decoding_is_bounded_and_rejects_garbage() {
         let big = format!(r#"{{"text":"{}"}}"#, "a".repeat(10_000));
         let (codec, stored) = encode(big.as_bytes());
-        assert!(matches!(decode(codec, &stored, 1000), Err(CodecError::TooLarge(..))));
+        assert!(matches!(
+            decode(codec, &stored, 1000),
+            Err(CodecError::TooLarge(..))
+        ));
         assert!(decode(Codec::ZstdV1, b"not a frame", 1000).is_err());
         assert!(Codec::parse("zstd-v9").is_err());
     }

@@ -28,10 +28,7 @@ const ENTITIES: &str = "maps/dl_midtown/entities/default_ents.vents_c";
 fn hero_tree() -> T {
     T::Object(vec![
         ("generic_data_type", T::Str("CitadelHeroData_t".into())),
-        (
-            "hero_base",
-            T::Object(vec![("m_HeroID", T::Int(0))]),
-        ),
+        ("hero_base", T::Object(vec![("m_HeroID", T::Int(0))])),
         (
             "hero_test",
             T::Object(vec![
@@ -123,11 +120,7 @@ fn entity_tree() -> T {
                             ("lane_number", T::Str("1".into())),
                             (
                                 "origin",
-                                T::Array(vec![
-                                    T::Double(0.0),
-                                    T::Double(0.0),
-                                    T::Double(0.0),
-                                ]),
+                                T::Array(vec![T::Double(0.0), T::Double(0.0), T::Double(0.0)]),
                             ),
                             ("hammeruniqueid", T::Str("p1".into())),
                         ]),
@@ -143,11 +136,7 @@ fn entity_tree() -> T {
                             ("path_Index", T::Str("0".into())),
                             (
                                 "origin",
-                                T::Array(vec![
-                                    T::Double(0.0),
-                                    T::Double(0.0),
-                                    T::Double(0.0),
-                                ]),
+                                T::Array(vec![T::Double(0.0), T::Double(0.0), T::Double(0.0)]),
                             ),
                             ("hammeruniqueid", T::Str("n1".into())),
                         ]),
@@ -245,26 +234,38 @@ fn entity_tree() -> T {
                 record(vec![
                     ("classname", T::Str("citadel_pickup_spawner".into())),
                     ("origin", xyz(1792.0, -1152.0, 1112.0)),
-                    ("subclass_name", T::Str("citadel_pickup_floating_health".into())),
+                    (
+                        "subclass_name",
+                        T::Str("citadel_pickup_floating_health".into()),
+                    ),
                     ("hammeruniqueid", T::Str("h1".into())),
                 ]),
                 record(vec![
                     ("classname", T::Str("citadel_pickup_spawner".into())),
                     ("origin", xyz(1000.0, 1000.0, 0.0)),
-                    ("subclass_name", T::Str("citadel_pickup_something_else".into())),
+                    (
+                        "subclass_name",
+                        T::Str("citadel_pickup_something_else".into()),
+                    ),
                     ("hammeruniqueid", T::Str("h2".into())),
                 ]),
                 // A tough ("heavy") crate, and a wooden crate of the same class that isn't drawn.
                 record(vec![
                     ("classname", T::Str("citadel_breakable_prop".into())),
                     ("origin", xyz(3480.0, 1112.0, 320.0)),
-                    ("subclass_name", T::Str("citadel_breakable_prop_tough_crate".into())),
+                    (
+                        "subclass_name",
+                        T::Str("citadel_breakable_prop_tough_crate".into()),
+                    ),
                     ("hammeruniqueid", T::Str("c1".into())),
                 ]),
                 record(vec![
                     ("classname", T::Str("citadel_breakable_prop".into())),
                     ("origin", xyz(1424.0, -408.0, -640.0)),
-                    ("subclass_name", T::Str("citadel_breakable_prop_wooden_crate".into())),
+                    (
+                        "subclass_name",
+                        T::Str("citadel_breakable_prop_wooden_crate".into()),
+                    ),
                     ("hammeruniqueid", T::Str("c2".into())),
                 ]),
             ]),
@@ -274,7 +275,10 @@ fn entity_tree() -> T {
 
 /// One entity-lump record (`keyValues3Data.values`).
 fn record(fields: Vec<(&'static str, T)>) -> T {
-    T::Object(vec![("keyValues3Data", T::Object(vec![("values", T::Object(fields))]))])
+    T::Object(vec![(
+        "keyValues3Data",
+        T::Object(vec![("values", T::Object(fields))]),
+    )])
 }
 
 fn xyz(x: f64, y: f64, z: f64) -> T {
@@ -304,10 +308,7 @@ fn extraction_entries() -> Vec<FixtureEntry> {
 #[test]
 fn vpk_round_trip_and_png() {
     let (bgra, rgba) = known_pixels();
-    let fixture = build_fixture(
-        &[FixtureEntry::new(HERO, build_vtex(4, 2, 28, &bgra))],
-        &[],
-    );
+    let fixture = build_fixture(&[FixtureEntry::new(HERO, build_vtex(4, 2, 28, &bgra))], &[]);
 
     let game = GameDir::new(&fixture.game).expect("game dir");
     let vpk = Vpk::open(&game, "pak01_dir.vpk").expect("open vpk");
@@ -349,10 +350,7 @@ fn corrupted_crc_is_detected() {
 
 #[test]
 fn path_traversal_is_refused() {
-    let fixture = build_fixture(
-        &[FixtureEntry::new("../evil.vtex_c", vec![0u8; 16])],
-        &[],
-    );
+    let fixture = build_fixture(&[FixtureEntry::new("../evil.vtex_c", vec![0u8; 16])], &[]);
 
     let game = GameDir::new(&fixture.game).expect("game dir");
     let error = Vpk::open(&game, "pak01_dir.vpk").expect_err("traversal entry must fail");
@@ -499,40 +497,90 @@ fn extract_writes_pack_and_blobs() {
     assert_eq!(heroes[0]["hero_id"].as_u64(), Some(7));
     assert_eq!(heroes[0]["class_name"].as_str(), Some("hero_test"));
     assert_eq!(heroes[0]["name"].as_str(), Some("Test Hero"));
-    assert_eq!(heroes[0]["dev_state"].as_str(), Some("EHeroDevState_Release"));
+    assert_eq!(
+        heroes[0]["dev_state"].as_str(),
+        Some("EHeroDevState_Release")
+    );
     assert_eq!(heroes[0]["disabled"].as_bool(), Some(false));
     assert_eq!(heroes[0]["minimap_blob"].as_str(), Some("heroes/7"));
     assert_eq!(heroes[0]["topbar_blob"].as_str(), Some("topbar/heroes/7"));
-    assert_eq!(heroes[0]["card_blob"].as_str(), Some("topbar/heroes/7_card"));
+    assert_eq!(
+        heroes[0]["card_blob"].as_str(),
+        Some("topbar/heroes/7_card")
+    );
 
     let entities = pack["entities"].as_array().expect("entities");
     assert_eq!(entities.len(), 9);
-    let by = |key: &str| entities.iter().find(|e| e["key"] == key).unwrap_or_else(|| panic!("no {key}"));
+    let by = |key: &str| {
+        entities
+            .iter()
+            .find(|e| e["key"] == key)
+            .unwrap_or_else(|| panic!("no {key}"))
+    };
     assert_eq!(by("patron:amber:lane1:1")["kind"].as_str(), Some("patron"));
     // The Soul Urn's delivery point, a neutral site on the nearest lane.
-    assert_eq!(by("urn:neutral:lane1:1")["world"][0].as_f64(), Some(-6592.0));
+    assert_eq!(
+        by("urn:neutral:lane1:1")["world"][0].as_f64(),
+        Some(-6592.0)
+    );
     // Camps carry their tier where the map gives one, and nothing otherwise.
-    let camps: Vec<(&str, Option<&str>)> =
-        entities.iter().filter(|e| e["kind"] == "camp").map(|e| (e["src"]["targetname"].as_str().unwrap_or(""), e["tier"].as_str())).collect();
+    let camps: Vec<(&str, Option<&str>)> = entities
+        .iter()
+        .filter(|e| e["kind"] == "camp")
+        .map(|e| {
+            (
+                e["src"]["targetname"].as_str().unwrap_or(""),
+                e["tier"].as_str(),
+            )
+        })
+        .collect();
     assert_eq!(camps.len(), 2);
-    assert!(camps.contains(&("[PR#]1380394_chinatown_bell_1", Some("vaults"))), "{camps:?}");
+    assert!(
+        camps.contains(&("[PR#]1380394_chinatown_bell_1", Some("vaults"))),
+        "{camps:?}"
+    );
     assert!(camps.contains(&("[PR#]plain_camp", None)), "{camps:?}");
-    assert!(by("urn:neutral:lane1:1").get("tier").is_none(), "only camps carry a tier");
+    assert!(
+        by("urn:neutral:lane1:1").get("tier").is_none(),
+        "only camps carry a tier"
+    );
     // The lane shop, not the base's; the teleporter with where it lets out; the healing pickup
     // and not the other spawner; the tough crate and not the wooden one.
     let furniture: Vec<(&str, &str)> = entities
         .iter()
-        .filter(|e| ["shop", "teleporter", "heal", "tough_crate"].contains(&e["kind"].as_str().unwrap_or("")))
-        .map(|e| (e["kind"].as_str().unwrap_or(""), e["src"]["hammeruniqueid"].as_str().unwrap_or("")))
+        .filter(|e| {
+            ["shop", "teleporter", "heal", "tough_crate"]
+                .contains(&e["kind"].as_str().unwrap_or(""))
+        })
+        .map(|e| {
+            (
+                e["kind"].as_str().unwrap_or(""),
+                e["src"]["hammeruniqueid"].as_str().unwrap_or(""),
+            )
+        })
         .collect();
-    assert_eq!(furniture, [("heal", "h1"), ("shop", "s1"), ("teleporter", "t1"), ("tough_crate", "c1")]);
+    assert_eq!(
+        furniture,
+        [
+            ("heal", "h1"),
+            ("shop", "s1"),
+            ("teleporter", "t1"),
+            ("tough_crate", "c1")
+        ]
+    );
     let shop = entities.iter().find(|e| e["kind"] == "shop").expect("shop");
     assert_eq!(shop["team"].as_str(), Some("amber"));
-    let tele = entities.iter().find(|e| e["kind"] == "teleporter").expect("teleporter");
+    let tele = entities
+        .iter()
+        .find(|e| e["kind"] == "teleporter")
+        .expect("teleporter");
     assert_eq!(tele["exit"], serde_json::json!([3904.0, -1664.0, -144.0]));
     assert!(shop.get("exit").is_none(), "only teleporters carry an exit");
     assert_eq!(
-        by("zipline:neutral:lane1:1")["nodes"].as_array().expect("nodes").len(),
+        by("zipline:neutral:lane1:1")["nodes"]
+            .as_array()
+            .expect("nodes")
+            .len(),
         1,
         "zipline node was not joined"
     );
@@ -557,7 +605,10 @@ fn extract_writes_pack_and_blobs() {
 
     assert_eq!(pack["icons"].as_array().expect("icons").len(), 3);
     assert_eq!(
-        pack["icons_skipped"].as_array().expect("icons_skipped").len(),
+        pack["icons_skipped"]
+            .as_array()
+            .expect("icons_skipped")
+            .len(),
         0
     );
     assert_eq!(
@@ -1141,47 +1192,120 @@ fn real_install() {
             .expect("parse pack");
     assert!(pack["heroes"].as_array().expect("heroes").len() > 40);
     assert!(pack["entities"].as_array().expect("entities").len() > 100);
-    let powerups: Vec<&serde_json::Value> =
-        pack["entities"].as_array().expect("entities").iter().filter(|e| e["kind"] == "powerup").collect();
+    let powerups: Vec<&serde_json::Value> = pack["entities"]
+        .as_array()
+        .expect("entities")
+        .iter()
+        .filter(|e| e["kind"] == "powerup")
+        .collect();
     assert_eq!(powerups.len(), 2, "two mirrored powerup spawners");
-    let urns: Vec<&str> =
-        pack["entities"].as_array().expect("entities").iter().filter(|e| e["kind"] == "urn").filter_map(|e| e["key"].as_str()).collect();
-    assert_eq!(urns, ["urn:neutral:lane1:1", "urn:neutral:lane6:1"], "the Soul Urn's two delivery points, west and east");
+    let urns: Vec<&str> = pack["entities"]
+        .as_array()
+        .expect("entities")
+        .iter()
+        .filter(|e| e["kind"] == "urn")
+        .filter_map(|e| e["key"].as_str())
+        .collect();
+    assert_eq!(
+        urns,
+        ["urn:neutral:lane1:1", "urn:neutral:lane6:1"],
+        "the Soul Urn's two delivery points, west and east"
+    );
     // Every camp carries the game's tier (docs/research/map-objectives-audit.md): 51 camps and
     // the mid boss's own, with all 11 Sinner's Sacrifice camps as vaults whatever their names.
     let mut tiers = std::collections::BTreeMap::new();
     let mut vaults = Vec::new();
-    for e in pack["entities"].as_array().expect("entities").iter().filter(|e| e["kind"] == "camp") {
+    for e in pack["entities"]
+        .as_array()
+        .expect("entities")
+        .iter()
+        .filter(|e| e["kind"] == "camp")
+    {
         let tier = e["tier"].as_str().expect("every camp has a tier");
         *tiers.entry(tier).or_insert(0) += 1;
         if tier == "vaults" {
-            vaults.push(e["src"]["targetname"].as_str().unwrap_or("").trim_start_matches("[PR#]"));
+            vaults.push(
+                e["src"]["targetname"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim_start_matches("[PR#]"),
+            );
         }
     }
-    assert_eq!(tiers, [("medium", 24), ("midboss", 1), ("strong", 12), ("vaults", 11), ("weak", 4)].into_iter().collect());
-    for name in ["1380394_chinatown_bell_1", "theater_balcony_camp", "slums_garage_up_camp", "drug_store_camp", "hotel_01_camp"] {
-        assert!(vaults.contains(&name), "{name} is a Sinner's Sacrifice camp: {vaults:?}");
+    assert_eq!(
+        tiers,
+        [
+            ("medium", 24),
+            ("midboss", 1),
+            ("strong", 12),
+            ("vaults", 11),
+            ("weak", 4)
+        ]
+        .into_iter()
+        .collect()
+    );
+    for name in [
+        "1380394_chinatown_bell_1",
+        "theater_balcony_camp",
+        "slums_garage_up_camp",
+        "drug_store_camp",
+        "hotel_01_camp",
+    ] {
+        assert!(
+            vaults.contains(&name),
+            "{name} is a Sinner's Sacrifice camp: {vaults:?}"
+        );
     }
     // Map furniture (docs/research/map-objectives-audit.md): 8 shops (3 lane shops a team and the
     // 2 secret shops; the base's own isn't drawn), 4 teleporters in 2 two-way pairs, each letting
     // out beside the other end, 36 healing pickups and 78 tough crates.
-    let of = |kind: &str| -> Vec<&serde_json::Value> { pack["entities"].as_array().expect("entities").iter().filter(|e| e["kind"] == kind).collect() };
+    let of = |kind: &str| -> Vec<&serde_json::Value> {
+        pack["entities"]
+            .as_array()
+            .expect("entities")
+            .iter()
+            .filter(|e| e["kind"] == kind)
+            .collect()
+    };
     let mut shops = std::collections::BTreeMap::new();
     for e in of("shop") {
         *shops.entry(e["team"].as_str().expect("team")).or_insert(0) += 1;
     }
-    assert_eq!(shops, [("amber", 3), ("neutral", 2), ("sapphire", 3)].into_iter().collect());
+    assert_eq!(
+        shops,
+        [("amber", 3), ("neutral", 2), ("sapphire", 3)]
+            .into_iter()
+            .collect()
+    );
     let teleporters = of("teleporter");
     assert_eq!(teleporters.len(), 4);
     let xy = |v: &serde_json::Value| (v[0].as_f64().expect("x"), v[1].as_f64().expect("y"));
     for t in &teleporters {
         let (ex, ey) = xy(&t["exit"]);
-        let other: Vec<&&serde_json::Value> = teleporters.iter().filter(|o| { let (x, y) = xy(&o["world"]); (x - ex).hypot(y - ey) < 200.0 }).collect();
-        assert_eq!(other.len(), 1, "{} lets out beside exactly one other end", t["key"]);
-        assert_ne!(other[0]["key"], t["key"], "a teleporter doesn't let out at itself");
+        let other: Vec<&&serde_json::Value> = teleporters
+            .iter()
+            .filter(|o| {
+                let (x, y) = xy(&o["world"]);
+                (x - ex).hypot(y - ey) < 200.0
+            })
+            .collect();
+        assert_eq!(
+            other.len(),
+            1,
+            "{} lets out beside exactly one other end",
+            t["key"]
+        );
+        assert_ne!(
+            other[0]["key"], t["key"],
+            "a teleporter doesn't let out at itself"
+        );
         let (bx, by) = xy(&other[0]["exit"]);
         let (x, y) = xy(&t["world"]);
-        assert!((bx - x).hypot(by - y) < 200.0, "{}'s pair leads back to it", t["key"]);
+        assert!(
+            (bx - x).hypot(by - y) < 200.0,
+            "{}'s pair leads back to it",
+            t["key"]
+        );
     }
     assert_eq!(of("heal").len(), 36);
     // The 78 tough crates; not the 423 wooden crates, 168 item containers or 3 bells.
@@ -1241,17 +1365,30 @@ fn real_install() {
         .iter()
         .filter(|h| h["critical_blob"].is_string())
         .count();
-    assert!(critical > 30, "the low-health hero cards (m_strIconHeroCardCritical)");
-    let cards: Vec<&serde_json::Value> =
-        pack["heroes"].as_array().expect("heroes").iter().filter(|h| h["card_blob"].is_string()).collect();
+    assert!(
+        critical > 30,
+        "the low-health hero cards (m_strIconHeroCardCritical)"
+    );
+    let cards: Vec<&serde_json::Value> = pack["heroes"]
+        .as_array()
+        .expect("heroes")
+        .iter()
+        .filter(|h| h["card_blob"].is_string())
+        .collect();
     assert!(cards.len() > 30, "the hero cards (m_strIconHeroCard)");
     for h in &cards {
         let key = h["card_blob"].as_str().expect("card key");
         assert_eq!(key, format!("topbar/heroes/{}_card", h["hero_id"]));
         let blob = &pack["blobs"][key];
         // 280x380 (the mask's size) for most; a few are 240x320. Either way a portrait card.
-        let (w, h) = (blob["w"].as_f64().expect("w"), blob["h"].as_f64().expect("h"));
-        assert!(w >= 240.0 && (1.3..1.4).contains(&(h / w)), "{key}: {w}x{h} is not a hero card");
+        let (w, h) = (
+            blob["w"].as_f64().expect("w"),
+            blob["h"].as_f64().expect("h"),
+        );
+        assert!(
+            w >= 240.0 && (1.3..1.4).contains(&(h / w)),
+            "{key}: {w}x{h} is not a hero card"
+        );
     }
 
     let topbar_blobs = pack["heroes"]

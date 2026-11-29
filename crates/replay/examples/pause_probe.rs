@@ -15,7 +15,11 @@ const RULES: &str = "CCitadelGameRulesProxy";
 const PAWN: &str = "CCitadelPlayerPawn";
 
 fn main() {
-    let dem = std::path::PathBuf::from(std::env::args().nth(1).expect("usage: pause_probe <replay.dem>"));
+    let dem = std::path::PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .expect("usage: pause_probe <replay.dem>"),
+    );
     let (_, server_start) = mapcro_replay::parse::header(&dem).expect("a Deadlock replay");
     let parser = Parser::from_file(&dem).expect("opens");
     let classes: HashSet<&str> = [RULES, PAWN].into_iter().collect();
@@ -23,7 +27,9 @@ fn main() {
     let mut pause_tick: Option<i32> = None;
     let mut unpause_tick: Option<i32> = None;
     println!("# server_start_tick {server_start}");
-    println!("tick\tpaused\tpause_start\ttotal_paused\tunpause_raw\tparser_game\tsim_time-start\tpawn_respawn-start\tpawn_x");
+    println!(
+        "tick\tpaused\tpause_start\ttotal_paused\tunpause_raw\tparser_game\tsim_time-start\tpawn_respawn-start\tpawn_x"
+    );
     parser
         .run_to_end_with_events_filtered(&classes, |ctx, _| {
             let sers = ctx.serializers();

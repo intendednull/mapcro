@@ -149,11 +149,17 @@ pub fn is_tooltip_entry(relative: &str) -> bool {
     let Some(rest) = relative.strip_prefix("panorama/images/") else {
         return false;
     };
-    let Some(stem) = rest.strip_suffix(".vtex_c").or_else(|| rest.strip_suffix(".vsvg_c")) else {
+    let Some(stem) = rest
+        .strip_suffix(".vtex_c")
+        .or_else(|| rest.strip_suffix(".vsvg_c"))
+    else {
         return false;
     };
     let parts: Vec<&str> = stem.split('/').collect();
-    if parts.iter().any(|part| part.is_empty() || *part == "." || *part == ".." || part.contains('\\')) {
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || *part == "." || *part == ".." || part.contains('\\'))
+    {
         return false;
     }
     // Directly in panorama/images/, or at most two folders below a listed folder.
@@ -297,7 +303,9 @@ mod tests {
         assert!(!is_topbar_entry_allowed(
             "panorama/images/minimap/ammo_box_psd.vtex_c"
         ));
-        assert!(!is_topbar_entry_allowed("panorama/images/heroes/empty_psd.vtex_c/../x"));
+        assert!(!is_topbar_entry_allowed(
+            "panorama/images/heroes/empty_psd.vtex_c/../x"
+        ));
     }
 
     #[test]

@@ -15,16 +15,24 @@ const DICT_BYTES: usize = 16 * 1024;
 fn main() {
     let mut args = std::env::args().skip(1);
     let out = args.next().expect("usage: train_dict <out> [seeds]");
-    let seeds: u64 = args.next().map(|s| s.parse().expect("seeds")).unwrap_or(300);
+    let seeds: u64 = args
+        .next()
+        .map(|s| s.parse().expect("seeds"))
+        .unwrap_or(300);
     let config = Config::default();
     let mut samples: Vec<Vec<u8>> = Vec::new();
     for seed in 0..seeds {
-        let (_, genesis, log) = run_logged(seed, &config).unwrap_or_else(|f| panic!("seed {seed} failed: {f}"));
+        let (_, genesis, log) =
+            run_logged(seed, &config).unwrap_or_else(|f| panic!("seed {seed} failed: {f}"));
         samples.push(serde_json::to_vec(&genesis).expect("json"));
         samples.extend(log.iter().map(|tx| serde_json::to_vec(tx).expect("json")));
     }
     let dict = zstd::dict::from_samples(&samples, DICT_BYTES).expect("train");
     std::fs::write(&out, &dict).expect("write");
     let total: usize = samples.iter().map(Vec::len).sum();
-    println!("{out}: {} bytes from {} samples ({total} bytes) over {seeds} seeds", dict.len(), samples.len());
+    println!(
+        "{out}: {} bytes from {} samples ({total} bytes) over {seeds} seeds",
+        dict.len(),
+        samples.len()
+    );
 }

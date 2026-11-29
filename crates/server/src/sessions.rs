@@ -306,7 +306,9 @@ pub async fn create(
         )
             .into_response(),
         // The board link was revoked between the check and the write.
-        Ok(GrantWrite::Refused | GrantWrite::Existing(_)) => err(StatusCode::FORBIDDEN, "not a link to this board"),
+        Ok(GrantWrite::Refused | GrantWrite::Existing(_)) => {
+            err(StatusCode::FORBIDDEN, "not a link to this board")
+        }
         Ok(GrantWrite::BoardFull) => err(StatusCode::CONFLICT, "board full"),
         Ok(GrantWrite::Full) => err(StatusCode::CONFLICT, "session full"),
         Err(crate::store::StoreError::Full) => server_full(),

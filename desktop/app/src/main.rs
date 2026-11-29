@@ -56,7 +56,11 @@ fn main() {
 /// The site's origin: the live one, or (a debug build only) `MAPCRO_URL`.
 fn site() -> Url {
     #[cfg(debug_assertions)]
-    if let Some(u) = std::env::var("MAPCRO_URL").ok().and_then(|s| Url::parse(&s).ok()).filter(|u| matches!(u.scheme(), "http" | "https")) {
+    if let Some(u) = std::env::var("MAPCRO_URL")
+        .ok()
+        .and_then(|s| Url::parse(&s).ok())
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+    {
         return u;
     }
     Url::parse(SITE).expect("SITE is a URL")
@@ -106,8 +110,17 @@ impl Shared {
         let demo = replays::demo_path(&dir, id).ok_or("bad_id")?;
         let _one = self.parsing.lock().map_err(|_| "parse_failed")?;
         let meta = std::fs::metadata(&demo).map_err(|_| "not_found")?;
-        let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
-        if let Some((_, p)) = self.parsed.lock().map_err(|_| "parse_failed")?.iter().find(|(k, _)| k == id)
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64);
+        if let Some((_, p)) = self
+            .parsed
+            .lock()
+            .map_err(|_| "parse_failed")?
+            .iter()
+            .find(|(k, _)| k == id)
             && p.size == meta.len()
             && p.modified == modified
         {
@@ -117,7 +130,11 @@ impl Shared {
             return Err("not_a_replay");
         }
         let exe = std::env::current_exe().map_err(|_| "parse_failed")?;
-        let scratch = app.path().app_cache_dir().map_err(|_| "parse_failed")?.join("parse");
+        let scratch = app
+            .path()
+            .app_cache_dir()
+            .map_err(|_| "parse_failed")?
+            .join("parse");
         let n: u64 = id.parse().map_err(|_| "bad_id")?;
         let result = parse::parse(&exe, &demo, n, &scratch, parse::TIMEOUT).map(Arc::new);
         if let Err(why) = &result {
@@ -125,7 +142,14 @@ impl Shared {
         }
         let mut cache = self.parsed.lock().map_err(|_| "parse_failed")?;
         cache.retain(|(k, _)| k != id);
-        cache.push((id.to_owned(), Parsed { size: meta.len(), modified, result: result.clone() }));
+        cache.push((
+            id.to_owned(),
+            Parsed {
+                size: meta.len(),
+                modified,
+                result: result.clone(),
+            },
+        ));
         if cache.len() > CACHED {
             cache.remove(0);
         }
@@ -139,13 +163,23 @@ impl Shared {
     fn preview(&self, app: &AppHandle, id: &str) -> Result<preview::Preview, String> {
         let dir = self.dir().map_err(|_| "not_found".to_string())?;
         let demo = replays::demo_path(&dir, id).ok_or("bad_id")?;
-        let cache_dir = app.path().app_cache_dir().map_err(|_| "failed".to_string())?;
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .map_err(|_| "failed".to_string())?;
         let _one = self.previewing.lock().map_err(|_| "busy".to_string())?;
         let meta = std::fs::metadata(&demo).map_err(|_| "not_found".to_string())?;
-        let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64);
         {
             let mut cache = self.previews.lock().map_err(|_| "busy".to_string())?;
-            if let Some(hit) = cache.get_or_insert_with(|| preview::Cache::load(&cache_dir)).get(id, meta.len(), modified) {
+            if let Some(hit) = cache
+                .get_or_insert_with(|| preview::Cache::load(&cache_dir))
+                .get(id, meta.len(), modified)
+            {
                 return hit.clone();
             }
         }
@@ -168,17 +202,29 @@ impl Shared {
 /// One replay's preview card, read from its demo (spec §6b): `{match_id, duration_s, game_mode,
 /// winner, teams, build}`, the server's preview's shape, or a reason code. No names, no ids.
 #[tauri::command]
-async fn replay_preview(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String) -> Result<preview::Preview, String> {
+async fn replay_preview(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Shared>>,
+    id: String,
+) -> Result<preview::Preview, String> {
     let shared = Arc::clone(&state);
-    tauri::async_runtime::spawn_blocking(move || shared.preview(&app, &id)).await.map_err(|_| "failed".to_string())?
+    tauri::async_runtime::spawn_blocking(move || shared.preview(&app, &id))
+        .await
+        .map_err(|_| "failed".to_string())?
 }
 
 /// The folder's replays, newest first: `[{id, lastModified, size}]`. The folder is looked up on
 /// each call (the picker calls it while it's open).
 #[tauri::command]
-async fn replays_list(state: tauri::State<'_, Arc<Shared>>) -> Result<Vec<replays::Replay>, String> {
+async fn replays_list(
+    state: tauri::State<'_, Arc<Shared>>,
+) -> Result<Vec<replays::Replay>, String> {
     let shared = Arc::clone(&state);
-    tauri::async_runtime::spawn_blocking(move || replays::list(&shared.dir()?).map_err(|_| "not_found".to_string())).await.map_err(|_| "failed".to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        replays::list(&shared.dir()?).map_err(|_| "not_found".to_string())
+    })
+    .await
+    .map_err(|_| "failed".to_string())?
 }
 
 /// One replay's file, by match id (the fallback when the server takes no timelines yet).
@@ -200,16 +246,25 @@ async fn replay_read(state: tauri::State<'_, Arc<Shared>>, id: String) -> Result
 
 /// One replay parsed here: its timeline JSON, gzipped, or a reason code (`old_map`, `brawl`, …).
 #[tauri::command]
-async fn replay_timeline(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String) -> Result<Response, String> {
+async fn replay_timeline(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Shared>>,
+    id: String,
+) -> Result<Response, String> {
     let shared = Arc::clone(&state);
-    let gz = tauri::async_runtime::spawn_blocking(move || shared.timeline(&app, &id)).await.map_err(|_| "failed".to_string())??;
+    let gz = tauri::async_runtime::spawn_blocking(move || shared.timeline(&app, &id))
+        .await
+        .map_err(|_| "failed".to_string())??;
     Ok(Response::new(gz.as_ref().clone()))
 }
 
 /// Change folder: the system's folder chooser (never a file chooser), opened at the folder listed
 /// now. The choice is kept for later runs. `chosen`, or `cancelled`. The page gets no path.
 #[tauri::command]
-async fn replays_choose_folder(app: AppHandle, state: tauri::State<'_, Arc<Shared>>) -> Result<&'static str, String> {
+async fn replays_choose_folder(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Shared>>,
+) -> Result<&'static str, String> {
     let shared = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = app.dialog().file().set_title("Replays folder");
@@ -219,8 +274,16 @@ async fn replays_choose_folder(app: AppHandle, state: tauri::State<'_, Arc<Share
         if let Some(w) = app.get_webview_window(WINDOW) {
             dialog = dialog.set_parent(&w);
         }
-        let Some(picked) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return Ok("cancelled") };
-        let config = app.path().app_config_dir().map_err(|_| "failed".to_string())?;
+        let Some(picked) = dialog
+            .blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+        else {
+            return Ok("cancelled");
+        };
+        let config = app
+            .path()
+            .app_config_dir()
+            .map_err(|_| "failed".to_string())?;
         if folder::save(&config, &picked).is_err() {
             eprintln!("mapcro: replays folder choice not kept");
         }
@@ -245,20 +308,42 @@ fn safe_board_name(suggested: &str) -> String {
     const SUFFIX: &str = ".mapcro.json";
     // The page sends the name `fileName` made; accept a bare title too.
     let base = match suggested.len().checked_sub(SUFFIX.len()) {
-        Some(n) if suggested.is_char_boundary(n) && suggested[n..].eq_ignore_ascii_case(SUFFIX) => &suggested[..n],
+        Some(n) if suggested.is_char_boundary(n) && suggested[n..].eq_ignore_ascii_case(SUFFIX) => {
+            &suggested[..n]
+        }
         _ => suggested,
     };
     let cleaned: String = base
         .chars()
         .filter_map(|c| match c {
             // Controls, line separators, and what a file system refuses.
-            '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => Some('_'),
+            '\u{0}'..='\u{1f}'
+            | '\u{7f}'..='\u{9f}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '<'
+            | '>'
+            | ':'
+            | '"'
+            | '/'
+            | '\\'
+            | '|'
+            | '?'
+            | '*' => Some('_'),
             // Bidi marks and overrides.
-            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => None,
+            '\u{61c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' => None,
             c => Some(c),
         })
         .collect();
-    let mut base: String = cleaned.trim_start_matches(['.', ' ']).chars().take(80).collect();
+    let mut base: String = cleaned
+        .trim_start_matches(['.', ' '])
+        .chars()
+        .take(80)
+        .collect();
     base = base.trim_end_matches(['.', ' ']).to_owned();
     let first = base.split('.').next().unwrap_or("").trim();
     if is_device_name(first) {
@@ -276,7 +361,9 @@ fn is_device_name(name: &str) -> bool {
     if matches!(lower.as_str(), "con" | "prn" | "aux" | "nul") {
         return true;
     }
-    let rest = lower.strip_prefix("com").or_else(|| lower.strip_prefix("lpt"));
+    let rest = lower
+        .strip_prefix("com")
+        .or_else(|| lower.strip_prefix("lpt"));
     let mut chars = rest.unwrap_or("").chars();
     match (chars.next(), chars.next()) {
         (Some(c), None) => c.is_ascii_digit() || matches!(c, '\u{b9}' | '\u{b2}' | '\u{b3}'),
@@ -289,13 +376,22 @@ fn is_device_name(name: &str) -> bool {
 /// where the user chose. `saved`, `cancelled`, `failed`, or (over the cap, before any dialog)
 /// `too_large`. The page passes no path: only the dialog's answer decides where the file goes.
 #[tauri::command]
-async fn board_file_save(app: AppHandle, name: String, contents: String) -> Result<&'static str, String> {
+async fn board_file_save(
+    app: AppHandle,
+    name: String,
+    contents: String,
+) -> Result<&'static str, String> {
     if too_large(contents.len()) {
         return Err("too_large".into());
     }
     let name = safe_board_name(&name);
     tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = app.dialog().file().set_title("Save board").set_file_name(&name).add_filter("mapcro board", &["mapcro.json"]);
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Save board")
+            .set_file_name(&name)
+            .add_filter("mapcro board", &["mapcro.json"]);
         if let Some(w) = app.get_webview_window(WINDOW) {
             dialog = dialog.set_parent(&w);
         }
@@ -345,8 +441,15 @@ fn package() -> Package {
 fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
     use tauri_plugin_updater::UpdaterExt;
     #[cfg(debug_assertions)]
-    if let Some(feed) = std::env::var("MAPCRO_UPDATE_FEED").ok().and_then(|s| Url::parse(&s).ok()) {
-        return app.updater_builder().endpoints(vec![feed]).and_then(|b| b.build()).map_err(|_| "failed".to_string());
+    if let Some(feed) = std::env::var("MAPCRO_UPDATE_FEED")
+        .ok()
+        .and_then(|s| Url::parse(&s).ok())
+    {
+        return app
+            .updater_builder()
+            .endpoints(vec![feed])
+            .and_then(|b| b.build())
+            .map_err(|_| "failed".to_string());
     }
     app.updater().map_err(|_| "failed".to_string())
 }
@@ -356,7 +459,10 @@ fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
 /// Nothing for a package the system's package manager updates (the .deb, nix), or while updates
 /// are off.
 #[tauri::command]
-async fn app_update(app: AppHandle, state: tauri::State<'_, Arc<Shared>>) -> Result<Option<Offered>, String> {
+async fn app_update(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Shared>>,
+) -> Result<Option<Offered>, String> {
     let Some(kind) = offer() else { return Ok(None) };
     if !mode::updates_on(&pubkey(&app)) {
         return Ok(None);
@@ -376,7 +482,10 @@ async fn app_update(app: AppHandle, state: tauri::State<'_, Arc<Shared>>) -> Res
             found
         }
     };
-    Ok(found.map(|u| Offered { version: u.version, kind }))
+    Ok(found.map(|u| Offered {
+        version: u.version,
+        kind,
+    }))
 }
 
 /// Install, clicked: downloads the version `app_update` offered (the page names it back; any
@@ -385,10 +494,25 @@ async fn app_update(app: AppHandle, state: tauri::State<'_, Arc<Shared>>) -> Res
 /// the file is replaced, then the app restarts. `failed` if the download or the install fails;
 /// `busy` while one is under way. Only ever on the user's click: nothing calls it at start.
 #[tauri::command]
-async fn app_update_install(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, version: String) -> Result<(), String> {
-    let update = state.update.lock().map_err(|_| "busy".to_string())?.clone().flatten();
-    mode::may_install(offer(), update.as_ref().map(|u| u.version.as_str()), &version)?;
-    let Some(update) = update else { return Err("no_update".into()) };
+async fn app_update_install(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Shared>>,
+    version: String,
+) -> Result<(), String> {
+    let update = state
+        .update
+        .lock()
+        .map_err(|_| "busy".to_string())?
+        .clone()
+        .flatten();
+    mode::may_install(
+        offer(),
+        update.as_ref().map(|u| u.version.as_str()),
+        &version,
+    )?;
+    let Some(update) = update else {
+        return Err("no_update".into());
+    };
     if state.installing.swap(true, Ordering::SeqCst) {
         return Err("busy".into());
     }
@@ -425,7 +549,16 @@ fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::clone(&shared))
-        .invoke_handler(tauri::generate_handler![replays_list, replay_read, replay_timeline, replay_preview, replays_choose_folder, app_update, app_update_install, board_file_save])
+        .invoke_handler(tauri::generate_handler![
+            replays_list,
+            replay_read,
+            replay_timeline,
+            replay_preview,
+            replays_choose_folder,
+            app_update,
+            app_update_install,
+            board_file_save
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             if site.as_str().trim_end_matches('/') != SITE {
@@ -454,7 +587,9 @@ fn dev_capability(app: &AppHandle, site: &Url) -> tauri::Result<()> {
     origin.set_path("/*");
     origin.set_query(None);
     origin.set_fragment(None);
-    let mut cap = tauri::ipc::CapabilityBuilder::new("dev-site").remote(origin.to_string()).window(WINDOW);
+    let mut cap = tauri::ipc::CapabilityBuilder::new("dev-site")
+        .remote(origin.to_string())
+        .window(WINDOW);
     for p in COMMANDS {
         cap = cap.permission(p);
     }
@@ -489,8 +624,13 @@ fn automation_browser_args() -> Option<String> {
     if std::env::var("TAURI_WEBVIEW_AUTOMATION").as_deref() != Ok("true") {
         return None;
     }
-    let driver = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok().filter(|a| !a.trim().is_empty())?;
-    Some(merge_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required", &driver))
+    let driver = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+        .ok()
+        .filter(|a| !a.trim().is_empty())?;
+    Some(merge_browser_args(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
+        &driver,
+    ))
 }
 
 /// `base` then `extra`, with one `--disable-features=` holding both lists (Chromium reads only the
@@ -512,7 +652,10 @@ fn merge_browser_args(base: &str, extra: &str) -> String {
         }
     }
     let disable = format!("{DISABLE}{}", features.join(","));
-    std::iter::once(disable.as_str()).chain(rest).collect::<Vec<_>>().join(" ")
+    std::iter::once(disable.as_str())
+        .chain(rest)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -521,21 +664,36 @@ mod tests {
     /// the commands build.rs declares all name the same commands.
     #[test]
     fn the_allow_list_is_the_same_everywhere() {
-        let cap: serde_json::Value = serde_json::from_str(include_str!("../capabilities/site.json")).expect("site.json");
-        let granted: Vec<&str> = cap["permissions"].as_array().expect("permissions").iter().filter_map(|p| p.as_str()).collect();
+        let cap: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/site.json")).expect("site.json");
+        let granted: Vec<&str> = cap["permissions"]
+            .as_array()
+            .expect("permissions")
+            .iter()
+            .filter_map(|p| p.as_str())
+            .collect();
         assert_eq!(granted, super::COMMANDS);
         let build = include_str!("../build.rs");
         for p in super::COMMANDS {
             let cmd = p.trim_start_matches("allow-").replace('-', "_");
-            assert!(build.contains(&format!("\"{cmd}\"")), "{cmd} not declared in build.rs");
+            assert!(
+                build.contains(&format!("\"{cmd}\"")),
+                "{cmd} not declared in build.rs"
+            );
         }
         assert!(super::COMMANDS.contains(&"allow-app-update-install"));
     }
 
     #[test]
     fn merges_disable_features() {
-        let merged = super::merge_browser_args("--disable-features=a,b --x", "--y --disable-features=b,c --remote-debugging-port=0");
-        assert_eq!(merged, "--disable-features=a,b,c --x --y --remote-debugging-port=0");
+        let merged = super::merge_browser_args(
+            "--disable-features=a,b --x",
+            "--y --disable-features=b,c --remote-debugging-port=0",
+        );
+        assert_eq!(
+            merged,
+            "--disable-features=a,b,c --x --y --remote-debugging-port=0"
+        );
     }
 
     #[test]
@@ -547,7 +705,10 @@ mod tests {
         assert_eq!(name("Scrim prep"), "Scrim prep.mapcro.json");
         assert_eq!(name("Scrim prep.MAPCRO.JSON"), "Scrim prep.mapcro.json");
         // Path separators and what a file system refuses never reach a path.
-        assert_eq!(name("a/b\\c:d*e?f\"g<h>i|j"), "a_b_c_d_e_f_g_h_i_j.mapcro.json");
+        assert_eq!(
+            name("a/b\\c:d*e?f\"g<h>i|j"),
+            "a_b_c_d_e_f_g_h_i_j.mapcro.json"
+        );
         assert_eq!(name("../../etc/passwd"), "_.._etc_passwd.mapcro.json");
         assert_eq!(name("  ...  "), "board.mapcro.json");
         assert_eq!(name(""), "board.mapcro.json");
@@ -563,7 +724,10 @@ mod tests {
         // Cut by character, never inside one, and a cut ending on a space is trimmed again.
         let long = name(&"\u{1F600}".repeat(100));
         assert_eq!(long, format!("{}.mapcro.json", "\u{1F600}".repeat(80)));
-        assert_eq!(name(&format!("{} y", "x".repeat(79))), format!("{}.mapcro.json", "x".repeat(79)));
+        assert_eq!(
+            name(&format!("{} y", "x".repeat(79))),
+            format!("{}.mapcro.json", "x".repeat(79))
+        );
     }
 
     #[test]
@@ -578,5 +742,12 @@ mod tests {
 
 /// The updater's public key (`tauri.conf.json` `plugins.updater.pubkey`).
 fn pubkey(app: &AppHandle) -> String {
-    app.config().plugins.0.get("updater").and_then(|u| u.get("pubkey")).and_then(|k| k.as_str()).unwrap_or("").to_owned()
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("pubkey"))
+        .and_then(|k| k.as_str())
+        .unwrap_or("")
+        .to_owned()
 }

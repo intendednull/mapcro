@@ -7,7 +7,8 @@ use mapcro_sim::{Config, run};
 use std::process::ExitCode;
 
 fn parse_u64(s: &str) -> Option<u64> {
-    s.strip_prefix("0x").map_or_else(|| s.parse().ok(), |h| u64::from_str_radix(h, 16).ok())
+    s.strip_prefix("0x")
+        .map_or_else(|| s.parse().ok(), |h| u64::from_str_radix(h, 16).ok())
 }
 
 fn main() -> ExitCode {
@@ -21,27 +22,40 @@ fn main() -> ExitCode {
             ("--admit", Some("reads")) => config.admit = Admit::READS,
             ("--admit", Some("deployed")) => config.admit = Admit::DEPLOYED,
             (flag, _) => match (flag, value) {
-            ("--seed", Some(s)) => seeds = vec![s],
-            ("--seeds", Some(n)) => {
-                let start = seeds.first().copied().unwrap_or(0);
-                seeds = (start..start + n).collect();
-            }
-            ("--from", Some(s)) => {
-                let n = seeds.len() as u64;
-                seeds = (s..s + n).collect();
-            }
-            ("--steps", Some(n)) => config.steps = n as usize,
-            _ => {
-                eprintln!("usage: mapcro-sim [--seed N | --seeds COUNT [--from N]] [--steps N] [--admit reads|deployed]");
-                return ExitCode::from(2);
-            }
+                ("--seed", Some(s)) => seeds = vec![s],
+                ("--seeds", Some(n)) => {
+                    let start = seeds.first().copied().unwrap_or(0);
+                    seeds = (start..start + n).collect();
+                }
+                ("--from", Some(s)) => {
+                    let n = seeds.len() as u64;
+                    seeds = (s..s + n).collect();
+                }
+                ("--steps", Some(n)) => config.steps = n as usize,
+                _ => {
+                    eprintln!(
+                        "usage: mapcro-sim [--seed N | --seeds COUNT [--from N]] [--steps N] [--admit reads|deployed]"
+                    );
+                    return ExitCode::from(2);
+                }
             },
         }
         i += 2;
     }
 
     let started = std::time::Instant::now();
-    let (mut entries, mut undo_checks, mut rejected, mut editor_rejected, mut drops, mut restarts, mut reloads, mut fresh, mut compactions, mut rebases) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let (
+        mut entries,
+        mut undo_checks,
+        mut rejected,
+        mut editor_rejected,
+        mut drops,
+        mut restarts,
+        mut reloads,
+        mut fresh,
+        mut compactions,
+        mut rebases,
+    ) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     for &seed in &seeds {
         match run(seed, &config) {
             Ok(s) => {

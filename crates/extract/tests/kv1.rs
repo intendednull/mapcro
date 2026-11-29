@@ -24,10 +24,7 @@ fn parses_nested_localisation() {
         tokens.get("hero_hornet:n").map(String::as_str),
         Some("Vindicta")
     );
-    assert_eq!(
-        tokens.get("escaped").map(String::as_str),
-        Some("a\"b\\c\n")
-    );
+    assert_eq!(tokens.get("escaped").map(String::as_str), Some("a\"b\\c\n"));
 }
 
 #[test]

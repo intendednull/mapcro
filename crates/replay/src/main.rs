@@ -13,7 +13,10 @@ use std::path::Path;
 use std::time::Duration;
 
 fn num(key: &str, default: u64) -> u64 {
-    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn main() {
@@ -33,7 +36,9 @@ fn main() {
             }
         }
         Some("job") if args.len() == 6 => {
-            let (Ok(id), Ok(max)) = (args[4].parse(), args[5].parse()) else { std::process::exit(2) };
+            let (Ok(id), Ok(max)) = (args[4].parse(), args[5].parse()) else {
+                std::process::exit(2)
+            };
             match worker::job_child(Path::new(&args[2]), Path::new(&args[3]), id, max) {
                 Ok(()) => {}
                 Err(why) => {
@@ -44,7 +49,12 @@ fn main() {
         }
         Some("parse") if args.len() >= 4 => {
             let id = arg(4).and_then(|s| s.parse().ok()).unwrap_or(0);
-            match worker::job(Path::new(&args[2]), Path::new(&args[3]), id, worker::Limits::default().max_dem_bytes) {
+            match worker::job(
+                Path::new(&args[2]),
+                Path::new(&args[3]),
+                id,
+                worker::Limits::default().max_dem_bytes,
+            ) {
                 Ok(()) => {}
                 Err(why) => {
                     eprintln!("mapcro-replay: {why}");
@@ -53,7 +63,9 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("usage: mapcro-replay work <dir> [--once] | parse <demo> <out.json> [match id]");
+            eprintln!(
+                "usage: mapcro-replay work <dir> [--once] | parse <demo> <out.json> [match id]"
+            );
             std::process::exit(2);
         }
     }

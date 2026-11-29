@@ -18,7 +18,13 @@ use url::Url;
 /// Where `to`, asked for by the page on `site`, goes. `in_app`: a navigation, which the window
 /// makes itself when this answers true; a new-window request is never made, so a same-site one
 /// is navigated to here.
-fn follow<R: Runtime>(app: &AppHandle<R>, window: &str, site: &Url, to: &Url, in_app: bool) -> bool {
+fn follow<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &str,
+    site: &Url,
+    to: &Url,
+    in_app: bool,
+) -> bool {
     match nav::route(to, site) {
         Route::App if in_app => true,
         Route::App => {
@@ -36,11 +42,18 @@ fn follow<R: Runtime>(app: &AppHandle<R>, window: &str, site: &Url, to: &Url, in
 }
 
 /// The window's navigation and new-window handlers.
-pub fn handle<'a, R: Runtime, M: Manager<R>>(builder: WebviewWindowBuilder<'a, R, M>, app: &AppHandle<R>, window: &'static str, site: &Url) -> WebviewWindowBuilder<'a, R, M> {
+pub fn handle<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+    app: &AppHandle<R>,
+    window: &'static str,
+    site: &Url,
+) -> WebviewWindowBuilder<'a, R, M> {
     let (a, s) = (app.clone(), site.clone());
     let (b, t) = (app.clone(), site.clone());
-    builder.on_navigation(move |u| follow(&a, window, &s, u, true)).on_new_window(move |u, _| {
-        follow(&b, window, &t, &u, false);
-        NewWindowResponse::Deny
-    })
+    builder
+        .on_navigation(move |u| follow(&a, window, &s, u, true))
+        .on_new_window(move |u, _| {
+            follow(&b, window, &t, &u, false);
+            NewWindowResponse::Deny
+        })
 }

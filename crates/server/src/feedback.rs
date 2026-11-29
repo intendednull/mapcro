@@ -49,7 +49,10 @@ const ZWJ: char = '\u{200D}';
 /// tabs; a title is one line.
 pub fn clean(s: &str, multiline: bool) -> String {
     let s = s.replace("\r\n", "\n").replace('\r', "\n");
-    let kept: String = s.chars().filter(|&c| !c.is_control() || (multiline && (c == '\n' || c == '\t'))).collect();
+    let kept: String = s
+        .chars()
+        .filter(|&c| !c.is_control() || (multiline && (c == '\n' || c == '\t')))
+        .collect();
     kept.trim().to_owned()
 }
 
@@ -72,8 +75,13 @@ pub fn neutralise(s: &str) -> String {
         // After "github", when ".com" follows: "github\u{200D}.com".
         if (c == 'b' || c == 'B') && i >= 5 {
             let start = i + 1 - 6;
-            let github = s.get(start..i + 1).is_some_and(|w| w.eq_ignore_ascii_case("github"));
-            if github && s.get(i + 1..i + 5).is_some_and(|w| w.eq_ignore_ascii_case(".com")) {
+            let github = s
+                .get(start..i + 1)
+                .is_some_and(|w| w.eq_ignore_ascii_case("github"));
+            if github
+                && s.get(i + 1..i + 5)
+                    .is_some_and(|w| w.eq_ignore_ascii_case(".com"))
+            {
                 out.push(ZWJ);
             }
         }
@@ -120,7 +128,9 @@ impl MatchRef {
     /// The footer's line, e.g. "Match 134570618 at 9:02 (full replay)", or `Invalid::Match` for an
     /// id that isn't digits, a time past the longest match a timeline can hold, or an unknown tier.
     pub fn line(&self) -> Result<String, Invalid> {
-        if !crate::matches::valid_id(&self.id) || self.t_s > u64::from(mapcro_replay::timeline::MAX_DURATION_S) {
+        if !crate::matches::valid_id(&self.id)
+            || self.t_s > u64::from(mapcro_replay::timeline::MAX_DURATION_S)
+        {
             return Err(Invalid::Match);
         }
         let tier = match self.tier.as_str() {
@@ -128,13 +138,23 @@ impl MatchRef {
             "summary" => "API summary",
             _ => return Err(Invalid::Match),
         };
-        Ok(format!("Match {} at {}:{:02} ({tier})", self.id, self.t_s / 60, self.t_s % 60))
+        Ok(format!(
+            "Match {} at {}:{:02} ({tier})",
+            self.id,
+            self.t_s / 60,
+            self.t_s % 60
+        ))
     }
 }
 
 /// The issue's title and body for a submission, or why it's refused. Lengths are checked on the
 /// cleaned text, before neutralising (which adds characters the sender didn't type).
-pub fn issue(title: &str, description: &str, match_ref: Option<&MatchRef>, build: &str) -> Result<(String, String), Invalid> {
+pub fn issue(
+    title: &str,
+    description: &str,
+    match_ref: Option<&MatchRef>,
+    build: &str,
+) -> Result<(String, String), Invalid> {
     let title = clean(title, false);
     let description = clean(description, true);
     match title.chars().count() {
@@ -151,7 +171,10 @@ pub fn issue(title: &str, description: &str, match_ref: Option<&MatchRef>, build
         Some(m) => format!("{}\n", m.line()?),
         None => String::new(),
     };
-    let body = format!("{}\n\n---\n{about}— Sent from the mapcro feedback form (build {build})", neutralise(&description));
+    let body = format!(
+        "{}\n\n---\n{about}— Sent from the mapcro feedback form (build {build})",
+        neutralise(&description)
+    );
     Ok((neutralise(&title), body))
 }
 
@@ -174,7 +197,13 @@ const DAY: Duration = Duration::from_secs(86_400);
 
 impl Limiter {
     /// Take one submission for `client`, or say how long until one is allowed.
-    pub fn admit(&self, client: IpAddr, per_client: u32, global: u32, now: Instant) -> Result<(), Duration> {
+    pub fn admit(
+        &self,
+        client: IpAddr,
+        per_client: u32,
+        global: u32,
+        now: Instant,
+    ) -> Result<(), Duration> {
         let mut w = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         w.global.retain(|t| now.duration_since(*t) < DAY);
         w.clients.retain(|_, v| {
@@ -195,7 +224,11 @@ impl Limiter {
         if let Some(d) = wait(&w.global, global, DAY) {
             return Err(d);
         }
-        if let Some(d) = wait(w.clients.get(&client).map_or(&[][..], Vec::as_slice), per_client, HOUR) {
+        if let Some(d) = wait(
+            w.clients.get(&client).map_or(&[][..], Vec::as_slice),
+            per_client,
+            HOUR,
+        ) {
             return Err(d);
         }
         w.global.push(now);
@@ -240,7 +273,11 @@ fn post_issue(cfg: &FeedbackConfig, title: &str, body: &str, labels: &[&str]) ->
         .header("Authorization", &format!("Bearer {}", cfg.token.expose()))
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
-        .send_json(NewIssue { title, body, labels });
+        .send_json(NewIssue {
+            title,
+            body,
+            labels,
+        });
     let mut r = match sent {
         Ok(r) => r,
         Err(e) => return GitHub::Failed(ApiResult::of_error(&e)),
@@ -250,7 +287,12 @@ fn post_issue(cfg: &FeedbackConfig, title: &str, body: &str, labels: &[&str]) ->
         422 => return GitHub::Unprocessable,
         code => return GitHub::Failed(ApiResult::of_status(code)),
     }
-    match r.body_mut().with_config().limit(MAX_ANSWER_BYTES).read_json::<CreatedIssue>() {
+    match r
+        .body_mut()
+        .with_config()
+        .limit(MAX_ANSWER_BYTES)
+        .read_json::<CreatedIssue>()
+    {
         // Only an https link goes back to the browser, which renders it as a link.
         Ok(c) if c.html_url.starts_with("https://") => GitHub::Created(c.html_url),
         Ok(_) => GitHub::Failed(ApiResult::Shape),
@@ -298,7 +340,9 @@ impl Submit {
     fn parse_match(&self) -> Result<Option<MatchRef>, Invalid> {
         match &self.r#match {
             None | Some(serde_json::Value::Null) => Ok(None),
-            Some(v) => serde_json::from_value::<MatchRef>(v.clone()).map(Some).map_err(|_| Invalid::Match),
+            Some(v) => serde_json::from_value::<MatchRef>(v.clone())
+                .map(Some)
+                .map_err(|_| Invalid::Match),
         }
     }
 
@@ -319,19 +363,42 @@ pub async fn send(
     body: Result<Json<Submit>, JsonRejection>,
 ) -> Response {
     let Some(cfg) = app.config.feedback.clone() else {
-        return reject(FeedbackRejection::Disabled, StatusCode::NOT_FOUND, "feedback is not enabled on this server");
+        return reject(
+            FeedbackRejection::Disabled,
+            StatusCode::NOT_FOUND,
+            "feedback is not enabled on this server",
+        );
     };
     let Ok(Json(body)) = body else {
-        return reject(FeedbackRejection::Invalid, StatusCode::BAD_REQUEST, "expected a title and a description");
+        return reject(
+            FeedbackRejection::Invalid,
+            StatusCode::BAD_REQUEST,
+            "expected a title and a description",
+        );
     };
     let (title, text) = match body.to_issue(mapcro_schema::BUILD_ID) {
         Ok(x) => x,
-        Err(e) => return reject(FeedbackRejection::Invalid, StatusCode::BAD_REQUEST, e.message()),
+        Err(e) => {
+            return reject(
+                FeedbackRejection::Invalid,
+                StatusCode::BAD_REQUEST,
+                e.message(),
+            );
+        }
     };
     let client = client_key(client_ip(peer, &headers));
-    if let Err(wait) = app.feedback.admit(client, cfg.per_client_per_hour, cfg.global_per_day, Instant::now()) {
+    if let Err(wait) = app.feedback.admit(
+        client,
+        cfg.per_client_per_hour,
+        cfg.global_per_day,
+        Instant::now(),
+    ) {
         let secs = wait.as_secs().max(1);
-        let mut r = reject(FeedbackRejection::RateLimited, StatusCode::TOO_MANY_REQUESTS, "too much feedback sent; try again later");
+        let mut r = reject(
+            FeedbackRejection::RateLimited,
+            StatusCode::TOO_MANY_REQUESTS,
+            "too much feedback sent; try again later",
+        );
         if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
             r.headers_mut().insert(header::RETRY_AFTER, v);
         }
@@ -347,15 +414,26 @@ pub async fn send(
             use crate::metrics::Label;
             use crate::metrics::failures::Part::Word;
             // The outcome's kind only: never the text, the token or the sender.
-            tracing::warn!(result = result.as_str(), "feedback: GitHub didn't create the issue");
+            tracing::warn!(
+                result = result.as_str(),
+                "feedback: GitHub didn't create the issue"
+            );
             crate::metrics::failures::record(
                 crate::metrics::failures::FailureKind::Upstream,
                 result.as_str(),
                 &[Word("github"), Word("issues"), Word(result.as_str())],
             );
-            reject(FeedbackRejection::GithubError, StatusCode::BAD_GATEWAY, "GitHub didn't take the feedback; try again in a few minutes")
+            reject(
+                FeedbackRejection::GithubError,
+                StatusCode::BAD_GATEWAY,
+                "GitHub didn't take the feedback; try again in a few minutes",
+            )
         }
-        Err(_) => reject(FeedbackRejection::GithubError, StatusCode::BAD_GATEWAY, "GitHub didn't take the feedback; try again in a few minutes"),
+        Err(_) => reject(
+            FeedbackRejection::GithubError,
+            StatusCode::BAD_GATEWAY,
+            "GitHub didn't take the feedback; try again in a few minutes",
+        ),
     }
 }
 
@@ -366,7 +444,10 @@ mod tests {
 
     #[test]
     fn clean_trims_and_strips_control_characters() {
-        assert_eq!(clean("  hi\u{0}\u{7}there \u{1b}[31m ", false), "hithere [31m");
+        assert_eq!(
+            clean("  hi\u{0}\u{7}there \u{1b}[31m ", false),
+            "hithere [31m"
+        );
         // A title is one line; a description keeps newlines and tabs, with CRLF unified.
         assert_eq!(clean("a\r\nb\tc", false), "abc");
         assert_eq!(clean("\n a\r\nb\tc\rd \n", true), "a\nb\tc\nd");
@@ -377,12 +458,18 @@ mod tests {
     #[test]
     fn mentions_are_neutralised() {
         assert_eq!(neutralise("@octocat"), "@\u{200D}octocat");
-        assert_eq!(neutralise("hi @org/team and a@b.c @@x"), "hi @\u{200D}org/team and a@\u{200D}b.c @\u{200D}@\u{200D}x");
+        assert_eq!(
+            neutralise("hi @org/team and a@b.c @@x"),
+            "hi @\u{200D}org/team and a@\u{200D}b.c @\u{200D}@\u{200D}x"
+        );
         // Nothing left that GitHub reads as a mention: an @ straight before a name character.
         let out = neutralise("ping @intendednull, @Some-User_1 @ok");
         let chars: Vec<char> = out.chars().collect();
         for w in chars.windows(2) {
-            assert!(!(w[0] == '@' && (w[1].is_alphanumeric() || w[1] == '-' || w[1] == '_')), "{out:?}");
+            assert!(
+                !(w[0] == '@' && (w[1].is_alphanumeric() || w[1] == '-' || w[1] == '_')),
+                "{out:?}"
+            );
         }
         assert_eq!(neutralise("no mentions"), "no mentions");
     }
@@ -423,14 +510,28 @@ mod tests {
         for r in refs {
             assert!(!linkable(r).is_empty(), "the check sees {r:?}");
             let out = neutralise(r);
-            assert!(linkable(&out).is_empty(), "{r:?} -> {out:?}: {:?}", linkable(&out));
+            assert!(
+                linkable(&out).is_empty(),
+                "{r:?} -> {out:?}: {:?}",
+                linkable(&out)
+            );
             // Only joiners are added: the text reads the same.
             assert_eq!(out.replace(ZWJ, ""), r);
         }
         assert_eq!(neutralise("foo/bar#12"), "foo/bar#\u{200D}12");
-        assert_eq!(neutralise("https://github.com/x"), "https://github\u{200D}.com/x");
+        assert_eq!(
+            neutralise("https://github.com/x"),
+            "https://github\u{200D}.com/x"
+        );
         // This repository's own #123, a heading, and "github" alone stay as they are.
-        for keep in ["see #123", "(#45)", "# Heading", "#1 first", "on github, not .com", "githubXcom"] {
+        for keep in [
+            "see #123",
+            "(#45)",
+            "# Heading",
+            "#1 first",
+            "on github, not .com",
+            "githubXcom",
+        ] {
             assert_eq!(neutralise(keep), keep);
         }
     }
@@ -438,62 +539,143 @@ mod tests {
     #[test]
     fn issue_validates_cleaned_lengths_and_neutralises_both_fields() {
         assert_eq!(issue("  ", "body", None, "b"), Err(Invalid::TitleEmpty));
-        assert_eq!(issue("\u{0}\u{1}", "body", None, "b"), Err(Invalid::TitleEmpty));
-        assert_eq!(issue("t", " \n ", None, "b"), Err(Invalid::DescriptionEmpty));
-        assert_eq!(issue(&"x".repeat(121), "d", None, "b"), Err(Invalid::TitleTooLong));
-        assert_eq!(issue("t", &"x".repeat(5001), None, "b"), Err(Invalid::DescriptionTooLong));
+        assert_eq!(
+            issue("\u{0}\u{1}", "body", None, "b"),
+            Err(Invalid::TitleEmpty)
+        );
+        assert_eq!(
+            issue("t", " \n ", None, "b"),
+            Err(Invalid::DescriptionEmpty)
+        );
+        assert_eq!(
+            issue(&"x".repeat(121), "d", None, "b"),
+            Err(Invalid::TitleTooLong)
+        );
+        assert_eq!(
+            issue("t", &"x".repeat(5001), None, "b"),
+            Err(Invalid::DescriptionTooLong)
+        );
         // Limits count characters, not bytes, after trimming.
-        assert!(issue(&format!("  {}  ", "é".repeat(120)), &"日".repeat(5000), None, "b").is_ok());
+        assert!(
+            issue(
+                &format!("  {}  ", "é".repeat(120)),
+                &"日".repeat(5000),
+                None,
+                "b"
+            )
+            .is_ok()
+        );
         // Neutralising after the check: 120 @s is a valid title.
         let (t, b) = issue(&"@".repeat(120), "hi @you", None, "abc123").expect("valid");
         assert_eq!(t.chars().filter(|&c| c == ZWJ).count(), 120);
-        assert_eq!(b, "hi @\u{200D}you\n\n---\n— Sent from the mapcro feedback form (build abc123)");
+        assert_eq!(
+            b,
+            "hi @\u{200D}you\n\n---\n— Sent from the mapcro feedback form (build abc123)"
+        );
     }
 
     fn m(id: &str, t_s: u64, tier: &str) -> MatchRef {
-        MatchRef { id: id.into(), t_s, tier: tier.into() }
+        MatchRef {
+            id: id.into(),
+            t_s,
+            tier: tier.into(),
+        }
     }
 
     #[test]
     fn the_match_line_renders_only_validated_values() {
-        assert_eq!(m("134570618", 542, "replay").line(), Ok("Match 134570618 at 9:02 (full replay)".into()));
-        assert_eq!(m("1", 0, "summary").line(), Ok("Match 1 at 0:00 (API summary)".into()));
+        assert_eq!(
+            m("134570618", 542, "replay").line(),
+            Ok("Match 134570618 at 9:02 (full replay)".into())
+        );
+        assert_eq!(
+            m("1", 0, "summary").line(),
+            Ok("Match 1 at 0:00 (API summary)".into())
+        );
         // m:ss past the hour; the longest a timeline holds is the bound, inclusive.
         let max = u64::from(mapcro_replay::timeline::MAX_DURATION_S);
-        assert_eq!(m("999999999999", max, "replay").line(), Ok("Match 999999999999 at 240:00 (full replay)".into()));
+        assert_eq!(
+            m("999999999999", max, "replay").line(),
+            Ok("Match 999999999999 at 240:00 (full replay)".into())
+        );
         assert_eq!(m("12", max + 1, "replay").line(), Err(Invalid::Match));
         assert_eq!(m("12", u64::MAX, "replay").line(), Err(Invalid::Match));
         // The id: digits only, 1 to 12 of them, no leading zero (the match routes' rule).
-        for bad in ["", "0", "0123", "1234567890123", "12a", "1 2", "-5", "+5", "１２", "../b/x", "12\n@you", "https://example.com/b/abc"] {
+        for bad in [
+            "",
+            "0",
+            "0123",
+            "1234567890123",
+            "12a",
+            "1 2",
+            "-5",
+            "+5",
+            "１２",
+            "../b/x",
+            "12\n@you",
+            "https://example.com/b/abc",
+        ] {
             assert_eq!(m(bad, 60, "replay").line(), Err(Invalid::Match), "{bad:?}");
         }
         // The tier: the two words the client knows, exactly.
-        for bad in ["", "Replay", "metadata", "full replay", "replay ", "summary\n@x"] {
+        for bad in [
+            "",
+            "Replay",
+            "metadata",
+            "full replay",
+            "replay ",
+            "summary\n@x",
+        ] {
             assert_eq!(m("12", 60, bad).line(), Err(Invalid::Match), "{bad:?}");
         }
     }
 
     #[test]
     fn the_match_goes_in_the_footer_or_refuses_the_submission() {
-        let (_, b) = issue("t", "mid guardian", Some(&m("134570618", 542, "replay")), "abc").expect("valid");
-        assert_eq!(b, "mid guardian\n\n---\nMatch 134570618 at 9:02 (full replay)\n— Sent from the mapcro feedback form (build abc)");
+        let (_, b) = issue(
+            "t",
+            "mid guardian",
+            Some(&m("134570618", 542, "replay")),
+            "abc",
+        )
+        .expect("valid");
+        assert_eq!(
+            b,
+            "mid guardian\n\n---\nMatch 134570618 at 9:02 (full replay)\n— Sent from the mapcro feedback form (build abc)"
+        );
         let (_, b) = issue("t", "d", Some(&m("7", 61, "summary")), "abc").expect("valid");
         assert!(b.ends_with("---\nMatch 7 at 1:01 (API summary)\n— Sent from the mapcro feedback form (build abc)"), "{b}");
         // Rejected, not dropped: a bad match is the client's bug, and says so.
-        assert_eq!(issue("t", "d", Some(&m("12", 60, "brawl")), "abc"), Err(Invalid::Match));
-        assert_eq!(issue("t", "d", Some(&m("x", 60, "replay")), "abc"), Err(Invalid::Match));
+        assert_eq!(
+            issue("t", "d", Some(&m("12", 60, "brawl")), "abc"),
+            Err(Invalid::Match)
+        );
+        assert_eq!(
+            issue("t", "d", Some(&m("x", 60, "replay")), "abc"),
+            Err(Invalid::Match)
+        );
         // The text's own checks come first.
-        assert_eq!(issue("", "d", Some(&m("x", 60, "replay")), "abc"), Err(Invalid::TitleEmpty));
+        assert_eq!(
+            issue("", "d", Some(&m("x", 60, "replay")), "abc"),
+            Err(Invalid::TitleEmpty)
+        );
     }
 
     #[test]
     fn an_older_client_without_the_match_still_parses() {
         let s: Submit = serde_json::from_str(r#"{"title":"t","description":"d"}"#).expect("parses");
         assert!(s.parse_match().expect("none").is_none());
-        let s: Submit = serde_json::from_str(r#"{"title":"t","description":"d","match":null}"#).expect("parses");
+        let s: Submit = serde_json::from_str(r#"{"title":"t","description":"d","match":null}"#)
+            .expect("parses");
         assert!(s.parse_match().expect("null").is_none());
-        let s: Submit = serde_json::from_str(r#"{"title":"t","description":"d","match":{"id":"12","t_s":5,"tier":"summary"}}"#).expect("parses");
-        assert_eq!(s.parse_match().expect("match").expect("some").line(), Ok("Match 12 at 0:05 (API summary)".into()));
+        let s: Submit = serde_json::from_str(
+            r#"{"title":"t","description":"d","match":{"id":"12","t_s":5,"tier":"summary"}}"#,
+        )
+        .expect("parses");
+        assert_eq!(
+            s.parse_match().expect("match").expect("some").line(),
+            Ok("Match 12 at 0:05 (API summary)".into())
+        );
         // A malformed match shape deserialises into Submit and fails with Invalid::Match (never
         // the generic title/description error), while empty title still takes precedence.
         for bad in [
@@ -522,12 +704,18 @@ mod tests {
             assert_eq!(l.admit(a, 3, 5, t0 + Duration::from_secs(i * 60)), Ok(()));
         }
         // The fourth waits for the first to leave the hour: 60 min - 10 min since it.
-        assert_eq!(l.admit(a, 3, 5, t0 + Duration::from_secs(600)), Err(Duration::from_secs(3000)));
+        assert_eq!(
+            l.admit(a, 3, 5, t0 + Duration::from_secs(600)),
+            Err(Duration::from_secs(3000))
+        );
         // Another client has its own budget, until the global one is spent.
         assert_eq!(l.admit(b, 3, 5, t0 + Duration::from_secs(600)), Ok(()));
         assert_eq!(l.admit(b, 3, 5, t0 + Duration::from_secs(600)), Ok(()));
         let c = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 3));
-        assert_eq!(l.admit(c, 3, 5, t0 + Duration::from_secs(700)), Err(DAY - Duration::from_secs(700)));
+        assert_eq!(
+            l.admit(c, 3, 5, t0 + Duration::from_secs(700)),
+            Err(DAY - Duration::from_secs(700))
+        );
         // A refused attempt isn't counted; an hour on, `a` may send again, but the day is full.
         assert_eq!(l.admit(a, 3, 5, t0 + HOUR), Err(DAY - HOUR));
         assert_eq!(l.admit(a, 3, 100, t0 + HOUR), Ok(()));

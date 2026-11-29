@@ -15,18 +15,34 @@ fn main() {
     Parser::from_file(std::path::Path::new(&path))
         .expect("opens")
         .run_to_end_filtered(&classes, |ctx| {
-            let Some(s) = ctx.serializers().get("CNPC_Trooper") else { return };
+            let Some(s) = ctx.serializers().get("CNPC_Trooper") else {
+                return;
+            };
             let k = |p: &str| s.resolve_field_key(p);
-            let (sub, lane, team, owner) = (k("m_nSubclassID"), k("m_iLane"), k("m_iTeamNum"), k("m_hOwnerEntity"));
+            let (sub, lane, team, owner) = (
+                k("m_nSubclassID"),
+                k("m_iLane"),
+                k("m_iTeamNum"),
+                k("m_hOwnerEntity"),
+            );
             let mut now = HashSet::new();
-            for (_, e) in ctx.entities().iter().filter(|(_, e)| e.class_name.as_ref() == "CNPC_Trooper") {
+            for (_, e) in ctx
+                .entities()
+                .iter()
+                .filter(|(_, e)| e.class_name.as_ref() == "CNPC_Trooper")
+            {
                 now.insert(e.index);
                 if last.contains(&e.index) {
                     continue;
                 }
-                let owned = e.get_handle(owner).and_then(|h| ctx.entities().get_by_handle(h)).is_some();
+                let owned = e
+                    .get_handle(owner)
+                    .and_then(|h| ctx.entities().get_by_handle(h))
+                    .is_some();
                 let minute = ctx.tick() / 3840;
-                let row = out.entry((e.get_i64(sub), e.get_i64(lane), e.get_i64(team), owned)).or_insert((0, minute, minute));
+                let row = out
+                    .entry((e.get_i64(sub), e.get_i64(lane), e.get_i64(team), owned))
+                    .or_insert((0, minute, minute));
                 row.0 += 1;
                 row.2 = minute;
             }

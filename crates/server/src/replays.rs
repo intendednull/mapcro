@@ -99,7 +99,10 @@ fn settings() -> &'static Settings {
         let num = |k: &str, d: u64| var(k).and_then(|v| v.parse().ok()).unwrap_or(d);
         const MIB: u64 = 1024 * 1024;
         Settings {
-            api_base: var("MATCH_API_BASE").unwrap_or_else(|| "https://api.deadlock-api.com".into()).trim_end_matches('/').to_owned(),
+            api_base: var("MATCH_API_BASE")
+                .unwrap_or_else(|| "https://api.deadlock-api.com".into())
+                .trim_end_matches('/')
+                .to_owned(),
             cdn_base: var("REPLAY_CDN_BASE").map(|b| b.trim_end_matches('/').to_owned()),
             // A 35-minute demo is ~480 MB; the largest seen, 557 MB (research §3.3).
             max_upload: num("REPLAY_MAX_UPLOAD_BYTES", 800 * MIB),
@@ -221,7 +224,11 @@ fn turns_used(j: &mut Jobs, client: &str) -> usize {
         v.retain(|t| now.duration_since(*t) < HOUR);
         !v.is_empty()
     });
-    j.starts.get(client).map_or(0, Vec::len) + j.line.iter().filter(|w| w.kind == Kind::Upload && w.client == client).count()
+    j.starts.get(client).map_or(0, Vec::len)
+        + j.line
+            .iter()
+            .filter(|w| w.kind == Kind::Upload && w.client == client)
+            .count()
 }
 
 /// Whether `client` can't ask for another upload turn this hour: the turns it was given and
@@ -233,10 +240,16 @@ fn over_limit(j: &mut Jobs, client: &str) -> bool {
 /// Why a new fetch from `client` can't join the line, if it can't: it has this many waiting
 /// already, or the line is at its cap (the last resort, as for uploads).
 fn fetch_refused(j: &Jobs, client: &str) -> Option<(StatusCode, &'static str)> {
-    if j.line.iter().filter(|w| w.kind == Kind::Fetch && w.client == client).count() >= PER_CLIENT_WAITING {
+    if j.line
+        .iter()
+        .filter(|w| w.kind == Kind::Fetch && w.client == client)
+        .count()
+        >= PER_CLIENT_WAITING
+    {
         return Some((StatusCode::TOO_MANY_REQUESTS, "busy"));
     }
-    (j.line.len() >= settings().max_waiting).then_some((StatusCode::SERVICE_UNAVAILABLE, "queue_full"))
+    (j.line.len() >= settings().max_waiting)
+        .then_some((StatusCode::SERVICE_UNAVAILABLE, "queue_full"))
 }
 
 /// The salts endpoint is backing off: its 429 hasn't cleared yet.
@@ -245,7 +258,9 @@ fn limited(j: &Jobs) -> bool {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Whether a match that ended at `ended` (unix seconds) is still before deadlock-api's salts
@@ -260,7 +275,9 @@ fn fresh(ended: Option<u64>, now: u64) -> bool {
 /// later; past a day, one rarely comes).
 fn no_replay_for(ended: Option<u64>, now: u64) -> Duration {
     match ended.map(|e| now.saturating_sub(e)) {
-        Some(age) if age < settings().salt_pass_s => Duration::from_secs(settings().salt_pass_s - age),
+        Some(age) if age < settings().salt_pass_s => {
+            Duration::from_secs(settings().salt_pass_s - age)
+        }
         _ => NEGATIVE_FOR,
     }
 }
@@ -269,13 +286,18 @@ fn no_replay_for(ended: Option<u64>, now: u64) -> Duration {
 /// holds back only lookups that can spend the Steam budget; reads of stored rows still go.
 fn back_off(j: &mut Jobs, retry_after: Option<Duration>) {
     let last = j.backoff.map(|(_, d)| d);
-    let wait = retry_after.unwrap_or_else(|| last.map_or(BACKOFF_FIRST, |d| d * 2)).min(BACKOFF_MAX);
+    let wait = retry_after
+        .unwrap_or_else(|| last.map_or(BACKOFF_FIRST, |d| d * 2))
+        .min(BACKOFF_MAX);
     j.backoff = Some((Instant::now() + wait, wait));
 }
 
 /// Why a match's fetch can't work for now, if it can't.
 fn negative(j: &Jobs, id: &str) -> Option<&'static str> {
-    j.negative.get(id).filter(|(_, until)| Instant::now() < *until).map(|(why, _)| *why)
+    j.negative
+        .get(id)
+        .filter(|(_, until)| Instant::now() < *until)
+        .map(|(why, _)| *why)
 }
 
 // ---- paths ----
@@ -285,14 +307,23 @@ pub fn routes() -> Router<AppState> {
         // The two routes without the 16 KiB body limit: each applies its own cap while reading.
         .route("/api/boards/{board}/replays/{id}/upload", post(upload))
         // Its own caps too, on the body as sent and decoded (`client_timeline`).
-        .route("/api/boards/{board}/replays/{id}/timeline", post(client_timeline))
+        .route(
+            "/api/boards/{board}/replays/{id}/timeline",
+            post(client_timeline),
+        )
         .merge(
             Router::new()
                 .route("/api/boards/{board}/replays/{id}", get(status))
                 .route("/api/boards/{board}/replays/{id}/fetch", post(fetch))
-                .route("/api/boards/{board}/replays/{id}/reserve", post(reserve).delete(release))
+                .route(
+                    "/api/boards/{board}/replays/{id}/reserve",
+                    post(reserve).delete(release),
+                )
                 // A timeline is 1–2 MB of JSON that compresses ~3× (FORMAT 7 study).
-                .route("/api/boards/{board}/matches/{id}", get(timeline).layer(crate::compression()).put(attach))
+                .route(
+                    "/api/boards/{board}/matches/{id}",
+                    get(timeline).layer(crate::compression()).put(attach),
+                )
                 .route("/api/boards/{board}/matches", get(attached))
                 .layer(tower_http::limit::RequestBodyLimitLayer::new(16 * 1024)),
         )
@@ -319,14 +350,20 @@ const EXTS: [&str; 3] = ["dem", "bz2", "zst"];
 fn err(status: StatusCode, code: &str) -> Response {
     // Every refusal of the queue's passes through here.
     if matches!(code, "busy" | "queue_full" | "rate_limited") {
-        crate::metrics::get().queue_refusals.inc((crate::metrics::QueueRefusal::from_code(code),));
+        crate::metrics::get()
+            .queue_refusals
+            .inc((crate::metrics::QueueRefusal::from_code(code),));
     }
     (status, axum::Json(serde_json::json!({ "error": code }))).into_response()
 }
 
 /// A job's source: fetched jobs are the match's `cdn` scope, uploads a board's.
 fn source_of(job: &str) -> crate::metrics::Source {
-    if job.ends_with("-cdn") { crate::metrics::Source::Fetched } else { crate::metrics::Source::Uploaded }
+    if job.ends_with("-cdn") {
+        crate::metrics::Source::Fetched
+    } else {
+        crate::metrics::Source::Uploaded
+    }
 }
 
 /// The queue's gauges, for the metrics snapshot.
@@ -336,18 +373,28 @@ pub fn sample_metrics(app: &AppState) {
     let s = settings();
     let j = lock();
     let (bytes, _) = queue_usage(root, &j.flight);
-    let held: u64 = j.flight.values().sum::<u64>() + j.granted.values().map(|g| g.bytes).sum::<u64>();
+    let held: u64 =
+        j.flight.values().sum::<u64>() + j.granted.values().map(|g| g.bytes).sum::<u64>();
     m.queue_waiting.set((), j.line.len() as f64);
     m.queue_bytes.set((), (bytes + held) as f64);
     m.queue_max_bytes.set((), s.max_queue_bytes as f64);
     m.queue_max_waiting.set((), s.max_waiting as f64);
     m.parses_running.set((), j.parsing_now as f64);
-    let left = j.backoff.map_or(0.0, |(until, _)| until.saturating_duration_since(Instant::now()).as_secs_f64());
+    let left = j.backoff.map_or(0.0, |(until, _)| {
+        until
+            .saturating_duration_since(Instant::now())
+            .as_secs_f64()
+    });
     m.deadlock_api_backoff_s.set((), left);
 }
 
 fn json(body: serde_json::Value) -> Response {
-    (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], axum::Json(body)).into_response()
+    (
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, "no-store")],
+        axum::Json(body),
+    )
+        .into_response()
 }
 
 /// The worker reads queued files as a member of the queue's group (nix/module.nix): set on the
@@ -410,14 +457,26 @@ fn exists_any(dir: &FsPath, job: &str) -> bool {
 /// A queued file's place for the parser: those parsing and those before it in the fair order.
 fn parse_place(j: &Jobs, job: &str) -> (usize, Option<u64>) {
     let s = settings();
-    let ahead = j.parsing_now + j.queued_order.iter().position(|q| q == job).unwrap_or(j.queued_order.len());
-    (ahead, j.stats.parse_mean().map(|p| replay_queue::parse_eta(ahead, s.workers, p)))
+    let ahead = j.parsing_now
+        + j.queued_order
+            .iter()
+            .position(|q| q == job)
+            .unwrap_or(j.queued_order.len());
+    (
+        ahead,
+        j.stats
+            .parse_mean()
+            .map(|p| replay_queue::parse_eta(ahead, s.workers, p)),
+    )
 }
 
 /// A transfer's place in line: how many are ahead of it, and how many of those are fetches.
 fn line_place(j: &Jobs, job: &str) -> Option<(usize, usize)> {
     let i = j.line_order.iter().position(|q| q == job)?;
-    let fetches = j.line_order[..i].iter().filter(|q| j.line.iter().any(|w| &w.job == *q && w.kind == Kind::Fetch)).count();
+    let fetches = j.line_order[..i]
+        .iter()
+        .filter(|q| j.line.iter().any(|w| &w.job == *q && w.kind == Kind::Fetch))
+        .count();
     Some((i, fetches))
 }
 
@@ -425,7 +484,9 @@ fn line_place(j: &Jobs, job: &str) -> Option<(usize, usize)> {
 /// again (`auto_fetch`) is served meanwhile, and its status follows the new job, so the client
 /// watches it and swaps the new timeline in when it's `done`.
 fn job_state(app: &AppState, job: &str) -> State_ {
-    let Some(root) = root(app) else { return State_::None };
+    let Some(root) = root(app) else {
+        return State_::None;
+    };
     let cached = cache_dir(app).join(format!("{job}.json")).exists();
     {
         let j = lock();
@@ -441,7 +502,20 @@ fn job_state(app: &AppState, job: &str) -> State_ {
                 return State_::Waiting(ahead);
             }
             let s = settings();
-            let eta = j.stats.download_mean().zip(j.stats.parse_mean()).map(|(d, p)| replay_queue::fetch_eta(fetches, s.downloads_at_once, d, j.parsing_now + j.queued_order.len(), s.workers, p));
+            let eta = j
+                .stats
+                .download_mean()
+                .zip(j.stats.parse_mean())
+                .map(|(d, p)| {
+                    replay_queue::fetch_eta(
+                        fetches,
+                        s.downloads_at_once,
+                        d,
+                        j.parsing_now + j.queued_order.len(),
+                        s.workers,
+                        p,
+                    )
+                });
             return State_::Queued(ahead, eta);
         }
         if j.fetching.contains(job) {
@@ -455,7 +529,9 @@ fn job_state(app: &AppState, job: &str) -> State_ {
     if exists_any(&root.join("inbox"), job) {
         let out = root.join("outbox");
         // Started, or finished and waiting for the collector (within a second).
-        let started = ["parsing", "json", "failed"].iter().any(|e| out.join(format!("{job}.{e}")).exists());
+        let started = ["parsing", "json", "failed"]
+            .iter()
+            .any(|e| out.join(format!("{job}.{e}")).exists());
         if started {
             return State_::Parsing;
         }
@@ -501,7 +577,9 @@ async fn stale(app: &AppState, job: &str) -> bool {
 fn state_json(s: &State_, source: &str) -> serde_json::Value {
     match s {
         State_::None => serde_json::json!({ "state": "none" }),
-        State_::Waiting(ahead) => serde_json::json!({ "state": "waiting", "source": source, "ahead": ahead }),
+        State_::Waiting(ahead) => {
+            serde_json::json!({ "state": "waiting", "source": source, "ahead": ahead })
+        }
         State_::Fetching => serde_json::json!({ "state": "fetching", "source": source }),
         State_::Uploading => serde_json::json!({ "state": "uploading", "source": source }),
         State_::Queued(ahead, eta) => {
@@ -513,7 +591,9 @@ fn state_json(s: &State_, source: &str) -> serde_json::Value {
         }
         State_::Parsing => serde_json::json!({ "state": "parsing", "source": source }),
         State_::Done => serde_json::json!({ "state": "done", "source": source }),
-        State_::Failed(why) => serde_json::json!({ "state": "failed", "reason": why, "source": source }),
+        State_::Failed(why) => {
+            serde_json::json!({ "state": "failed", "reason": why, "source": source })
+        }
     }
 }
 
@@ -523,10 +603,15 @@ fn queue_usage(root: &FsPath, flight: &HashMap<String, u64>) -> (u64, usize) {
     let mut bytes = 0;
     let mut queued = 0;
     for d in ["inbox", "work"] {
-        let Ok(rd) = std::fs::read_dir(root.join(d)) else { continue };
+        let Ok(rd) = std::fs::read_dir(root.join(d)) else {
+            continue;
+        };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if d == "inbox" && name.starts_with('.') && flight.contains_key(name.trim_start_matches('.').split('.').next().unwrap_or("")) {
+            if d == "inbox"
+                && name.starts_with('.')
+                && flight.contains_key(name.trim_start_matches('.').split('.').next().unwrap_or(""))
+            {
                 continue;
             }
             if let Ok(m) = e.metadata() {
@@ -557,7 +642,10 @@ fn prior(j: &Jobs) -> HashMap<Client, usize> {
 fn schedule(j: &mut Jobs, root: &FsPath) {
     let s = settings();
     let now = Instant::now();
-    for i in replay_queue::lapsed(&j.line, now, s.reserve_ttl).into_iter().rev() {
+    for i in replay_queue::lapsed(&j.line, now, s.reserve_ttl)
+        .into_iter()
+        .rev()
+    {
         let w = j.line.remove(i);
         j.owner.remove(&w.job);
         tracing::info!(job = w.job, "replay reservation lapsed");
@@ -566,7 +654,10 @@ fn schedule(j: &mut Jobs, root: &FsPath) {
     let lapsed: Vec<String> = j
         .granted
         .iter()
-        .filter(|(_, g)| now.saturating_duration_since(g.touched) >= s.reserve_ttl || now.saturating_duration_since(g.at) >= s.grant_use)
+        .filter(|(_, g)| {
+            now.saturating_duration_since(g.touched) >= s.reserve_ttl
+                || now.saturating_duration_since(g.at) >= s.grant_use
+        })
         .map(|(k, _)| k.clone())
         .collect();
     for job in lapsed {
@@ -575,25 +666,47 @@ fn schedule(j: &mut Jobs, root: &FsPath) {
         tracing::info!(job, "replay turn lapsed unused");
     }
     let (bytes, queued) = queue_usage(root, &j.flight);
-    let held: u64 = j.flight.values().sum::<u64>() + j.granted.values().map(|g| g.bytes).sum::<u64>();
+    let held: u64 =
+        j.flight.values().sum::<u64>() + j.granted.values().map(|g| g.bytes).sum::<u64>();
     let room = Room {
         bytes: s.max_queue_bytes.saturating_sub(bytes + held),
-        jobs: s.max_queued.saturating_sub(queued + j.flight.len() + j.granted.len()),
-        uploads: s.uploads_at_once.saturating_sub(j.uploading.len() + j.granted.len()),
+        jobs: s
+            .max_queued
+            .saturating_sub(queued + j.flight.len() + j.granted.len()),
+        uploads: s
+            .uploads_at_once
+            .saturating_sub(j.uploading.len() + j.granted.len()),
         downloads: s.downloads_at_once.saturating_sub(j.downloading.len()),
     };
     let prior = prior(j);
     let order = replay_queue::fair(&j.line, |w| (w.client.as_str(), w.seq), &prior);
-    let busy: HashSet<Client> = j.uploads_by_client.keys().map(IpAddr::to_string).chain(j.granted.values().map(|g| g.client.clone())).collect();
+    let busy: HashSet<Client> = j
+        .uploads_by_client
+        .keys()
+        .map(IpAddr::to_string)
+        .chain(j.granted.values().map(|g| g.client.clone()))
+        .collect();
     let mut start = replay_queue::admit(&j.line, &order, room, &busy);
-    j.line_order = order.iter().filter(|i| !start.contains(i)).map(|&i| j.line[i].job.clone()).collect();
+    j.line_order = order
+        .iter()
+        .filter(|i| !start.contains(i))
+        .map(|&i| j.line[i].job.clone())
+        .collect();
     start.sort_unstable();
     for i in start.into_iter().rev() {
         let w = j.line.remove(i);
         match w.kind {
             Kind::Upload => {
                 j.starts.entry(w.client.clone()).or_default().push(now);
-                j.granted.insert(w.job, Grant { bytes: w.bytes, client: w.client, touched: now, at: now });
+                j.granted.insert(
+                    w.job,
+                    Grant {
+                        bytes: w.bytes,
+                        client: w.client,
+                        touched: now,
+                        at: now,
+                    },
+                );
             }
             Kind::Fetch => {
                 if let Some(tx) = j.turns.remove(&w.job) {
@@ -618,7 +731,11 @@ fn arrive(j: &mut Jobs, job: &str, client: &Client) -> u64 {
 
 /// `GET /api/boards/{board}/replays/{id}`: the replay tier's state for this board and match.
 /// The board's own upload comes first, then a CDN fetch.
-pub async fn status(State(app): State<AppState>, Path((board, id)): Path<(String, String)>, headers: HeaderMap) -> Response {
+pub async fn status(
+    State(app): State<AppState>,
+    Path((board, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
     if let Err(r) = role(&app, &board, &headers).await {
         return r;
     }
@@ -653,13 +770,21 @@ pub async fn status(State(app): State<AppState>, Path((board, id)): Path<(String
         let j = lock();
         if let Some(why) = negative(&j, &id) {
             cdn = State_::Failed(why);
-        } else if j.skipped.get(&job_name(&id, &scope_of(&board))).is_some_and(|at| at.elapsed() < SKIPPED_FOR) {
+        } else if j
+            .skipped
+            .get(&job_name(&id, &scope_of(&board)))
+            .is_some_and(|at| at.elapsed() < SKIPPED_FOR)
+        {
             cdn = State_::Failed("busy");
         }
     }
     // Past Valve's three weeks with nothing cached: no fetch can work, remembered or not (the
     // negative cache forgets after hours, and a restart forgets it all).
-    if cdn == State_::None && crate::matches::cached_span(&app, &id).await.is_some_and(|(start, _)| expired(start)) {
+    if cdn == State_::None
+        && crate::matches::cached_span(&app, &id)
+            .await
+            .is_some_and(|(start, _)| expired(start))
+    {
         cdn = State_::Failed("expired");
     }
     json(state_json(&cdn, "cdn"))
@@ -690,9 +815,18 @@ const HELD_HEADER: &str = "x-mapcro-held";
 /// It isn't a secret: the hash is unsalted, so someone who knows or guesses the size can search
 /// the write time offline. Nothing here needs more than that.
 fn timeline_etag(scope: &str, meta: &std::fs::Metadata) -> Option<String> {
-    let written = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_nanos();
+    let written = meta
+        .modified()
+        .ok()?
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
     let file = &links::hash(&format!("{scope}-{}-{written}", meta.len()))[..16];
-    Some(if scope == "cdn" { format!("\"cdn-{file}\"") } else { format!("\"up-{file}\"") })
+    Some(if scope == "cdn" {
+        format!("\"cdn-{file}\"")
+    } else {
+        format!("\"up-{file}\"")
+    })
 }
 
 /// Whether the request names `etag` among the validators it holds: in our own header or in
@@ -707,15 +841,29 @@ fn holds(headers: &HeaderMap, etag: &str) -> bool {
 }
 
 /// Read a cached timeline, unless the caller holds it already.
-async fn read_unless_held(path: &FsPath, scope: &str, headers: &HeaderMap) -> std::io::Result<Found> {
-    let etag = tokio::fs::metadata(path).await.ok().and_then(|m| timeline_etag(scope, &m));
+async fn read_unless_held(
+    path: &FsPath,
+    scope: &str,
+    headers: &HeaderMap,
+) -> std::io::Result<Found> {
+    let etag = tokio::fs::metadata(path)
+        .await
+        .ok()
+        .and_then(|m| timeline_etag(scope, &m));
     if etag.as_deref().is_some_and(|t| holds(headers, t)) {
         // Held, and still readable (its first byte): one that isn't falls through to the next
         // tier, as it would for a caller that holds nothing.
-        tokio::fs::File::open(path).await?.take(1).read_to_end(&mut Vec::with_capacity(1)).await?;
+        tokio::fs::File::open(path)
+            .await?
+            .take(1)
+            .read_to_end(&mut Vec::with_capacity(1))
+            .await?;
         return Ok(Found { etag, bytes: None });
     }
-    Ok(Found { etag, bytes: Some(tokio::fs::read(path).await?) })
+    Ok(Found {
+        etag,
+        bytes: Some(tokio::fs::read(path).await?),
+    })
 }
 
 /// `GET /api/boards/{board}/matches/{id}`: the richest timeline there is for this board: its
@@ -744,25 +892,47 @@ pub async fn timeline(
         why = "neither cached replay readable";
         for scope in [scope_of(&board), "cdn".to_owned()] {
             let tier = if scope == "cdn" { "cdn" } else { "upload" };
-            match read_unless_held(&cached_path(&app, &job_name(&id, &scope)), &scope, &headers).await {
+            match read_unless_held(&cached_path(&app, &job_name(&id, &scope)), &scope, &headers)
+                .await
+            {
                 Ok(found) => {
-                    let path = if scope == "cdn" { crate::metrics::MatchPath::Fetched } else { crate::metrics::MatchPath::Uploaded };
-                    crate::metrics::get().matches_opened.inc((crate::metrics::Tier::Full, path));
+                    let path = if scope == "cdn" {
+                        crate::metrics::MatchPath::Fetched
+                    } else {
+                        crate::metrics::MatchPath::Uploaded
+                    };
+                    crate::metrics::get()
+                        .matches_opened
+                        .inc((crate::metrics::Tier::Full, path));
                     // A board that already had the match (no fresh attach) still upgrades an older
                     // fetched timeline when an editor opens it: the same once-a-match refresh as an
                     // attach (`auto_fetch`), its old timeline served meanwhile (2026-11-09: a board's
                     // match kept a format-0 timeline, no respawns, because only attach checked).
                     if scope == "cdn" && matches!(who, LinkRole::Owner | LinkRole::Edit) {
-                        auto_fetch(&app, &board, &id, client_key(client_ip(peer, &headers)).to_string()).await;
+                        auto_fetch(
+                            &app,
+                            &board,
+                            &id,
+                            client_key(client_ip(peer, &headers)).to_string(),
+                        )
+                        .await;
                     }
                     // Everything above runs for a caller that holds this timeline already, too:
                     // it opened the match, as any other.
                     let mut r = match found.bytes {
-                        Some(bytes) => ([(header::CONTENT_TYPE, "application/json")], bytes).into_response(),
+                        Some(bytes) => {
+                            ([(header::CONTENT_TYPE, "application/json")], bytes).into_response()
+                        }
                         None => StatusCode::NOT_MODIFIED.into_response(),
                     };
-                    r.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
-                    if let Some(tag) = found.etag.and_then(|t| axum::http::HeaderValue::from_str(&t).ok()) {
+                    r.headers_mut().insert(
+                        header::CACHE_CONTROL,
+                        axum::http::HeaderValue::from_static("no-store"),
+                    );
+                    if let Some(tag) = found
+                        .etag
+                        .and_then(|t| axum::http::HeaderValue::from_str(&t).ok())
+                    {
                         r.headers_mut().insert(TIMELINE_HEADER, tag.clone());
                         r.headers_mut().insert(header::ETAG, tag);
                     }
@@ -781,7 +951,10 @@ pub async fn timeline(
     // The board's answer changes when a replay arrives: never let a browser keep the metadata
     // (its own route says max-age, which kept the upgrade from showing).
     let mut r = crate::matches::get(State(app), ConnectInfo(peer), headers, Path(id)).await;
-    r.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -790,17 +963,26 @@ pub async fn timeline(
 pub const ATTACHED_MAX: usize = 20;
 
 fn attached_path(app: &AppState, board: &str) -> PathBuf {
-    app.config.data_dir.join("attached").join(format!("{}.json", scope_of(board)))
+    app.config
+        .data_dir
+        .join("attached")
+        .join(format!("{}.json", scope_of(board)))
 }
 
 async fn read_attached(app: &AppState, board: &str) -> Vec<u64> {
-    let Ok(bytes) = tokio::fs::read(attached_path(app, board)).await else { return Vec::new() };
+    let Ok(bytes) = tokio::fs::read(attached_path(app, board)).await else {
+        return Vec::new();
+    };
     let ids: Vec<u64> = serde_json::from_slice(&bytes).unwrap_or_default();
     ids.into_iter().take(ATTACHED_MAX).collect()
 }
 
 /// `GET /api/boards/{board}/matches`: the matches this board has opened, newest first.
-pub async fn attached(State(app): State<AppState>, Path(board): Path<String>, headers: HeaderMap) -> Response {
+pub async fn attached(
+    State(app): State<AppState>,
+    Path(board): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     if let Err(r) = role(&app, &board, &headers).await {
         return r;
     }
@@ -821,7 +1003,9 @@ pub async fn attach(
     if !crate::matches::valid_id(&id) {
         return err(StatusCode::BAD_REQUEST, "bad_id");
     }
-    let Ok(n) = id.parse::<u64>() else { return err(StatusCode::BAD_REQUEST, "bad_id") };
+    let Ok(n) = id.parse::<u64>() else {
+        return err(StatusCode::BAD_REQUEST, "bad_id");
+    };
     if let Some(why) = crate::matches::refused(&app, &id).await {
         return err(StatusCode::UNPROCESSABLE_ENTITY, why);
     }
@@ -838,7 +1022,13 @@ pub async fn attach(
     .await;
     match written {
         Ok(Ok(())) => {
-            auto_fetch(&app, &board, &id, client_key(client_ip(peer, &headers)).to_string()).await;
+            auto_fetch(
+                &app,
+                &board,
+                &id,
+                client_key(client_ip(peer, &headers)).to_string(),
+            )
+            .await;
             json(serde_json::json!({ "matches": ids }))
         }
         _ => err(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
@@ -902,12 +1092,17 @@ pub async fn attach_imported(app: &AppState, board: &str, ids: &[u64], client: C
             break;
         }
         let id = n.to_string();
-        if !crate::matches::valid_id(&id) || kept.contains(&n) || crate::matches::refused(app, &id).await.is_some() {
+        if !crate::matches::valid_id(&id)
+            || kept.contains(&n)
+            || crate::matches::refused(app, &id).await.is_some()
+        {
             continue;
         }
         kept.push(n);
     }
-    let Some(&first) = kept.first() else { return kept };
+    let Some(&first) = kept.first() else {
+        return kept;
+    };
     let path = attached_path(app, board);
     let bytes = serde_json::to_vec(&kept).unwrap_or_default();
     let written = tokio::task::spawn_blocking(move || {
@@ -939,7 +1134,9 @@ fn expired(start: u64) -> bool {
 /// match, the same way (the same line, caps and fairness), while the old one is served; the new
 /// one replaces it when it's parsed. Past the three weeks the old one stays.
 async fn auto_fetch(app: &AppState, board: &str, id: &str, client: Client) {
-    let Some(root) = root(app).map(FsPath::to_owned) else { return };
+    let Some(root) = root(app).map(FsPath::to_owned) else {
+        return;
+    };
     let job = job_name(id, "cdn");
     let refresh = match job_state(app, &job) {
         State_::None => false,
@@ -961,10 +1158,13 @@ async fn auto_fetch(app: &AppState, board: &str, id: &str, client: Client) {
             return;
         }
     }
-    let Some((start, ended)) = crate::matches::cached_span(app, id).await else { return };
+    let Some((start, ended)) = crate::matches::cached_span(app, id).await else {
+        return;
+    };
     let mut j = lock();
     if expired(start) {
-        j.negative.insert(id.to_owned(), ("expired", Instant::now() + NEGATIVE_FOR));
+        j.negative
+            .insert(id.to_owned(), ("expired", Instant::now() + NEGATIVE_FOR));
         return;
     }
     if j.fetching.contains(&job) || negative(&j, id).is_some() {
@@ -1004,15 +1204,22 @@ pub async fn upload(
     if let Some(why) = crate::matches::refused(&app, &id).await {
         return err(StatusCode::UNPROCESSABLE_ENTITY, why);
     }
-    let Some(root) = root(&app).map(FsPath::to_owned) else { return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off") };
+    let Some(root) = root(&app).map(FsPath::to_owned) else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off");
+    };
     let s = settings();
-    let declared = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
     if declared.is_some_and(|n| n > s.max_upload) {
         return err(StatusCode::PAYLOAD_TOO_LARGE, "too_large");
     }
     let job = job_name(&id, &scope_of(&board));
     match job_state(&app, &job) {
-        State_::Uploading | State_::Queued(..) | State_::Parsing | State_::Fetching => return err(StatusCode::CONFLICT, "in_progress"),
+        State_::Uploading | State_::Queued(..) | State_::Parsing | State_::Fetching => {
+            return err(StatusCode::CONFLICT, "in_progress");
+        }
         _ => {}
     }
     let client = client_key(client_ip(peer, &headers));
@@ -1038,7 +1245,14 @@ pub async fn upload(
                 }
                 let bytes = declared.unwrap_or(s.max_upload);
                 let seq = arrive(&mut j, &job, &client.to_string());
-                j.line.push(Waiting { job: job.clone(), client: client.to_string(), kind: Kind::Upload, seq, bytes, touched: Instant::now() });
+                j.line.push(Waiting {
+                    job: job.clone(),
+                    client: client.to_string(),
+                    kind: Kind::Upload,
+                    seq,
+                    bytes,
+                    touched: Instant::now(),
+                });
                 schedule(&mut j, &root);
                 if !j.granted.contains_key(&job) {
                     j.line.retain(|w| w.job != job);
@@ -1051,7 +1265,11 @@ pub async fn upload(
         };
         let g = j.granted.remove(&job);
         if !j.owner.contains_key(&job) {
-            arrive(&mut j, &job, &g.map_or_else(|| client.to_string(), |g| g.client));
+            arrive(
+                &mut j,
+                &job,
+                &g.map_or_else(|| client.to_string(), |g| g.client),
+            );
         }
         j.uploading.insert(job.clone());
         j.flight.insert(job.clone(), cap);
@@ -1061,7 +1279,11 @@ pub async fn upload(
     };
     // Released however the upload ends, a dropped connection included (hyper drops this
     // future): the slot frees and a partial file goes.
-    let slot = UploadSlot { job: job.clone(), client, root: root.clone() };
+    let slot = UploadSlot {
+        job: job.clone(),
+        client,
+        root: root.clone(),
+    };
     let result = receive(&root, &job, body, s, cap).await;
     drop(slot);
     match result {
@@ -1069,7 +1291,11 @@ pub async fn upload(
             // A new upload replaces this board's older timeline for the match.
             let _ = tokio::fs::remove_file(cache_dir(&app).join(format!("{job}.json"))).await;
             tracing::info!(match_id = id, bytes, "replay uploaded");
-            (StatusCode::ACCEPTED, axum::Json(serde_json::json!({ "state": "queued", "source": "upload" }))).into_response()
+            (
+                StatusCode::ACCEPTED,
+                axum::Json(serde_json::json!({ "state": "queued", "source": "upload" })),
+            )
+                .into_response()
         }
         Err((code, why)) => err(code, why),
     }
@@ -1104,8 +1330,12 @@ pub async fn reserve(
     if let Some(why) = crate::matches::refused(&app, &id).await {
         return err(StatusCode::UNPROCESSABLE_ENTITY, why);
     }
-    let Some(root) = root(&app).map(FsPath::to_owned) else { return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off") };
-    let Ok(ReserveBody { bytes }) = serde_json::from_slice(&body) else { return err(StatusCode::BAD_REQUEST, "bad_request") };
+    let Some(root) = root(&app).map(FsPath::to_owned) else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off");
+    };
+    let Ok(ReserveBody { bytes }) = serde_json::from_slice(&body) else {
+        return err(StatusCode::BAD_REQUEST, "bad_request");
+    };
     let s = settings();
     if bytes > s.max_upload {
         return err(StatusCode::PAYLOAD_TOO_LARGE, "too_large");
@@ -1120,7 +1350,9 @@ pub async fn reserve(
     }
     let job = job_name(&id, &scope_of(&board));
     match job_state(&app, &job) {
-        State_::Uploading | State_::Queued(..) | State_::Parsing => return err(StatusCode::CONFLICT, "in_progress"),
+        State_::Uploading | State_::Queued(..) | State_::Parsing => {
+            return err(StatusCode::CONFLICT, "in_progress");
+        }
         _ => {}
     }
     let client = client_key(client_ip(peer, &headers)).to_string();
@@ -1138,7 +1370,12 @@ pub async fn reserve(
         if over_limit(&mut j, &client) {
             return err(StatusCode::TOO_MANY_REQUESTS, "rate_limited");
         }
-        if j.line.iter().filter(|w| w.kind == Kind::Upload && w.client == client).count() >= PER_CLIENT_WAITING {
+        if j.line
+            .iter()
+            .filter(|w| w.kind == Kind::Upload && w.client == client)
+            .count()
+            >= PER_CLIENT_WAITING
+        {
             return err(StatusCode::TOO_MANY_REQUESTS, "busy");
         }
         // The last resort: a line this long won't move for a long while.
@@ -1146,7 +1383,14 @@ pub async fn reserve(
             return err(StatusCode::SERVICE_UNAVAILABLE, "queue_full");
         }
         let seq = arrive(&mut j, &job, &client);
-        j.line.push(Waiting { job: job.clone(), client, kind: Kind::Upload, seq, bytes, touched: now });
+        j.line.push(Waiting {
+            job: job.clone(),
+            client,
+            kind: Kind::Upload,
+            seq,
+            bytes,
+            touched: now,
+        });
         j.failed.remove(&job);
     }
     schedule(&mut j, &root);
@@ -1158,17 +1402,26 @@ pub async fn reserve(
 }
 
 /// `DELETE /api/boards/{board}/replays/{id}/reserve`: the editor gave up waiting (cancelled).
-pub async fn release(State(app): State<AppState>, Path((board, id)): Path<(String, String)>, headers: HeaderMap) -> Response {
+pub async fn release(
+    State(app): State<AppState>,
+    Path((board, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
     if let Err(r) = editor(&app, &board, &headers).await {
         return r;
     }
     if !crate::matches::valid_id(&id) {
         return err(StatusCode::BAD_REQUEST, "bad_id");
     }
-    let Some(root) = root(&app).map(FsPath::to_owned) else { return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off") };
+    let Some(root) = root(&app).map(FsPath::to_owned) else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off");
+    };
     let job = job_name(&id, &scope_of(&board));
     let mut j = lock();
-    let had = j.granted.remove(&job).is_some() || j.line.iter().any(|w| w.job == job && w.kind == Kind::Upload);
+    let had = j.granted.remove(&job).is_some()
+        || j.line
+            .iter()
+            .any(|w| w.job == job && w.kind == Kind::Upload);
     j.line.retain(|w| !(w.job == job && w.kind == Kind::Upload));
     if had {
         j.owner.remove(&job);
@@ -1210,7 +1463,10 @@ fn check_client_timeline(body: &[u8], gzip: bool, match_id: u64) -> Result<Vec<u
     let decoded;
     let json = if gzip {
         let mut out = Vec::new();
-        flate2::read::GzDecoder::new(body).take(MAX_BYTES + 1).read_to_end(&mut out).map_err(|_| (StatusCode::BAD_REQUEST, "bad_encoding"))?;
+        flate2::read::GzDecoder::new(body)
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut out)
+            .map_err(|_| (StatusCode::BAD_REQUEST, "bad_encoding"))?;
         decoded = out;
         &decoded[..]
     } else {
@@ -1224,7 +1480,8 @@ fn check_client_timeline(body: &[u8], gzip: bool, match_id: u64) -> Result<Vec<u
         #[serde(default)]
         format: u32,
     }
-    let Stamp { format } = serde_json::from_slice(json).map_err(|_| (unprocessable, "not_a_timeline"))?;
+    let Stamp { format } =
+        serde_json::from_slice(json).map_err(|_| (unprocessable, "not_a_timeline"))?;
     if format < FORMAT {
         return Err((unprocessable, "outdated_parser"));
     }
@@ -1270,7 +1527,9 @@ pub async fn client_timeline(
     if !crate::matches::valid_id(&id) {
         return err(StatusCode::BAD_REQUEST, "bad_id");
     }
-    let Ok(match_id) = id.parse::<u64>() else { return err(StatusCode::BAD_REQUEST, "bad_id") };
+    let Ok(match_id) = id.parse::<u64>() else {
+        return err(StatusCode::BAD_REQUEST, "bad_id");
+    };
     if let Some(why) = crate::matches::refused(&app, &id).await {
         return err(StatusCode::UNPROCESSABLE_ENTITY, why);
     }
@@ -1278,18 +1537,31 @@ pub async fn client_timeline(
         return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off");
     }
     let s = settings();
-    let encoding = headers.get(header::CONTENT_ENCODING).map(|v| v.to_str().unwrap_or("?").trim().to_ascii_lowercase());
+    let encoding = headers
+        .get(header::CONTENT_ENCODING)
+        .map(|v| v.to_str().unwrap_or("?").trim().to_ascii_lowercase());
     let gzip = match encoding.as_deref() {
         None | Some("identity") => false,
         Some("gzip" | "x-gzip") => true,
         Some(_) => return err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_encoding"),
     };
     // Sent plain, the body is the decoded timeline: its cap is the decoded one.
-    let cap = if gzip { s.max_timeline_body } else { mapcro_replay::timeline::MAX_BYTES };
-    let declared = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let cap = if gzip {
+        s.max_timeline_body
+    } else {
+        mapcro_replay::timeline::MAX_BYTES
+    };
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
     let started = Instant::now();
     let refused = |code: StatusCode, why: &'static str| {
-        job_ended_as(crate::metrics::Source::Client, crate::metrics::JobOutcome::from_code(why), started.elapsed().as_secs_f64());
+        job_ended_as(
+            crate::metrics::Source::Client,
+            crate::metrics::JobOutcome::from_code(why),
+            started.elapsed().as_secs_f64(),
+        );
         let mut v = serde_json::json!({ "error": why });
         if let Some(m) = refusal_message(why) {
             v["message"] = m.into();
@@ -1301,7 +1573,9 @@ pub async fn client_timeline(
     }
     let job = job_name(&id, &scope_of(&board));
     match job_state(&app, &job) {
-        State_::Uploading | State_::Queued(..) | State_::Parsing => return err(StatusCode::CONFLICT, "in_progress"),
+        State_::Uploading | State_::Queued(..) | State_::Parsing => {
+            return err(StatusCode::CONFLICT, "in_progress");
+        }
         _ => {}
     }
     {
@@ -1338,7 +1612,11 @@ pub async fn client_timeline(
     match checked {
         Ok(n) => {
             lock().failed.remove(&job);
-            job_ended_as(crate::metrics::Source::Client, crate::metrics::JobOutcome::Done, started.elapsed().as_secs_f64());
+            job_ended_as(
+                crate::metrics::Source::Client,
+                crate::metrics::JobOutcome::Done,
+                started.elapsed().as_secs_f64(),
+            );
             tracing::info!(match_id = id, bytes = n, "client timeline cached");
             let mut v = state_json(&State_::Done, "upload");
             v["client"] = true.into();
@@ -1379,22 +1657,38 @@ impl Drop for UploadSlot {
 }
 
 /// Stream `body` to `inbox/.<job>.part` under the caps, check the magic, then queue it.
-async fn receive(root: &FsPath, job: &str, body: Body, s: &Settings, cap: u64) -> Result<u64, (StatusCode, &'static str)> {
+async fn receive(
+    root: &FsPath,
+    job: &str,
+    body: Body,
+    s: &Settings,
+    cap: u64,
+) -> Result<u64, (StatusCode, &'static str)> {
     let inbox = root.join("inbox");
     let part = inbox.join(format!(".{job}.part"));
     // Never through a link, never over a file that's there (security review 2026-11-08, M1).
-    let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(&part).await.map_err(|e| {
-        tracing::error!(error = %e, "replay inbox not writable");
-        (StatusCode::INTERNAL_SERVER_ERROR, "internal")
-    })?;
-    file.set_permissions(group_readable()).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&part)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "replay inbox not writable");
+            (StatusCode::INTERNAL_SERVER_ERROR, "internal")
+        })?;
+    file.set_permissions(group_readable())
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
     let deadline = tokio::time::Instant::now() + s.transfer;
     let mut stream = body.into_data_stream();
     let mut n: u64 = 0;
     let mut head: Vec<u8> = Vec::with_capacity(8);
     let outcome: Result<(), (StatusCode, &'static str)> = async {
         loop {
-            let wait = s.idle.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
+            let wait = s
+                .idle
+                .min(deadline.saturating_duration_since(tokio::time::Instant::now()));
             let chunk = match tokio::time::timeout(wait, stream.next()).await {
                 Err(_) => return Err((StatusCode::REQUEST_TIMEOUT, "timeout")),
                 Ok(None) => break,
@@ -1411,19 +1705,25 @@ async fn receive(root: &FsPath, job: &str, body: Body, s: &Settings, cap: u64) -
                     return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, "not_a_replay"));
                 }
             }
-            file.write_all(&chunk).await.map_err(|_| (StatusCode::INSUFFICIENT_STORAGE, "queue_full"))?;
+            file.write_all(&chunk)
+                .await
+                .map_err(|_| (StatusCode::INSUFFICIENT_STORAGE, "queue_full"))?;
         }
         if head.len() < 8 {
             return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, "not_a_replay"));
         }
-        file.flush().await.map_err(|_| (StatusCode::INSUFFICIENT_STORAGE, "queue_full"))?;
+        file.flush()
+            .await
+            .map_err(|_| (StatusCode::INSUFFICIENT_STORAGE, "queue_full"))?;
         Ok(())
     }
     .await;
     drop(file);
     match outcome {
         Ok(()) => {
-            tokio::fs::rename(&part, inbox.join(format!("{job}.dem"))).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
+            tokio::fs::rename(&part, inbox.join(format!("{job}.dem")))
+                .await
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal"))?;
             Ok(n)
         }
         Err(e) => {
@@ -1450,8 +1750,12 @@ pub async fn fetch(
     if let Some(why) = crate::matches::refused(&app, &id).await {
         return err(StatusCode::UNPROCESSABLE_ENTITY, why);
     }
-    let Some(root) = root(&app).map(FsPath::to_owned) else { return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off") };
-    let ended = crate::matches::cached_span(&app, &id).await.map(|(_, end)| end);
+    let Some(root) = root(&app).map(FsPath::to_owned) else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "replays_off");
+    };
+    let ended = crate::matches::cached_span(&app, &id)
+        .await
+        .map(|(_, end)| end);
     let job = job_name(&id, "cdn");
     match job_state(&app, &job) {
         // A failure is tried again: pressing "Fetch replay" goes past the negative cache.
@@ -1461,7 +1765,11 @@ pub async fn fetch(
     let turn = {
         let mut j = lock();
         if j.fetching.contains(&job) {
-            return (StatusCode::ACCEPTED, axum::Json(state_json(&State_::Fetching, "cdn"))).into_response();
+            return (
+                StatusCode::ACCEPTED,
+                axum::Json(state_json(&State_::Fetching, "cdn")),
+            )
+                .into_response();
         }
         // deadlock-api's rate limit is the one limit a press doesn't go past: a match whose
         // lookup met it waits for the backoff (any other may be a stored row, read for free).
@@ -1480,16 +1788,32 @@ pub async fn fetch(
         enqueue_fetch(&mut j, &root, &job, &client)
     };
     spawn_fetch(root, id, job, turn, ended);
-    (StatusCode::ACCEPTED, axum::Json(state_json(&State_::Fetching, "cdn"))).into_response()
+    (
+        StatusCode::ACCEPTED,
+        axum::Json(state_json(&State_::Fetching, "cdn")),
+    )
+        .into_response()
 }
 
 /// A fetch joins the line (fair across clients, beside uploads) and starts if there's room. The
 /// receiver hears when its download may start.
-fn enqueue_fetch(j: &mut Jobs, root: &FsPath, job: &str, client: &Client) -> tokio::sync::oneshot::Receiver<()> {
+fn enqueue_fetch(
+    j: &mut Jobs,
+    root: &FsPath,
+    job: &str,
+    client: &Client,
+) -> tokio::sync::oneshot::Receiver<()> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     j.turns.insert(job.to_owned(), tx);
     let seq = arrive(j, job, client);
-    j.line.push(Waiting { job: job.to_owned(), client: client.clone(), kind: Kind::Fetch, seq, bytes: settings().max_download, touched: Instant::now() });
+    j.line.push(Waiting {
+        job: job.to_owned(),
+        client: client.clone(),
+        kind: Kind::Fetch,
+        seq,
+        bytes: settings().max_download,
+        touched: Instant::now(),
+    });
     schedule(j, root);
     rx
 }
@@ -1497,7 +1821,13 @@ fn enqueue_fetch(j: &mut Jobs, root: &FsPath, job: &str, client: &Client) -> tok
 /// Run a fetch already in `fetching` and in line: wait to be told its turn came (a download slot
 /// and the queue's room; a burst waits rather than being refused), then salts, then the demo.
 /// Its failure is recorded. `ended`: the match's end (unix seconds), when its metadata is cached.
-fn spawn_fetch(root: PathBuf, id: String, job: String, turn: tokio::sync::oneshot::Receiver<()>, ended: Option<u64>) {
+fn spawn_fetch(
+    root: PathBuf,
+    id: String,
+    job: String,
+    turn: tokio::sync::oneshot::Receiver<()>,
+    ended: Option<u64>,
+) {
     tokio::spawn(async move {
         let s = settings();
         let told = tokio::time::timeout(s.stale, turn).await;
@@ -1521,8 +1851,11 @@ fn spawn_fetch(root: PathBuf, id: String, job: String, turn: tokio::sync::onesho
                 tokio::task::spawn_blocking(move || {
                     salts(&id2, ended).and_then(|(cluster, salt)| {
                         let t = Instant::now();
-                        let n = download(&r2, &id2, &j2, cluster, salt).map_err(|why| (why, None))?;
-                        crate::metrics::get().download_s.observe((), t.elapsed().as_secs_f64());
+                        let n =
+                            download(&r2, &id2, &j2, cluster, salt).map_err(|why| (why, None))?;
+                        crate::metrics::get()
+                            .download_s
+                            .observe((), t.elapsed().as_secs_f64());
                         Ok(n)
                     })
                 })
@@ -1547,7 +1880,11 @@ fn spawn_fetch(root: PathBuf, id: String, job: String, turn: tokio::sync::onesho
             Ok(bytes) => tracing::info!(job, bytes, "replay fetched"),
             Err((why, retry_after)) => {
                 tracing::info!(job, why, "replay fetch failed");
-                job_ended(&job, crate::metrics::JobOutcome::from_code(why), began.elapsed().as_secs_f64());
+                job_ended(
+                    &job,
+                    crate::metrics::JobOutcome::from_code(why),
+                    began.elapsed().as_secs_f64(),
+                );
                 // The status reads each from where it's kept: the backoff, the match's negative
                 // cache, or (ours, not the match's) the job's failure.
                 match why {
@@ -1557,11 +1894,14 @@ fn spawn_fetch(root: PathBuf, id: String, job: String, turn: tokio::sync::onesho
                         if retry_after.is_some() || !limited(&j) {
                             back_off(&mut j, retry_after);
                         }
-                        let until = j.backoff.map_or_else(|| Instant::now() + BACKOFF_FIRST, |(until, _)| until);
+                        let until = j
+                            .backoff
+                            .map_or_else(|| Instant::now() + BACKOFF_FIRST, |(until, _)| until);
                         j.negative.insert(id, (why, until));
                     }
                     "no_replay" => {
-                        j.negative.insert(id, (why, Instant::now() + no_replay_for(ended, unix_now())));
+                        j.negative
+                            .insert(id, (why, Instant::now() + no_replay_for(ended, unix_now())));
                     }
                     "queue_full" | "internal" => {
                         j.failed.insert(job, (why, Instant::now()));
@@ -1640,9 +1980,18 @@ fn salts(id: &str, ended: Option<u64>) -> Result<(u32, u64), (&'static str, Opti
 fn read_salts(id: &str, steam: bool) -> Result<Read, &'static str> {
     use crate::metrics::{ApiResult, Endpoint};
     let s = settings();
-    let (endpoint, query) = if steam { (Endpoint::SaltsSteam, "") } else { (Endpoint::Salts, "?disable_steam=true") };
+    let (endpoint, query) = if steam {
+        (Endpoint::SaltsSteam, "")
+    } else {
+        (Endpoint::Salts, "?disable_steam=true")
+    };
     let called = |r: ApiResult| crate::matches::upstream(endpoint, r);
-    let mut r = crate::matches::api_get(&agent(Duration::from_secs(20)), &format!("{}/v1/matches/{id}/salts{query}", s.api_base)).call().map_err(|e| {
+    let mut r = crate::matches::api_get(
+        &agent(Duration::from_secs(20)),
+        &format!("{}/v1/matches/{id}/salts{query}", s.api_base),
+    )
+    .call()
+    .map_err(|e| {
         called(ApiResult::of_error(&e));
         "upstream_down"
     })?;
@@ -1654,10 +2003,21 @@ fn read_salts(id: &str, steam: bool) -> Result<Read, &'static str> {
         }
         429 => {
             called(ApiResult::RateLimited);
-            let after = r.headers().get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).map(Duration::from_secs);
+            let after = r
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .map(Duration::from_secs);
             return Ok(Read::Limited(after));
         }
-        400 if r.body_mut().with_config().limit(4 * 1024).read_to_string().is_ok_and(|b| b.contains("metadata already")) => {
+        400 if r
+            .body_mut()
+            .with_config()
+            .limit(4 * 1024)
+            .read_to_string()
+            .is_ok_and(|b| b.contains("metadata already")) =>
+        {
             // An answer, as a 404 is: there are no salts to have.
             called(ApiResult::NotFound);
             return Ok(Read::HasMetadata);
@@ -1667,10 +2027,15 @@ fn read_salts(id: &str, steam: bool) -> Result<Read, &'static str> {
             return Err("upstream_down");
         }
     }
-    let salts: Salts = r.body_mut().with_config().limit(64 * 1024).read_json().map_err(|e| {
-        called(ApiResult::of_error(&e));
-        "upstream_shape"
-    })?;
+    let salts: Salts = r
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024)
+        .read_json()
+        .map_err(|e| {
+            called(ApiResult::of_error(&e));
+            "upstream_shape"
+        })?;
     called(ApiResult::Ok);
     Ok(match (salts.cluster_id, salts.replay_salt) {
         (Some(cluster), Some(salt)) => Read::Salts(cluster, salt),
@@ -1679,14 +2044,23 @@ fn read_salts(id: &str, steam: bool) -> Result<Read, &'static str> {
 }
 
 /// The demo, streamed to `inbox/.<job>.part` under the size cap. Blocking.
-fn download(root: &FsPath, id: &str, job: &str, cluster: u32, salt: u64) -> Result<u64, &'static str> {
+fn download(
+    root: &FsPath,
+    id: &str,
+    job: &str,
+    cluster: u32,
+    salt: u64,
+) -> Result<u64, &'static str> {
     let s = settings();
     // Built from two numbers, never taken from the response: it can only name Valve's CDN.
     let url = match &s.cdn_base {
         Some(base) => format!("{base}/{cluster}/1422450/{id}_{salt}.dem.bz2"),
         None => format!("http://replay{cluster}.valve.net/1422450/{id}_{salt}.dem.bz2"),
     };
-    let mut r = agent(s.transfer).get(&url).call().map_err(|_| "upstream_down")?;
+    let mut r = agent(s.transfer)
+        .get(&url)
+        .call()
+        .map_err(|_| "upstream_down")?;
     match r.status().as_u16() {
         200 => {}
         404 | 403 => return Err("no_replay"),
@@ -1695,7 +2069,8 @@ fn download(root: &FsPath, id: &str, job: &str, cluster: u32, salt: u64) -> Resu
     let part = root.join("inbox").join(format!(".{job}.part"));
     let result = (|| {
         let mut file = new_file(&part).map_err(|_| "internal")?;
-        file.set_permissions(group_readable()).map_err(|_| "internal")?;
+        file.set_permissions(group_readable())
+            .map_err(|_| "internal")?;
         let mut reader = r.body_mut().with_config().limit(s.max_download).reader();
         let mut head = [0u8; 8];
         let mut got = 0;
@@ -1719,13 +2094,18 @@ fn download(root: &FsPath, id: &str, job: &str, cluster: u32, salt: u64) -> Resu
         std::io::Write::write_all(&mut file, head).map_err(|_| "queue_full")?;
         let n = std::io::copy(&mut reader, &mut file).map_err(|e| {
             // ureq reports the cap as an I/O error wrapping BodyExceedsLimit.
-            if e.to_string().contains("limit") { "too_large" } else { "upstream_down" }
+            if e.to_string().contains("limit") {
+                "too_large"
+            } else {
+                "upstream_down"
+            }
         })?;
         Ok((ext, n + got as u64))
     })();
     match result {
         Ok((ext, n)) => {
-            std::fs::rename(&part, root.join("inbox").join(format!("{job}.{ext}"))).map_err(|_| "internal")?;
+            std::fs::rename(&part, root.join("inbox").join(format!("{job}.{ext}")))
+                .map_err(|_| "internal")?;
             Ok(n)
         }
         Err(why) => {
@@ -1740,7 +2120,9 @@ fn download(root: &FsPath, id: &str, job: &str, cluster: u32, salt: u64) -> Resu
 /// Make the queue's directories if they're missing (the NixOS module makes them with the
 /// right owners), then collect results every second.
 pub fn spawn(app: AppState) {
-    let Some(root) = root(&app).map(FsPath::to_owned) else { return };
+    let Some(root) = root(&app).map(FsPath::to_owned) else {
+        return;
+    };
     for d in ["inbox", "outbox", "work"] {
         let _ = std::fs::create_dir_all(root.join(d));
     }
@@ -1759,14 +2141,22 @@ pub fn spawn(app: AppState) {
 /// A new file, never through a symbolic link or over an existing file.
 fn new_file(path: &FsPath) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path)
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
 }
 
 /// A worker's file, not through a link, at most `max` bytes.
 fn read_capped(path: &FsPath, max: u64) -> Option<Vec<u8>> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).ok()?;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
     if !f.metadata().ok()?.is_file() {
         return None;
     }
@@ -1776,7 +2166,11 @@ fn read_capped(path: &FsPath, max: u64) -> Option<Vec<u8>> {
 }
 
 fn age(path: &FsPath) -> Duration {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).unwrap_or_default()
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .unwrap_or_default()
 }
 
 fn write_atomic(path: &FsPath, bytes: &[u8]) -> std::io::Result<()> {
@@ -1804,7 +2198,14 @@ fn job_ended_as(source: crate::metrics::Source, outcome: crate::metrics::JobOutc
         crate::metrics::failures::record(
             crate::metrics::failures::FailureKind::ReplayJob,
             outcome.as_str(),
-            &[Word("replay"), Word(source.as_str()), Word(outcome.as_str()), Word("after"), Dec(secs), Word("s")],
+            &[
+                Word("replay"),
+                Word(source.as_str()),
+                Word(outcome.as_str()),
+                Word("after"),
+                Dec(secs),
+                Word("s"),
+            ],
         );
     }
 }
@@ -1853,7 +2254,12 @@ fn collect(root: &FsPath, cache: &FsPath) {
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some((job, ext)) = name.rsplit_once('.').map(|(j, x)| (j.to_owned(), x.to_owned())) else { continue };
+            let Some((job, ext)) = name
+                .rsplit_once('.')
+                .map(|(j, x)| (j.to_owned(), x.to_owned()))
+            else {
+                continue;
+            };
             if name.starts_with('.') || ext == "parsing" {
                 continue; // being written, or in progress
             }
@@ -1865,20 +2271,32 @@ fn collect(root: &FsPath, cache: &FsPath) {
                 if !p.exists() {
                     continue;
                 }
-                let result = out_path(root, &job, "json").exists() || out_path(root, &job, "failed").exists();
-                if mapcro_replay::valid_job(&job) && (exists_any(&root.join("inbox"), &job) || result) {
+                let result = out_path(root, &job, "json").exists()
+                    || out_path(root, &job, "failed").exists();
+                if mapcro_replay::valid_job(&job)
+                    && (exists_any(&root.join("inbox"), &job) || result)
+                {
                     continue;
                 }
                 if age(&p) >= s.stale {
-                    tracing::warn!(file = name, "replay worker output for no queued job, dropped");
+                    tracing::warn!(
+                        file = name,
+                        "replay worker output for no queued job, dropped"
+                    );
                     let _ = std::fs::remove_file(&p);
                 }
                 continue;
             }
             // Only results for jobs this server queued, bound to the job's own scope: a worker
             // can't publish a timeline nobody asked for (security review 2026-11-08, M2).
-            if !mapcro_replay::valid_job(&job) || !(ext == "json" || ext == "failed") || !exists_any(&root.join("inbox"), &job) {
-                tracing::warn!(file = name, "replay worker output for no queued job, dropped");
+            if !mapcro_replay::valid_job(&job)
+                || !(ext == "json" || ext == "failed")
+                || !exists_any(&root.join("inbox"), &job)
+            {
+                tracing::warn!(
+                    file = name,
+                    "replay worker output for no queued job, dropped"
+                );
                 let _ = std::fs::remove_file(&p);
                 continue;
             }
@@ -1886,14 +2304,24 @@ fn collect(root: &FsPath, cache: &FsPath) {
             let mut parsed = false;
             if ext == "failed" {
                 let said = bytes.unwrap_or_default();
-                let why = mapcro_replay::reason::ALL.iter().copied().find(|r| r.as_bytes() == said.trim_ascii()).unwrap_or(mapcro_replay::reason::PARSE_FAILED);
+                let why = mapcro_replay::reason::ALL
+                    .iter()
+                    .copied()
+                    .find(|r| r.as_bytes() == said.trim_ascii())
+                    .unwrap_or(mapcro_replay::reason::PARSE_FAILED);
                 tracing::info!(job, why, "replay job failed");
                 fail(&job, why);
             } else {
                 let checked = bytes
                     .ok_or("unreadable or too large")
                     .and_then(|b| mapcro_replay::timeline::validate(&b))
-                    .and_then(|t| if t.match_id == mapcro_replay::job_match_id(&job) { Ok(t) } else { Err("wrong match") });
+                    .and_then(|t| {
+                        if t.match_id == mapcro_replay::job_match_id(&job) {
+                            Ok(t)
+                        } else {
+                            Err("wrong match")
+                        }
+                    });
                 match checked.and_then(|t| serde_json::to_vec(&t).map_err(|_| "json")) {
                     Ok(bytes) => match write_atomic(&cache.join(format!("{job}.json")), &bytes) {
                         Ok(()) => {
@@ -1912,11 +2340,23 @@ fn collect(root: &FsPath, cache: &FsPath) {
                 }
             }
             // The job is over: count it, with the worker's record of it; its result and its demo go.
-            let queued_for = EXTS.iter().map(|x| root.join("inbox").join(format!("{job}.{x}"))).find(|f| f.exists()).map(|f| age(&f).as_secs_f64());
-            let outcome = if parsed { crate::metrics::JobOutcome::Done } else { crate::metrics::JobOutcome::from_code(lock().failed.get(&job).map_or("parse_failed", |f| f.0)) };
+            let queued_for = EXTS
+                .iter()
+                .map(|x| root.join("inbox").join(format!("{job}.{x}")))
+                .find(|f| f.exists())
+                .map(|f| age(&f).as_secs_f64());
+            let outcome = if parsed {
+                crate::metrics::JobOutcome::Done
+            } else {
+                crate::metrics::JobOutcome::from_code(
+                    lock().failed.get(&job).map_or("parse_failed", |f| f.0),
+                )
+            };
             job_ended(&job, outcome, queued_for.unwrap_or(0.0));
             let record = out_path(root, &job, mapcro_replay::STATS_EXT);
-            if let Some(stats) = read_capped(&record, mapcro_replay::JobStats::MAX_BYTES).and_then(|b| serde_json::from_slice::<mapcro_replay::JobStats>(&b).ok()) {
+            if let Some(stats) = read_capped(&record, mapcro_replay::JobStats::MAX_BYTES)
+                .and_then(|b| serde_json::from_slice::<mapcro_replay::JobStats>(&b).ok())
+            {
                 ingest(&stats);
             }
             let _ = std::fs::remove_file(&record);
@@ -1928,7 +2368,10 @@ fn collect(root: &FsPath, cache: &FsPath) {
             // Seen parsing for a while, or finished between two looks (under a second). Only a
             // parse that made a timeline is a sample: a refusal or a crash ends in no time and
             // would make the wait look shorter than it is.
-            let took = j.parse_started.remove(&job).map_or(1.0, |t| t.elapsed().as_secs_f64().max(1.0));
+            let took = j
+                .parse_started
+                .remove(&job)
+                .map_or(1.0, |t| t.elapsed().as_secs_f64().max(1.0));
             if parsed {
                 j.stats.parsed(took);
             }
@@ -1941,14 +2384,22 @@ fn collect(root: &FsPath, cache: &FsPath) {
     // delete a demo under the parser.
     let (busy, parsing): (HashSet<String>, HashMap<String, Instant>) = {
         let j = lock();
-        (j.uploading.iter().chain(&j.fetching).cloned().collect(), j.parse_started.clone())
+        (
+            j.uploading.iter().chain(&j.fetching).cloned().collect(),
+            j.parse_started.clone(),
+        )
     };
     let out = root.join("outbox");
     if let Ok(rd) = std::fs::read_dir(root.join("inbox")) {
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
-            let job = name.trim_start_matches('.').split('.').next().unwrap_or("").to_owned();
+            let job = name
+                .trim_start_matches('.')
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .to_owned();
             if name == mapcro_replay::ORDER_FILE || busy.contains(&job) {
                 continue;
             }
@@ -1963,7 +2414,11 @@ fn collect(root: &FsPath, cache: &FsPath) {
             let _ = std::fs::remove_file(&p);
             if !name.starts_with('.') && mapcro_replay::valid_job(&job) {
                 fail(&job, mapcro_replay::reason::TIMEOUT);
-                job_ended(&job, crate::metrics::JobOutcome::Timeout, s.stale.as_secs_f64());
+                job_ended(
+                    &job,
+                    crate::metrics::JobOutcome::Timeout,
+                    s.stale.as_secs_f64(),
+                );
             }
         }
     }
@@ -1983,32 +2438,62 @@ fn order(root: &FsPath) {
                 .filter_map(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
                     let (job, ext) = name.rsplit_once('.')?;
-                    (EXTS.contains(&ext) && mapcro_replay::valid_job(job)).then(|| (job.to_owned(), e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)))
+                    (EXTS.contains(&ext) && mapcro_replay::valid_job(job)).then(|| {
+                        (
+                            job.to_owned(),
+                            e.metadata()
+                                .and_then(|m| m.modified())
+                                .unwrap_or(SystemTime::UNIX_EPOCH),
+                        )
+                    })
                 })
                 .collect()
         })
         .unwrap_or_default();
     let out = root.join("outbox");
-    let started = |job: &str| ["parsing", "json", "failed"].iter().any(|e| out.join(format!("{job}.{e}")).exists());
-    let (parsing, waiting): (Vec<_>, Vec<_>) = queued.into_iter().partition(|(job, _)| started(job));
+    let started = |job: &str| {
+        ["parsing", "json", "failed"]
+            .iter()
+            .any(|e| out.join(format!("{job}.{e}")).exists())
+    };
+    let (parsing, waiting): (Vec<_>, Vec<_>) =
+        queued.into_iter().partition(|(job, _)| started(job));
     let mut j = lock();
     let now = Instant::now();
     for (job, _) in &parsing {
         j.parse_started.entry(job.clone()).or_insert(now);
     }
-    let on_disk: HashSet<&str> = parsing.iter().chain(&waiting).map(|(job, _)| job.as_str()).collect();
-    let live: HashSet<String> = j.line.iter().map(|w| w.job.clone()).chain(j.granted.keys().cloned()).chain(j.uploading.iter().cloned()).chain(j.fetching.iter().cloned()).collect();
-    j.owner.retain(|job, _| on_disk.contains(job.as_str()) || live.contains(job));
+    let on_disk: HashSet<&str> = parsing
+        .iter()
+        .chain(&waiting)
+        .map(|(job, _)| job.as_str())
+        .collect();
+    let live: HashSet<String> = j
+        .line
+        .iter()
+        .map(|w| w.job.clone())
+        .chain(j.granted.keys().cloned())
+        .chain(j.uploading.iter().cloned())
+        .chain(j.fetching.iter().cloned())
+        .collect();
+    j.owner
+        .retain(|job, _| on_disk.contains(job.as_str()) || live.contains(job));
     // Only those parsing now: a parse the worker put back (it restarted) starts afresh.
     let now_parsing: HashSet<&str> = parsing.iter().map(|(job, _)| job.as_str()).collect();
-    j.parse_started.retain(|job, _| now_parsing.contains(job.as_str()));
+    j.parse_started
+        .retain(|job, _| now_parsing.contains(job.as_str()));
     // A file the server knows nothing of (queued before a restart) is its own client, in the
     // order its file arrived.
     let keyed: Vec<(String, Client, u64)> = waiting
         .iter()
         .map(|(job, at)| match j.owner.get(job) {
             Some((c, seq)) => (job.clone(), c.clone(), *seq),
-            None => (job.clone(), format!("job:{job}"), at.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)),
+            None => (
+                job.clone(),
+                format!("job:{job}"),
+                at.duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64),
+            ),
         })
         .collect();
     let mut prior: HashMap<Client, usize> = HashMap::new();
@@ -2017,7 +2502,10 @@ fn order(root: &FsPath) {
             *prior.entry(c.clone()).or_default() += 1;
         }
     }
-    let order: Vec<String> = replay_queue::fair(&keyed, |(_, c, seq)| (c.as_str(), *seq), &prior).into_iter().map(|i| keyed[i].0.clone()).collect();
+    let order: Vec<String> = replay_queue::fair(&keyed, |(_, c, seq)| (c.as_str(), *seq), &prior)
+        .into_iter()
+        .map(|i| keyed[i].0.clone())
+        .collect();
     let changed = order != j.queued_order;
     j.queued_order = order.clone();
     j.parsing_now = parsing.len();
@@ -2050,7 +2538,9 @@ fn publish(dir: &FsPath, name: &str, bytes: &[u8]) -> std::io::Result<()> {
 /// last name goes.
 fn trim_cache(cache: &FsPath, max: u64) {
     use std::os::unix::fs::MetadataExt;
-    let Ok(rd) = std::fs::read_dir(cache) else { return };
+    let Ok(rd) = std::fs::read_dir(cache) else {
+        return;
+    };
     let mut files: Vec<(SystemTime, u64, u64, PathBuf)> = rd
         .flatten()
         .filter_map(|e| {
@@ -2094,13 +2584,22 @@ mod tests {
     #[test]
     fn no_replay_holds_until_the_salts_pass_then_six_hours() {
         let end = 1_000_000;
-        assert_eq!(no_replay_for(Some(end), end + 60), Duration::from_secs(SALT_PASS_S - 60));
-        assert_eq!(no_replay_for(Some(end), end + 30 * 60), Duration::from_secs(100 * 60));
+        assert_eq!(
+            no_replay_for(Some(end), end + 60),
+            Duration::from_secs(SALT_PASS_S - 60)
+        );
+        assert_eq!(
+            no_replay_for(Some(end), end + 30 * 60),
+            Duration::from_secs(100 * 60)
+        );
         assert_eq!(no_replay_for(Some(end), end + SALT_PASS_S), NEGATIVE_FOR);
         assert_eq!(no_replay_for(Some(end), end + 3 * 86_400), NEGATIVE_FOR);
         assert_eq!(no_replay_for(None, end), NEGATIVE_FOR);
         // A clock behind the match's end reads as just ended.
-        assert_eq!(no_replay_for(Some(end), end - 100), Duration::from_secs(SALT_PASS_S));
+        assert_eq!(
+            no_replay_for(Some(end), end - 100),
+            Duration::from_secs(SALT_PASS_S)
+        );
         assert!(fresh(Some(end), end + SALT_PASS_S - 1));
         assert!(!fresh(Some(end), end + SALT_PASS_S));
         assert!(!fresh(None, end));
@@ -2112,7 +2611,10 @@ mod tests {
         assert_eq!(scope.len(), 16);
         assert!(mapcro_replay::valid_job(&job_name("130816395", &scope)));
         assert!(mapcro_replay::valid_job(&job_name("130816395", "cdn")));
-        assert_ne!(scope_of("AAAAAAAAAAAAAAAAAAAAAA"), scope_of("AAAAAAAAAAAAAAAAAAAAAB"));
+        assert_ne!(
+            scope_of("AAAAAAAAAAAAAAAAAAAAAA"),
+            scope_of("AAAAAAAAAAAAAAAAAAAAAB")
+        );
     }
 
     /// A hidden tab's timers run about once a minute (Chrome's intensive throttling): its place
@@ -2122,16 +2624,38 @@ mod tests {
     #[test]
     fn places_and_turns_outlast_a_hidden_tabs_minute() {
         let s = settings();
-        assert!(s.reserve_ttl >= Duration::from_secs(80), "{:?}", s.reserve_ttl);
-        assert!(s.grant_use > Duration::from_secs(65) && s.grant_use < s.reserve_ttl, "{:?}", s.grant_use);
+        assert!(
+            s.reserve_ttl >= Duration::from_secs(80),
+            "{:?}",
+            s.reserve_ttl
+        );
+        assert!(
+            s.grant_use > Duration::from_secs(65) && s.grant_use < s.reserve_ttl,
+            "{:?}",
+            s.grant_use
+        );
     }
 
     #[test]
     fn a_place_in_line_counts_the_fetches_ahead() {
-        let w = |job: &str, kind: Kind| Waiting { job: job.into(), client: job.into(), kind, seq: 0, bytes: 1, touched: Instant::now() };
+        let w = |job: &str, kind: Kind| Waiting {
+            job: job.into(),
+            client: job.into(),
+            kind,
+            seq: 0,
+            bytes: 1,
+            touched: Instant::now(),
+        };
         let j = Jobs {
-            line: vec![w("1-cdn", Kind::Fetch), w("2-aaaaaaaaaaaaaaaa", Kind::Upload), w("3-cdn", Kind::Fetch), w("4-cdn", Kind::Fetch)],
-            line_order: ["2-aaaaaaaaaaaaaaaa", "1-cdn", "3-cdn", "4-cdn"].map(String::from).to_vec(),
+            line: vec![
+                w("1-cdn", Kind::Fetch),
+                w("2-aaaaaaaaaaaaaaaa", Kind::Upload),
+                w("3-cdn", Kind::Fetch),
+                w("4-cdn", Kind::Fetch),
+            ],
+            line_order: ["2-aaaaaaaaaaaaaaaa", "1-cdn", "3-cdn", "4-cdn"]
+                .map(String::from)
+                .to_vec(),
             ..Jobs::default()
         };
         assert_eq!(line_place(&j, "2-aaaaaaaaaaaaaaaa"), Some((0, 0)));
@@ -2147,7 +2671,11 @@ mod tests {
             let p = dir.path().join(format!("{name}.json"));
             std::fs::write(&p, vec![0u8; 100]).expect("write");
             let t = SystemTime::now() - Duration::from_secs(100 - i as u64 * 10);
-            std::fs::File::options().write(true).open(&p).and_then(|f| f.set_modified(t)).expect("mtime");
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .and_then(|f| f.set_modified(t))
+                .expect("mtime");
         }
         trim_cache(dir.path(), 250);
         assert!(!dir.path().join("a.json").exists());
@@ -2163,10 +2691,18 @@ mod tests {
         std::fs::hard_link(dir.path().join("a.json"), dir.path().join("a2.json")).expect("link");
         std::fs::write(dir.path().join("b.json"), vec![0u8; 100]).expect("write");
         trim_cache(dir.path(), 250);
-        assert!(["a", "a2", "b"].iter().all(|n| dir.path().join(format!("{n}.json")).exists()));
+        assert!(
+            ["a", "a2", "b"]
+                .iter()
+                .all(|n| dir.path().join(format!("{n}.json")).exists())
+        );
         // Past the cap, the older timeline's names both go before the bytes count as freed.
         let t = SystemTime::now() - Duration::from_secs(100);
-        std::fs::File::options().write(true).open(dir.path().join("a.json")).and_then(|f| f.set_modified(t)).expect("mtime");
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join("a.json"))
+            .and_then(|f| f.set_modified(t))
+            .expect("mtime");
         trim_cache(dir.path(), 150);
         assert!(!dir.path().join("a.json").exists() && !dir.path().join("a2.json").exists());
         assert!(dir.path().join("b.json").exists());

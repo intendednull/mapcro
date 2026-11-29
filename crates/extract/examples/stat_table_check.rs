@@ -13,18 +13,38 @@ fn main() {
     let game = Path::new(&args[0]);
     let steam = SteamInfo::read(&GameDir::new(game).expect("game dir")).expect("steam.inf");
     let read = |p: &str| vdata(game, p).expect("vdata");
-    let ours = install_table(u32::try_from(steam.client_version).expect("version"), &read("scripts/heroes.vdata_c"), &read("scripts/abilities.vdata_c"), &read("scripts/generic_data.vdata_c"));
+    let ours = install_table(
+        u32::try_from(steam.client_version).expect("version"),
+        &read("scripts/heroes.vdata_c"),
+        &read("scripts/abilities.vdata_c"),
+        &read("scripts/generic_data.vdata_c"),
+    );
     let boon = StatTable::load_boon_data(Path::new(&args[1])).expect("boon-data");
-    println!("install {} ({} heroes, {} items) vs boon-data {} ({} heroes, {} items)", ours.client_version, ours.heroes.len(), ours.items.len(), boon.client_version, boon.heroes.len(), boon.items.len());
+    println!(
+        "install {} ({} heroes, {} items) vs boon-data {} ({} heroes, {} items)",
+        ours.client_version,
+        ours.heroes.len(),
+        ours.items.len(),
+        boon.client_version,
+        boon.heroes.len(),
+        boon.items.len()
+    );
     let (items, heroes) = ours.differences(&boon);
     println!("differing: {} items, {} heroes", items.len(), heroes.len());
     if verbose {
         for id in items {
-            println!("  item {id}\n    vdata {:?}\n    boon  {:?}", ours.items.get(&id), boon.items.get(&id));
+            println!(
+                "  item {id}\n    vdata {:?}\n    boon  {:?}",
+                ours.items.get(&id),
+                boon.items.get(&id)
+            );
         }
         for id in heroes {
             println!("  hero {id}");
         }
     }
-    println!("table JSON: {} bytes", serde_json::to_vec(&ours).expect("json").len());
+    println!(
+        "table JSON: {} bytes",
+        serde_json::to_vec(&ours).expect("json").len()
+    );
 }

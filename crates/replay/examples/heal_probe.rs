@@ -22,7 +22,10 @@ struct ClassInfo {
 }
 
 fn is_tracked(name: &str) -> bool {
-    !name.contains("m_vec") && !name.contains("m_cell") && !name.contains("Origin") && !name.contains("m_ang")
+    !name.contains("m_vec")
+        && !name.contains("m_cell")
+        && !name.contains("Origin")
+        && !name.contains("m_ang")
 }
 
 fn same_f32_slice(a: &[f32], b: &[f32]) -> bool {
@@ -52,7 +55,11 @@ fn same_value(a: &FieldValue, b: &FieldValue) -> bool {
 
 fn show(v: &FieldValue) -> String {
     let s = format!("{v:?}");
-    if s.len() > 60 { format!("{}…", &s[..60]) } else { s }
+    if s.len() > 60 {
+        format!("{}…", &s[..60])
+    } else {
+        s
+    }
 }
 
 fn pos_of<'a>(cache: &'a mut Option<String>, e: &boon::Entity, ci: &ClassInfo) -> &'a str {
@@ -66,9 +73,18 @@ fn pos_of<'a>(cache: &'a mut Option<String>, e: &boon::Entity, ci: &ClassInfo) -
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let dem = std::path::PathBuf::from(args.get(1).expect("usage: heal_probe <replay.dem> [class…]"));
-    let wanted: Vec<String> =
-        if args.len() > 2 { args[2..].to_vec() } else { vec!["CCitadel_PickupSpawner".into(), "CCitadel_Pickup_Health".into()] };
+    let dem = std::path::PathBuf::from(
+        args.get(1)
+            .expect("usage: heal_probe <replay.dem> [class…]"),
+    );
+    let wanted: Vec<String> = if args.len() > 2 {
+        args[2..].to_vec()
+    } else {
+        vec![
+            "CCitadel_PickupSpawner".into(),
+            "CCitadel_Pickup_Health".into(),
+        ]
+    };
     let (_, server_start) = mapcro_replay::parse::header(&dem).expect("a Deadlock replay");
     let parser = Parser::from_file(&dem).expect("opens");
     let mut classes: HashSet<&str> = wanted.iter().map(String::as_str).collect();
@@ -122,17 +138,29 @@ fn main() {
                 }
                 header_done = true;
             }
-            let Some(rules) = ctx.entities().iter().find(|(_, e)| e.class_name.as_ref() == RULES).map(|(_, e)| e) else { return };
+            let Some(rules) = ctx
+                .entities()
+                .iter()
+                .find(|(_, e)| e.class_name.as_ref() == RULES)
+                .map(|(_, e)| e)
+            else {
+                return;
+            };
             let (start_key, paused_key) = *rules_keys.get_or_insert_with(|| {
                 let rk = |p: &str| sers.get(RULES).and_then(|s| s.resolve_field_key(p));
-                (rk("m_pGameRules.m_flGameStartTime"), rk("m_pGameRules.m_nTotalPausedTicks"))
+                (
+                    rk("m_pGameRules.m_flGameStartTime"),
+                    rk("m_pGameRules.m_nTotalPausedTicks"),
+                )
             });
             let start = f64::from(rules.get_f32(start_key));
             if start <= 0.0 {
                 return;
             }
             let paused = rules.get_i64(paused_key) as f64;
-            let game = (f64::from(ctx.tick() + server_start) - paused) * f64::from(ctx.tick_interval()) - start;
+            let game = (f64::from(ctx.tick() + server_start) - paused)
+                * f64::from(ctx.tick_interval())
+                - start;
             let mut now = HashSet::new();
             for (_, e) in ctx.entities().iter() {
                 let class = e.class_name.as_ref();
@@ -151,21 +179,42 @@ fn main() {
                             .filter(|(k, _)| ci.names.contains_key(*k))
                             .map(|(k, v)| (*k, v.clone()))
                             .collect();
-                        let all: Vec<String> = vals.iter().map(|(k, v)| format!("{}={}", ci.names[k], show(v))).collect();
-                        println!("{game:.1}\t{class}\t{}\t{}\tNEW active={}\t{}", e.index, pos_of(&mut at_cache, e, ci), e.active, all.join(" "));
+                        let all: Vec<String> = vals
+                            .iter()
+                            .map(|(k, v)| format!("{}={}", ci.names[k], show(v)))
+                            .collect();
+                        println!(
+                            "{game:.1}\t{class}\t{}\t{}\tNEW active={}\t{}",
+                            e.index,
+                            pos_of(&mut at_cache, e, ci),
+                            e.active,
+                            all.join(" ")
+                        );
                         last.insert(id, (e.active, vals));
                     }
                     Some((act, old)) => {
                         if *act != e.active {
-                            println!("{game:.1}\t{class}\t{}\t{}\tactive={}", e.index, pos_of(&mut at_cache, e, ci), e.active);
+                            println!(
+                                "{game:.1}\t{class}\t{}\t{}\tactive={}",
+                                e.index,
+                                pos_of(&mut at_cache, e, ci),
+                                e.active
+                            );
                             *act = e.active;
                         }
                         let mut seen = 0usize;
                         for (k, v) in &e.fields {
-                            let Some(name) = ci.names.get(k) else { continue };
+                            let Some(name) = ci.names.get(k) else {
+                                continue;
+                            };
                             seen += 1;
                             if old.get(k).is_none_or(|prev| !same_value(prev, v)) {
-                                println!("{game:.1}\t{class}\t{}\t{}\t{name}={}", e.index, pos_of(&mut at_cache, e, ci), show(v));
+                                println!(
+                                    "{game:.1}\t{class}\t{}\t{}\t{name}={}",
+                                    e.index,
+                                    pos_of(&mut at_cache, e, ci),
+                                    show(v)
+                                );
                                 old.insert(*k, v.clone());
                             }
                         }
@@ -175,7 +224,11 @@ fn main() {
                     }
                 }
             }
-            let gone: Vec<(i32, u32)> = last.keys().filter(|id| !now.contains(*id)).copied().collect();
+            let gone: Vec<(i32, u32)> = last
+                .keys()
+                .filter(|id| !now.contains(*id))
+                .copied()
+                .collect();
             for id in gone {
                 println!("{game:.1}\tGONE\t{}", id.0);
                 last.remove(&id);

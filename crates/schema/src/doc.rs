@@ -36,7 +36,11 @@ impl Doc {
     /// A board, unless it holds a `SessionMeta`. A session's genesis is that record, which no
     /// edit can create or delete, so a document never changes kind.
     pub fn kind(&self) -> DocKind {
-        if self.session { DocKind::Session } else { DocKind::Board }
+        if self.session {
+            DocKind::Session
+        } else {
+            DocKind::Board
+        }
     }
 
     pub fn get(&self, id: RecordId) -> Option<&Entry> {
@@ -45,7 +49,10 @@ impl Doc {
 
     /// A record that exists and is not deleted.
     pub fn live(&self, id: RecordId) -> Option<&Record> {
-        self.entries.get(&id).filter(|e| !e.deleted).map(|e| &e.record)
+        self.entries
+            .get(&id)
+            .filter(|e| !e.deleted)
+            .map(|e| &e.record)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (RecordId, &Entry)> {
@@ -53,7 +60,9 @@ impl Doc {
     }
 
     pub fn iter_live(&self) -> impl Iterator<Item = (RecordId, &Record)> {
-        self.iter().filter(|(_, e)| !e.deleted).map(|(id, e)| (id, &e.record))
+        self.iter()
+            .filter(|(_, e)| !e.deleted)
+            .map(|(id, e)| (id, &e.record))
     }
 
     pub fn len(&self) -> usize {
@@ -70,12 +79,21 @@ impl Doc {
     pub fn approx_heap_bytes(&self) -> usize {
         // A B-tree node holds up to 11 entries; count each entry's share plus slack.
         const PER_ENTRY: usize = std::mem::size_of::<(RecordId, Entry)>() + 32;
-        self.entries.values().map(|e| PER_ENTRY + record_heap_bytes(&e.record)).sum()
+        self.entries
+            .values()
+            .map(|e| PER_ENTRY + record_heap_bytes(&e.record))
+            .sum()
     }
 
     pub(crate) fn insert(&mut self, id: RecordId, record: Record) {
         self.session |= matches!(record, Record::SessionMeta(_));
-        self.entries.insert(id, Entry { record, deleted: false });
+        self.entries.insert(
+            id,
+            Entry {
+                record,
+                deleted: false,
+            },
+        );
     }
 
     /// Put back an entry exactly as it was (`None`: it didn't exist). Rollback only.
@@ -89,7 +107,10 @@ impl Doc {
                 if let Some(e) = self.entries.remove(&id)
                     && matches!(e.record, Record::SessionMeta(_))
                 {
-                    self.session = self.entries.values().any(|e| matches!(e.record, Record::SessionMeta(_)));
+                    self.session = self
+                        .entries
+                        .values()
+                        .any(|e| matches!(e.record, Record::SessionMeta(_)));
                 }
             }
         }
@@ -103,7 +124,9 @@ impl Doc {
 impl From<Vec<(RecordId, Entry)>> for Doc {
     fn from(v: Vec<(RecordId, Entry)>) -> Self {
         let entries: BTreeMap<RecordId, Entry> = v.into_iter().collect();
-        let session = entries.values().any(|e| matches!(e.record, Record::SessionMeta(_)));
+        let session = entries
+            .values()
+            .any(|e| matches!(e.record, Record::SessionMeta(_)));
         Doc { entries, session }
     }
 }
@@ -134,7 +157,9 @@ fn record_heap_bytes(r: &Record) -> usize {
         Record::Note(n) => n.text.capacity(),
         Record::Stroke(s) => s.points.capacity() * std::mem::size_of::<WorldPos>(),
         Record::SessionMeta(m) => m.title.capacity(),
-        Record::Tab(t) => t.board.0.capacity() + t.grant.0.capacity() + t.name.capacity() + t.order.0.capacity(),
+        Record::Tab(t) => {
+            t.board.0.capacity() + t.grant.0.capacity() + t.name.capacity() + t.order.0.capacity()
+        }
         Record::Arrow(_) => 0,
     }
 }

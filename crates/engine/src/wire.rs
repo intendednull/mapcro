@@ -55,10 +55,14 @@ pub enum WireIn {
         #[cfg_attr(feature = "ts", ts(optional))]
         via: Option<Via>,
     },
-    Msg { msg: ClientMsg },
+    Msg {
+        msg: ClientMsg,
+    },
     /// This client's presence, replacing its previous one. Ephemeral: never stored. Boxed: it's
     /// several times the size of the other variants (clippy `large_enum_variant`).
-    Presence { state: Box<Presence> },
+    Presence {
+        state: Box<Presence>,
+    },
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -83,11 +87,17 @@ pub enum WireOut {
         #[cfg_attr(feature = "ts", ts(optional))]
         kind: Option<RoomKind>,
     },
-    Msg { msg: ServerMsg },
+    Msg {
+        msg: ServerMsg,
+    },
     /// Presence changes since the last batch; `state: null` means the peer left.
-    Presence { peers: Vec<PeerPresence> },
+    Presence {
+        peers: Vec<PeerPresence>,
+    },
     /// The server is closing this connection.
-    Closed { reason: CloseReason },
+    Closed {
+        reason: CloseReason,
+    },
 }
 
 /// What a room is (sessions spec §2.1). Board and session ids share a shape, so the server
@@ -166,7 +176,10 @@ pub struct Presence {
     /// state has no record), so others see whose selection it is.
     /// Optional in TypeScript: clients that never select objectives can leave it out.
     #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<mapcro_schema::ObjectiveKey>>", optional))]
+    #[cfg_attr(
+        feature = "ts",
+        ts(as = "Option<Vec<mapcro_schema::ObjectiveKey>>", optional)
+    )]
     pub picked: Vec<mapcro_schema::ObjectiveKey>,
     /// The element this person is interacting with (selected, editing its text). Others see
     /// this person's name tag beside it, like collaborators' names in a shared document.
@@ -187,7 +200,11 @@ pub struct Presence {
     /// the session). The reader resolves it against its own copy of the session document.
     /// Anything but 32 lowercase hex digits (a newer client's shape) reads as none, and the
     /// frame still parses. Absent: no tab open, a board's room, or an older client.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_id")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_id"
+    )]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub tab: Option<RecordId>,
     /// A stroke being drawn right now, so others see it as it's drawn. It becomes a Stroke
@@ -280,14 +297,22 @@ pub struct Playback {
     /// Which of Effects and Build order is open in the hero's build `inspect` names (operator
     /// 2026-11-11). Left out when neither.
     /// A variant this build doesn't know (a newer client's) reads as none.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_popover")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_popover"
+    )]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub build_popover: Option<BuildPopover>,
     /// The events list's filter chips that are on, a bit each in `view_state::EVENT_GROUPS`
     /// order (operator 2026-11-11). Left out when none. Unknown bits are ignored: past 16 they
     /// are dropped here, and anything but a whole number reads as none, so a newer client's
     /// presence still parses (an older server after a rollback).
-    #[serde(default, skip_serializing_if = "is_zero", deserialize_with = "lenient_bits")]
+    #[serde(
+        default,
+        skip_serializing_if = "is_zero",
+        deserialize_with = "lenient_bits"
+    )]
     #[cfg_attr(feature = "ts", ts(as = "Option<u16>", optional))]
     pub event_filters: u16,
     /// The events list's search, at most `MAX_EVENT_SEARCH` bytes, no control characters.
@@ -298,19 +323,31 @@ pub struct Playback {
     /// Whether that search finds players by name: the sender's Player names, on or off
     /// (operator 2026-11-11), so a follower's list is the sender's. Left out by an older
     /// client: its follower searches by its own Names. A value this build doesn't know is none.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_names")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_names"
+    )]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub event_search_names: Option<SearchNames>,
     /// Where the death recap on the map (`skull_recap`) sits, once moved (#35): left out while
     /// it is where it opens. A shape this build doesn't read (a newer client's) is none.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_place")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_place"
+    )]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub skull_place: Option<PanelPlace>,
     /// The hero panels open from the map's tokens (#37), back to front, each with its place, at
     /// most `MAX_HERO_PANELS`. Sent whenever playback is, `[]` for none: left out means an
     /// older client, whose follower keeps its own. A list this build doesn't read is left out;
     /// entries past the bounds are dropped or clipped (`lenient_panels`), not the frame.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_panels")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_panels"
+    )]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub hero_panels: Option<Vec<HeroPanel>>,
 }
@@ -340,7 +377,11 @@ impl PanelPlace {
     }
     /// The place, at the pane's edge on an axis it is past.
     fn clipped(self) -> Self {
-        Self { x: self.x.min(PLACE_SCALE), y: self.y.min(PLACE_SCALE), ..self }
+        Self {
+            x: self.x.min(PLACE_SCALE),
+            y: self.y.min(PLACE_SCALE),
+            ..self
+        }
     }
 }
 
@@ -375,7 +416,9 @@ fn lenient_place<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PanelP
 /// a place it doesn't read is none and one past the pane is clipped; a slot's second entry is
 /// dropped; past `MAX_HERO_PANELS`, the back ones are (as the client's `heroPanelsToWire`). So a
 /// newer client's presence is relayed, not refused, by an older server.
-fn lenient_panels<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<HeroPanel>>, D::Error> {
+fn lenient_panels<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<HeroPanel>>, D::Error> {
     #[derive(Deserialize)]
     struct Loose {
         team: mapcro_schema::Team,
@@ -383,32 +426,44 @@ fn lenient_panels<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<H
         #[serde(default)]
         at: Option<Lenient<PanelPlace>>,
     }
-    Ok(match Option::<Lenient<Vec<Lenient<Loose>>>>::deserialize(d)? {
-        Some(Lenient::Known(list)) => {
-            let mut out: Vec<HeroPanel> = Vec::new();
-            for h in list {
-                let Lenient::Known(h) = h else { continue };
-                if h.slot >= MAX_SLOT || out.iter().any(|o| (o.team, o.slot) == (h.team, h.slot)) {
-                    continue;
+    Ok(
+        match Option::<Lenient<Vec<Lenient<Loose>>>>::deserialize(d)? {
+            Some(Lenient::Known(list)) => {
+                let mut out: Vec<HeroPanel> = Vec::new();
+                for h in list {
+                    let Lenient::Known(h) = h else { continue };
+                    if h.slot >= MAX_SLOT
+                        || out.iter().any(|o| (o.team, o.slot) == (h.team, h.slot))
+                    {
+                        continue;
+                    }
+                    let at = match h.at {
+                        Some(Lenient::Known(p)) => Some(p.clipped()),
+                        _ => None,
+                    };
+                    out.push(HeroPanel {
+                        team: h.team,
+                        slot: h.slot,
+                        at,
+                    });
                 }
-                let at = match h.at {
-                    Some(Lenient::Known(p)) => Some(p.clipped()),
-                    _ => None,
-                };
-                out.push(HeroPanel { team: h.team, slot: h.slot, at });
+                let extra = out.len().saturating_sub(MAX_HERO_PANELS);
+                out.drain(..extra);
+                Some(out)
             }
-            let extra = out.len().saturating_sub(MAX_HERO_PANELS);
-            out.drain(..extra);
-            Some(out)
-        }
-        _ => None,
-    })
+            _ => None,
+        },
+    )
 }
 
 /// `tab`: 32 lowercase hex digits, as a `RecordId` is written; anything else is none.
 fn lenient_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<RecordId>, D::Error> {
     Ok(match Option::<Lenient<String>>::deserialize(d)? {
-        Some(Lenient::Known(s)) if s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) => u128::from_str_radix(&s, 16).ok().map(RecordId),
+        Some(Lenient::Known(s))
+            if s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+        {
+            u128::from_str_radix(&s, 16).ok().map(RecordId)
+        }
         _ => None,
     })
 }
@@ -434,7 +489,9 @@ fn lenient_bits<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error>
 }
 
 /// `build_popover`: a variant this build doesn't know is none.
-fn lenient_popover<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<BuildPopover>, D::Error> {
+fn lenient_popover<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<BuildPopover>, D::Error> {
     Ok(match Option::<Lenient<BuildPopover>>::deserialize(d)? {
         Some(Lenient::Known(p)) => Some(p),
         _ => None,
@@ -619,35 +676,65 @@ impl Presence {
             && self.laser.iter().all(ok_pos)
             && self.laser_starts.len() < MAX_LASER_POINTS
             && self.laser_starts.windows(2).all(|w| w[0] < w[1])
-            && self.laser_starts.iter().all(|&i| i >= 1 && usize::from(i) < self.laser.len())
-            && self.ink.as_ref().is_none_or(|i| i.color < 16 && i.points.len() <= MAX_INK_POINTS && i.points.iter().all(ok_pos))
+            && self
+                .laser_starts
+                .iter()
+                .all(|&i| i >= 1 && usize::from(i) < self.laser.len())
+            && self.ink.as_ref().is_none_or(|i| {
+                i.color < 16 && i.points.len() <= MAX_INK_POINTS && i.points.iter().all(ok_pos)
+            })
             && self.ping.as_ref().is_none_or(|p| ok_pos(&p.at))
             && self.laser_color.is_none_or(|c| c < 16)
             && self.seat.is_none_or(|s| s <= MAX_SEAT)
-            && self.hover.as_ref().is_none_or(|h| h.len() <= MAX_HOVER && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-')))
+            && self.hover.as_ref().is_none_or(|h| {
+                h.len() <= MAX_HOVER
+                    && h.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-'))
+            })
             && self.playback.as_ref().is_none_or(|b| {
                 let clock = |t: f32| t.is_finite() && (0.0..=86_400.0).contains(&t);
                 clock(b.t)
                     && b.speed.is_finite()
                     && (0.0..=16.0).contains(&b.speed)
                     && b.match_id < 1_000_000_000_000
-                    && b.jump.as_ref().is_none_or(|j| clock(j.at) && j.key.len() <= MAX_JUMP_KEY && !j.key.chars().any(char::is_control))
-                    && [b.skull_recap, b.event_recap].iter().flatten().all(|d| d.slot < MAX_SLOT && d.t <= 86_400)
+                    && b.jump.as_ref().is_none_or(|j| {
+                        clock(j.at)
+                            && j.key.len() <= MAX_JUMP_KEY
+                            && !j.key.chars().any(char::is_control)
+                    })
+                    && [b.skull_recap, b.event_recap]
+                        .iter()
+                        .flatten()
+                        .all(|d| d.slot < MAX_SLOT && d.t <= 86_400)
                     && b.inspect.is_none_or(|s| s.slot < MAX_SLOT)
-                    && b.event_search.as_deref().is_none_or(|q| text_ok(q, MAX_EVENT_SEARCH))
+                    && b.event_search
+                        .as_deref()
+                        .is_none_or(|q| text_ok(q, MAX_EVENT_SEARCH))
                     && b.skull_place.as_ref().is_none_or(PanelPlace::is_valid)
                     && b.hero_panels.as_deref().is_none_or(|list| {
                         list.len() <= MAX_HERO_PANELS
-                            && list.iter().all(|h| h.slot < MAX_SLOT && h.at.as_ref().is_none_or(PanelPlace::is_valid))
-                            && list.iter().enumerate().all(|(i, h)| list[..i].iter().all(|o| (o.team, o.slot) != (h.team, h.slot)))
+                            && list.iter().all(|h| {
+                                h.slot < MAX_SLOT && h.at.as_ref().is_none_or(PanelPlace::is_valid)
+                            })
+                            && list.iter().enumerate().all(|(i, h)| {
+                                list[..i]
+                                    .iter()
+                                    .all(|o| (o.team, o.slot) != (h.team, h.slot))
+                            })
                     })
             })
             && self.cursor.as_ref().is_none_or(ok_pos)
             && self.drag.as_ref().is_none_or(|d| ok_pos(&d.pos))
             && self.drag_group.len() <= MAX_DRAG_GROUP
             && self.picked.len() <= MAX_PICKED
-            && self.picked.iter().all(mapcro_schema::ObjectiveKey::is_valid)
-            && self.view.as_ref().is_none_or(|v| ok_pos(&v.center) && (100..=20_000).contains(&v.zoom))
+            && self
+                .picked
+                .iter()
+                .all(mapcro_schema::ObjectiveKey::is_valid)
+            && self
+                .view
+                .as_ref()
+                .is_none_or(|v| ok_pos(&v.center) && (100..=20_000).contains(&v.zoom))
     }
 }
 
@@ -656,7 +743,11 @@ mod tests {
     use super::*;
 
     fn laser(n: usize, starts: Vec<u8>) -> Presence {
-        Presence { laser: vec![WorldPos { x: 0, y: 0 }; n], laser_starts: starts, ..Default::default() }
+        Presence {
+            laser: vec![WorldPos { x: 0, y: 0 }; n],
+            laser_starts: starts,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -675,15 +766,28 @@ mod tests {
     #[test]
     fn a_seat_is_optional_and_a_javascript_number() {
         // An older client sends none; it parses as none and is left out again.
-        let old: Presence = serde_json::from_str(&serde_json::to_string(&Presence::default()).expect("json")).expect("old");
+        let old: Presence =
+            serde_json::from_str(&serde_json::to_string(&Presence::default()).expect("json"))
+                .expect("old");
         assert_eq!(old.seat, None);
         assert!(!serde_json::to_string(&old).expect("json").contains("seat"));
-        let with = |s: u64| Presence { seat: Some(s), ..Presence::default() };
+        let with = |s: u64| Presence {
+            seat: Some(s),
+            ..Presence::default()
+        };
         assert!(with(0).is_valid());
         assert!(with(MAX_SEAT).is_valid());
-        assert!(!with(MAX_SEAT + 1).is_valid(), "a JavaScript number would read it as another");
-        assert_eq!(MAX_SEAT, 9_007_199_254_740_991, "Number.MAX_SAFE_INTEGER; web/src/core/seat.ts says the same");
-        let back: Presence = serde_json::from_str(&serde_json::to_string(&with(MAX_SEAT)).expect("json")).expect("parse");
+        assert!(
+            !with(MAX_SEAT + 1).is_valid(),
+            "a JavaScript number would read it as another"
+        );
+        assert_eq!(
+            MAX_SEAT, 9_007_199_254_740_991,
+            "Number.MAX_SAFE_INTEGER; web/src/core/seat.ts says the same"
+        );
+        let back: Presence =
+            serde_json::from_str(&serde_json::to_string(&with(MAX_SEAT)).expect("json"))
+                .expect("parse");
         assert_eq!(back.seat, Some(MAX_SEAT));
     }
 
@@ -696,12 +800,25 @@ mod tests {
         assert!(!plain.contains("tab"), "{plain}");
         // As a record id is written: 32 lowercase hex digits.
         let id = RecordId(0x00ab_0000_0000_0000_0000_0000_0000_0c01);
-        let json = serde_json::to_string(&Presence { tab: Some(id), ..Presence::default() }).expect("json");
-        assert!(json.contains(r#""tab":"00ab0000000000000000000000000c01""#), "{json}");
-        assert_eq!(serde_json::from_str::<Presence>(&json).expect("parses").tab, Some(id));
+        let json = serde_json::to_string(&Presence {
+            tab: Some(id),
+            ..Presence::default()
+        })
+        .expect("json");
+        assert!(
+            json.contains(r#""tab":"00ab0000000000000000000000000c01""#),
+            "{json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<Presence>(&json).expect("parses").tab,
+            Some(id)
+        );
         // Anything else (a newer client's shape, a damaged frame) is none, and the presence
         // is still read and relayed: the socket isn't closed for it.
-        let read = |tab: &str| serde_json::from_str::<Presence>(&plain.replacen('{', &format!(r#"{{"tab":{tab},"#), 1)).unwrap_or_else(|e| panic!("{tab}: {e}"));
+        let read = |tab: &str| {
+            serde_json::from_str::<Presence>(&plain.replacen('{', &format!(r#"{{"tab":{tab},"#), 1))
+                .unwrap_or_else(|e| panic!("{tab}: {e}"))
+        };
         assert_eq!(read(r#""00ab0000000000000000000000000c01""#).tab, Some(id));
         let hex31 = "a".repeat(31);
         let odd = [
@@ -726,19 +843,46 @@ mod tests {
 
     #[test]
     fn a_session_role_is_stamped_beside_the_role_or_left_out() {
-        let plain = PeerPresence { peer: 1, role: LinkRole::View, session_role: None, state: None };
+        let plain = PeerPresence {
+            peer: 1,
+            role: LinkRole::View,
+            session_role: None,
+            state: None,
+        };
         // As before sessions, byte for byte: an older client reads it as it always did.
-        assert_eq!(serde_json::to_string(&plain).expect("json"), r#"{"peer":1,"role":"view","state":null}"#);
-        let member = PeerPresence { session_role: Some(LinkRole::Edit), ..plain.clone() };
-        assert_eq!(serde_json::to_string(&member).expect("json"), r#"{"peer":1,"role":"view","session_role":"edit","state":null}"#);
+        assert_eq!(
+            serde_json::to_string(&plain).expect("json"),
+            r#"{"peer":1,"role":"view","state":null}"#
+        );
+        let member = PeerPresence {
+            session_role: Some(LinkRole::Edit),
+            ..plain.clone()
+        };
+        assert_eq!(
+            serde_json::to_string(&member).expect("json"),
+            r#"{"peer":1,"role":"view","session_role":"edit","state":null}"#
+        );
         // An older server's entry has none.
-        assert_eq!(serde_json::from_str::<PeerPresence>(r#"{"peer":1,"role":"view","state":null}"#).expect("parses"), plain);
-        assert_eq!(serde_json::from_str::<PeerPresence>(r#"{"peer":1,"role":"view","session_role":"edit","state":null}"#).expect("parses"), member);
+        assert_eq!(
+            serde_json::from_str::<PeerPresence>(r#"{"peer":1,"role":"view","state":null}"#)
+                .expect("parses"),
+            plain
+        );
+        assert_eq!(
+            serde_json::from_str::<PeerPresence>(
+                r#"{"peer":1,"role":"view","session_role":"edit","state":null}"#
+            )
+            .expect("parses"),
+            member
+        );
     }
 
     #[test]
     fn a_hover_is_a_short_key() {
-        let with = |h: &str| Presence { hover: Some(h.into()), ..Presence::default() };
+        let with = |h: &str| Presence {
+            hover: Some(h.into()),
+            ..Presence::default()
+        };
         assert!(with("marker:camp:neutral:lane0:3").is_valid());
         assert!(with("token:Amber-2:vis").is_valid());
         assert!(!with(&"k".repeat(MAX_HOVER + 1)).is_valid());
@@ -749,7 +893,18 @@ mod tests {
     #[test]
     fn a_jump_in_playback_is_bounded() {
         let with = |key: &str, at: f32| Presence {
-            playback: Some(Playback { player: true, match_id: 1, t: 10.0, playing: false, speed: 1.0, jump: Some(Jump { key: key.to_owned(), at }), ..playback() }),
+            playback: Some(Playback {
+                player: true,
+                match_id: 1,
+                t: 10.0,
+                playing: false,
+                speed: 1.0,
+                jump: Some(Jump {
+                    key: key.to_owned(),
+                    at,
+                }),
+                ..playback()
+            }),
             ..Default::default()
         };
         assert!(with("35:death:amber:2:::7", 30.0).is_valid());
@@ -762,48 +917,178 @@ mod tests {
     }
 
     fn playback() -> Playback {
-        Playback { player: true, match_id: 1, t: 10.0, playing: false, speed: 1.0, jump: None, vision: None, skull_recap: None, event_recap: None, inspect: None, all_builds: false, build_popover: None, event_filters: 0, event_search: None, event_search_names: None, skull_place: None, hero_panels: None }
+        Playback {
+            player: true,
+            match_id: 1,
+            t: 10.0,
+            playing: false,
+            speed: 1.0,
+            jump: None,
+            vision: None,
+            skull_recap: None,
+            event_recap: None,
+            inspect: None,
+            all_builds: false,
+            build_popover: None,
+            event_filters: 0,
+            event_search: None,
+            event_search_names: None,
+            skull_place: None,
+            hero_panels: None,
+        }
     }
 
     #[test]
     fn panels_in_playback_are_bounded_and_left_out_when_closed() {
         use mapcro_schema::Team::{Amber, Sapphire};
-        let with = |pb: Playback| Presence { playback: Some(pb), ..Default::default() };
-        let death = |slot: u8, t: u32| Some(DeathRef { team: Sapphire, slot, t });
-        assert!(with(Playback { skull_recap: death(5, 40), event_recap: death(0, 0), inspect: Some(SlotRef { team: Amber, slot: 2 }), all_builds: true, ..playback() }).is_valid());
-        assert!(!with(Playback { skull_recap: death(MAX_SLOT, 40), ..playback() }).is_valid());
-        assert!(!with(Playback { event_recap: death(1, 86_401), ..playback() }).is_valid());
-        assert!(!with(Playback { inspect: Some(SlotRef { team: Amber, slot: 200 }), ..playback() }).is_valid());
+        let with = |pb: Playback| Presence {
+            playback: Some(pb),
+            ..Default::default()
+        };
+        let death = |slot: u8, t: u32| {
+            Some(DeathRef {
+                team: Sapphire,
+                slot,
+                t,
+            })
+        };
+        assert!(
+            with(Playback {
+                skull_recap: death(5, 40),
+                event_recap: death(0, 0),
+                inspect: Some(SlotRef {
+                    team: Amber,
+                    slot: 2
+                }),
+                all_builds: true,
+                ..playback()
+            })
+            .is_valid()
+        );
+        assert!(
+            !with(Playback {
+                skull_recap: death(MAX_SLOT, 40),
+                ..playback()
+            })
+            .is_valid()
+        );
+        assert!(
+            !with(Playback {
+                event_recap: death(1, 86_401),
+                ..playback()
+            })
+            .is_valid()
+        );
+        assert!(
+            !with(Playback {
+                inspect: Some(SlotRef {
+                    team: Amber,
+                    slot: 200
+                }),
+                ..playback()
+            })
+            .is_valid()
+        );
         // The events search: bounded, and no control characters.
-        let search = |q: &str| with(Playback { event_search: Some(q.to_owned()), ..playback() }).is_valid();
+        let search = |q: &str| {
+            with(Playback {
+                event_search: Some(q.to_owned()),
+                ..playback()
+            })
+            .is_valid()
+        };
         assert!(search("haze ult") && search(&"é".repeat(MAX_EVENT_SEARCH / 2)));
         assert!(!search(&"x".repeat(MAX_EVENT_SEARCH + 1)) && !search("a\nb") && !search("\u{7}"));
-        assert!(with(Playback { build_popover: Some(BuildPopover::Order), event_filters: u16::MAX, ..playback() }).is_valid());
+        assert!(
+            with(Playback {
+                build_popover: Some(BuildPopover::Order),
+                event_filters: u16::MAX,
+                ..playback()
+            })
+            .is_valid()
+        );
         // Closed panels and absent layers cost nothing on the wire; an older client parses.
         let json = serde_json::to_string(&with(playback())).expect("serialises");
-        for k in ["skull_recap", "event_recap", "inspect", "all_builds", "layers", "build_popover", "event_filters", "event_search"] {
+        for k in [
+            "skull_recap",
+            "event_recap",
+            "inspect",
+            "all_builds",
+            "layers",
+            "build_popover",
+            "event_filters",
+            "event_search",
+        ] {
             assert!(!json.contains(k), "{k} in {json}");
         }
-        let open = Playback { skull_recap: death(3, 12), all_builds: true, build_popover: Some(BuildPopover::Effects), event_filters: 5, event_search: Some("urn".into()), ..playback() };
-        let back: Playback = serde_json::from_str(&serde_json::to_string(&open).expect("serialises")).expect("parses");
+        let open = Playback {
+            skull_recap: death(3, 12),
+            all_builds: true,
+            build_popover: Some(BuildPopover::Effects),
+            event_filters: 5,
+            event_search: Some("urn".into()),
+            ..playback()
+        };
+        let back: Playback =
+            serde_json::from_str(&serde_json::to_string(&open).expect("serialises"))
+                .expect("parses");
         assert_eq!(back, open);
-        let p = Presence { layers: Some(LAYER_TROOPERS | LAYER_CRATES), ..Default::default() };
-        assert_eq!(serde_json::from_str::<Presence>(&serde_json::to_string(&p).expect("serialises")).expect("parses").layers, Some(0b100_0001));
+        let p = Presence {
+            layers: Some(LAYER_TROOPERS | LAYER_CRATES),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::from_str::<Presence>(&serde_json::to_string(&p).expect("serialises"))
+                .expect("parses")
+                .layers,
+            Some(0b100_0001)
+        );
     }
 
     /// Every hero's panel, each moved, and the death recap moved (#35, #37).
     fn all_panels() -> Playback {
         use mapcro_schema::Team::{Amber, Sapphire};
-        let at = |i: u16| Some(PanelPlace { x: PLACE_SCALE - i, y: PLACE_SCALE, right: true, bottom: true });
-        let hero_panels = [Amber, Sapphire].into_iter().flat_map(|team| (0..6u8).map(move |slot| HeroPanel { team, slot: slot + 10, at: at(u16::from(slot)) })).collect();
-        Playback { skull_recap: Some(DeathRef { team: Amber, slot: 1, t: 86_400 }), skull_place: at(0), hero_panels: Some(hero_panels), ..playback() }
+        let at = |i: u16| {
+            Some(PanelPlace {
+                x: PLACE_SCALE - i,
+                y: PLACE_SCALE,
+                right: true,
+                bottom: true,
+            })
+        };
+        let hero_panels = [Amber, Sapphire]
+            .into_iter()
+            .flat_map(|team| {
+                (0..6u8).map(move |slot| HeroPanel {
+                    team,
+                    slot: slot + 10,
+                    at: at(u16::from(slot)),
+                })
+            })
+            .collect();
+        Playback {
+            skull_recap: Some(DeathRef {
+                team: Amber,
+                slot: 1,
+                t: 86_400,
+            }),
+            skull_place: at(0),
+            hero_panels: Some(hero_panels),
+            ..playback()
+        }
     }
 
     #[test]
     fn moved_panels_are_bounded_and_left_out_where_they_opened() {
         use mapcro_schema::Team::{Amber, Sapphire};
-        let with = |pb: Playback| Presence { playback: Some(pb), ..Default::default() };
-        let panels = |v: Vec<HeroPanel>| Playback { hero_panels: Some(v), ..playback() };
+        let with = |pb: Playback| Presence {
+            playback: Some(pb),
+            ..Default::default()
+        };
+        let panels = |v: Vec<HeroPanel>| Playback {
+            hero_panels: Some(v),
+            ..playback()
+        };
         let full = all_panels();
         let list = full.hero_panels.clone().expect("panels");
         assert_eq!(list.len(), MAX_HERO_PANELS);
@@ -811,24 +1096,106 @@ mod tests {
         // Built here (not parsed): one more, a place past the pane, a slot out of range, the
         // same hero twice.
         let mut more = list.clone();
-        more.push(HeroPanel { team: Amber, slot: 0, at: None });
+        more.push(HeroPanel {
+            team: Amber,
+            slot: 0,
+            at: None,
+        });
         assert!(!with(panels(more)).is_valid());
-        let far = PanelPlace { x: PLACE_SCALE + 1, y: 0, right: false, bottom: false };
-        assert!(!with(Playback { skull_place: Some(far), ..playback() }).is_valid());
-        assert!(!with(Playback { skull_place: Some(PanelPlace { x: 0, y: PLACE_SCALE + 1, ..far }), ..playback() }).is_valid());
-        assert!(!with(panels(vec![HeroPanel { team: Sapphire, slot: 0, at: Some(far) }])).is_valid());
-        assert!(!with(panels(vec![HeroPanel { team: Sapphire, slot: MAX_SLOT, at: None }])).is_valid());
-        let twice = HeroPanel { team: Sapphire, slot: 2, at: None };
-        assert!(!with(panels(vec![twice, HeroPanel { at: Some(PanelPlace { x: 1, ..far }), ..twice }])).is_valid());
-        assert!(with(panels(vec![twice, HeroPanel { team: Amber, ..twice }])).is_valid());
+        let far = PanelPlace {
+            x: PLACE_SCALE + 1,
+            y: 0,
+            right: false,
+            bottom: false,
+        };
+        assert!(
+            !with(Playback {
+                skull_place: Some(far),
+                ..playback()
+            })
+            .is_valid()
+        );
+        assert!(
+            !with(Playback {
+                skull_place: Some(PanelPlace {
+                    x: 0,
+                    y: PLACE_SCALE + 1,
+                    ..far
+                }),
+                ..playback()
+            })
+            .is_valid()
+        );
+        assert!(
+            !with(panels(vec![HeroPanel {
+                team: Sapphire,
+                slot: 0,
+                at: Some(far)
+            }]))
+            .is_valid()
+        );
+        assert!(
+            !with(panels(vec![HeroPanel {
+                team: Sapphire,
+                slot: MAX_SLOT,
+                at: None
+            }]))
+            .is_valid()
+        );
+        let twice = HeroPanel {
+            team: Sapphire,
+            slot: 2,
+            at: None,
+        };
+        assert!(
+            !with(panels(vec![
+                twice,
+                HeroPanel {
+                    at: Some(PanelPlace { x: 1, ..far }),
+                    ..twice
+                }
+            ]))
+            .is_valid()
+        );
+        assert!(
+            with(panels(vec![
+                twice,
+                HeroPanel {
+                    team: Amber,
+                    ..twice
+                }
+            ]))
+            .is_valid()
+        );
         // Where they opened costs nothing; none open is `[]`, an older client's none is left out.
         let json = serde_json::to_string(&with(panels(vec![twice]))).expect("serialises");
-        assert!(!json.contains("skull_place") && !json.contains(r#""at""#), "{json}");
-        assert!(serde_json::to_string(&with(panels(Vec::new()))).expect("serialises").contains(r#""hero_panels":[]"#));
-        assert!(!serde_json::to_string(&with(playback())).expect("serialises").contains("hero_panels"));
-        let left = PanelPlace { x: 120, y: 400, right: false, bottom: false };
-        assert_eq!(serde_json::to_string(&left).expect("serialises"), r#"{"x":120,"y":400}"#);
-        let back: Playback = serde_json::from_str(&serde_json::to_string(&full).expect("serialises")).expect("parses");
+        assert!(
+            !json.contains("skull_place") && !json.contains(r#""at""#),
+            "{json}"
+        );
+        assert!(
+            serde_json::to_string(&with(panels(Vec::new())))
+                .expect("serialises")
+                .contains(r#""hero_panels":[]"#)
+        );
+        assert!(
+            !serde_json::to_string(&with(playback()))
+                .expect("serialises")
+                .contains("hero_panels")
+        );
+        let left = PanelPlace {
+            x: 120,
+            y: 400,
+            right: false,
+            bottom: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&left).expect("serialises"),
+            r#"{"x":120,"y":400}"#
+        );
+        let back: Playback =
+            serde_json::from_str(&serde_json::to_string(&full).expect("serialises"))
+                .expect("parses");
         assert_eq!(back, full);
     }
 
@@ -836,42 +1203,103 @@ mod tests {
     fn a_full_set_of_panels_fits_in_a_frame_beside_the_largest_presence() {
         // The largest presence is_valid lets through: a full laser trail, the longest stroke,
         // the whole roster dragged, every objective picked, every panel open and moved.
-        let at = WorldPos { x: -16_384, y: -16_384 };
+        let at = WorldPos {
+            x: -16_384,
+            y: -16_384,
+        };
         let p = Presence {
             name: "n".repeat(mapcro_schema::LIMITS.max_name),
             laser: vec![at; MAX_LASER_POINTS],
             laser_starts: (1..MAX_LASER_POINTS as u8).collect(),
-            ink: Some(LiveInk { color: 15, points: vec![at; MAX_INK_POINTS] }),
+            ink: Some(LiveInk {
+                color: 15,
+                points: vec![at; MAX_INK_POINTS],
+            }),
             drag_group: vec![RecordId(u128::MAX); MAX_DRAG_GROUP],
             hover: Some("k".repeat(MAX_HOVER)),
-            playback: Some(Playback { jump: Some(Jump { key: "k".repeat(MAX_JUMP_KEY), at: 86_400.0 }), event_search: Some("x".repeat(MAX_EVENT_SEARCH)), ..all_panels() }),
+            playback: Some(Playback {
+                jump: Some(Jump {
+                    key: "k".repeat(MAX_JUMP_KEY),
+                    at: 86_400.0,
+                }),
+                event_search: Some("x".repeat(MAX_EVENT_SEARCH)),
+                ..all_panels()
+            }),
             ..Default::default()
         };
         assert!(p.is_valid());
-        let frame = serde_json::to_string(&WireIn::Presence { state: Box::new(p) }).expect("serialises");
+        let frame =
+            serde_json::to_string(&WireIn::Presence { state: Box::new(p) }).expect("serialises");
         // The server takes frames up to max_tx_bytes + 1024 (ws.rs MAX_FRAME).
-        assert!(frame.len() <= mapcro_schema::LIMITS.max_tx_bytes, "{} bytes", frame.len());
-        let panels = serde_json::to_string(&all_panels().hero_panels.expect("panels")).expect("serialises").len();
+        assert!(
+            frame.len() <= mapcro_schema::LIMITS.max_tx_bytes,
+            "{} bytes",
+            frame.len()
+        );
+        let panels = serde_json::to_string(&all_panels().hero_panels.expect("panels"))
+            .expect("serialises")
+            .len();
         assert!(panels < 1024, "{panels} bytes for every hero panel");
     }
 
     #[test]
     fn panels_from_a_newer_client_that_this_build_cannot_read_are_none() {
-        let pb = |extra: &str| parsed(&frame_with(extra)).unwrap_or_else(|| panic!("parses: {extra}")).playback.expect("playback");
-        assert_eq!(pb(r#","skull_place":{"x":5,"y":6,"bottom":true}"#).skull_place, Some(PanelPlace { x: 5, y: 6, right: false, bottom: true }));
-        assert_eq!(pb(r#","hero_panels":[{"team":"Amber","slot":2,"at":{"x":1,"y":2},"z":3}]"#).hero_panels.map(|v| v.len()), Some(1));
-        for v in ["null", "3", r#""a""#, r#"{"x":-1,"y":0}"#, r#"{"x":1}"#, "[]"] {
-            assert_eq!(pb(&format!(r#","skull_place":{v}"#)).skull_place, None, "{v}");
+        let pb = |extra: &str| {
+            parsed(&frame_with(extra))
+                .unwrap_or_else(|| panic!("parses: {extra}"))
+                .playback
+                .expect("playback")
+        };
+        assert_eq!(
+            pb(r#","skull_place":{"x":5,"y":6,"bottom":true}"#).skull_place,
+            Some(PanelPlace {
+                x: 5,
+                y: 6,
+                right: false,
+                bottom: true
+            })
+        );
+        assert_eq!(
+            pb(r#","hero_panels":[{"team":"Amber","slot":2,"at":{"x":1,"y":2},"z":3}]"#)
+                .hero_panels
+                .map(|v| v.len()),
+            Some(1)
+        );
+        for v in [
+            "null",
+            "3",
+            r#""a""#,
+            r#"{"x":-1,"y":0}"#,
+            r#"{"x":1}"#,
+            "[]",
+        ] {
+            assert_eq!(
+                pb(&format!(r#","skull_place":{v}"#)).skull_place,
+                None,
+                "{v}"
+            );
         }
         // Not a list: left out, as an older client's (the follower keeps its own).
         for v in ["null", "3", r#"{"team":"Amber"}"#] {
-            assert_eq!(pb(&format!(r#","hero_panels":{v}"#)).hero_panels, None, "{v}");
+            assert_eq!(
+                pb(&format!(r#","hero_panels":{v}"#)).hero_panels,
+                None,
+                "{v}"
+            );
         }
         assert_eq!(pb("").hero_panels, None);
         assert_eq!(pb(r#","hero_panels":[]"#).hero_panels, Some(Vec::new()));
         // Entries it can't read are dropped, the rest kept.
-        for v in [r#"[{"team":"Purple","slot":1}]"#, r#"[{"team":"Amber","slot":300}]"#, "[7]"] {
-            assert_eq!(pb(&format!(r#","hero_panels":{v}"#)).hero_panels, Some(Vec::new()), "{v}");
+        for v in [
+            r#"[{"team":"Purple","slot":1}]"#,
+            r#"[{"team":"Amber","slot":300}]"#,
+            "[7]",
+        ] {
+            assert_eq!(
+                pb(&format!(r#","hero_panels":{v}"#)).hero_panels,
+                Some(Vec::new()),
+                "{v}"
+            );
         }
     }
 
@@ -880,32 +1308,83 @@ mod tests {
         use mapcro_schema::Team::{Amber, Sapphire};
         // A newer client against an older server: a 13th panel, a place past the pane, a slot
         // past MAX_SLOT, a hero twice. The presence is still relayed, within the bounds.
-        let panel = |team: &str, slot: u32, at: &str| format!(r#"{{"team":"{team}","slot":{slot}{at}}}"#);
+        let panel =
+            |team: &str, slot: u32, at: &str| format!(r#"{{"team":"{team}","slot":{slot}{at}}}"#);
         let mut list: Vec<String> = (0..7).map(|s| panel("Amber", s, "")).collect();
         list.extend((0..6).map(|s| panel("Sapphire", s, "")));
         list.push(panel("Sapphire", MAX_SLOT.into(), ""));
         list.push(panel("Amber", 1, r#","at":{"x":0,"y":0}"#));
         list[3] = panel("Amber", 3, r#","at":{"x":12000,"y":40000,"right":true}"#);
         list[4] = panel("Amber", 4, r#","at":{"x":-1,"y":0}"#);
-        let frame = frame_with(&format!(r#","hero_panels":[{}],"skull_place":{{"x":10001,"y":3,"bottom":true}}"#, list.join(",")));
+        let frame = frame_with(&format!(
+            r#","hero_panels":[{}],"skull_place":{{"x":10001,"y":3,"bottom":true}}"#,
+            list.join(",")
+        ));
         let p = parsed(&frame).expect("parses");
         assert!(p.is_valid(), "relayed");
         let pb = p.playback.expect("playback");
         let got = pb.hero_panels.expect("panels");
         assert_eq!(got.len(), MAX_HERO_PANELS);
         // The front ones (the back one, Amber 0, dropped); Amber 1 once, where it first was.
-        assert_eq!(got[0], HeroPanel { team: Amber, slot: 1, at: None });
-        assert_eq!(got[2], HeroPanel { team: Amber, slot: 3, at: Some(PanelPlace { x: PLACE_SCALE, y: PLACE_SCALE, right: true, bottom: false }) });
-        assert_eq!(got[3], HeroPanel { team: Amber, slot: 4, at: None });
-        assert_eq!(got.last(), Some(&HeroPanel { team: Sapphire, slot: 5, at: None }));
-        assert_eq!(pb.skull_place, Some(PanelPlace { x: PLACE_SCALE, y: 3, right: false, bottom: true }));
+        assert_eq!(
+            got[0],
+            HeroPanel {
+                team: Amber,
+                slot: 1,
+                at: None
+            }
+        );
+        assert_eq!(
+            got[2],
+            HeroPanel {
+                team: Amber,
+                slot: 3,
+                at: Some(PanelPlace {
+                    x: PLACE_SCALE,
+                    y: PLACE_SCALE,
+                    right: true,
+                    bottom: false
+                })
+            }
+        );
+        assert_eq!(
+            got[3],
+            HeroPanel {
+                team: Amber,
+                slot: 4,
+                at: None
+            }
+        );
+        assert_eq!(
+            got.last(),
+            Some(&HeroPanel {
+                team: Sapphire,
+                slot: 5,
+                at: None
+            })
+        );
+        assert_eq!(
+            pb.skull_place,
+            Some(PanelPlace {
+                x: PLACE_SCALE,
+                y: 3,
+                right: false,
+                bottom: true
+            })
+        );
     }
 
     /// A presence frame as a client sends it, its playback's JSON ending in `extra` (raw JSON
     /// text, so it can hold what `serde_json` would never write).
     fn frame_with(extra: &str) -> String {
-        let state = serde_json::to_string(&Presence { playback: Some(playback()), ..Default::default() }).expect("serialises");
-        let (head, tail) = state.split_once(r#""speed":1.0"#).expect("speed in playback");
+        let state = serde_json::to_string(&Presence {
+            playback: Some(playback()),
+            ..Default::default()
+        })
+        .expect("serialises");
+        let (head, tail) = state
+            .split_once(r#""speed":1.0"#)
+            .expect("speed in playback");
         format!(r#"{{"t":"presence","state":{head}"speed":1.0{extra}{tail}}}"#)
     }
     fn parsed(frame: &str) -> Option<Presence> {
@@ -931,45 +1410,106 @@ mod tests {
         assert!(parsed(&frame_with("")).is_some_and(|p| p.is_valid()));
         for q in &cases {
             assert!(q.len() <= MAX_EVENT_SEARCH, "{q}");
-            let frame = frame_with(&format!(r#","event_search":{}"#, serde_json::to_string(q).expect("json")));
+            let frame = frame_with(&format!(
+                r#","event_search":{}"#,
+                serde_json::to_string(q).expect("json")
+            ));
             let state = parsed(&frame).unwrap_or_else(|| panic!("parses: {frame}"));
             assert!(state.is_valid(), "{q}");
-            assert_eq!(state.playback.and_then(|b| b.event_search).as_deref(), Some(q.as_str()));
+            assert_eq!(
+                state.playback.and_then(|b| b.event_search).as_deref(),
+                Some(q.as_str())
+            );
         }
         // What the old cut sent: half a pair, as JSON.stringify writes it. Unparseable, so the
         // server closes the socket as abuse.
-        assert!(parsed(&frame_with(&format!(r#","event_search":"{}\ud83d""#, x(61)))).is_none());
+        assert!(
+            parsed(&frame_with(&format!(
+                r#","event_search":"{}\ud83d""#,
+                x(61)
+            )))
+            .is_none()
+        );
     }
 
     #[test]
     fn unknown_filter_bits_and_popovers_from_a_newer_client_are_ignored() {
-        let pb = |extra: &str| parsed(&frame_with(extra)).unwrap_or_else(|| panic!("parses: {extra}")).playback.expect("playback");
+        let pb = |extra: &str| {
+            parsed(&frame_with(extra))
+                .unwrap_or_else(|| panic!("parses: {extra}"))
+                .playback
+                .expect("playback")
+        };
         // Bits past 16 are dropped; the ones that fit are kept (a follower ignores unknown ones).
         assert_eq!(pb(r#","event_filters":65541"#).event_filters, 5);
         assert_eq!(pb(r#","event_filters":4294967295"#).event_filters, u16::MAX);
-        assert_eq!(pb(r#","event_filters":18446744073709551615"#).event_filters, u16::MAX);
+        assert_eq!(
+            pb(r#","event_filters":18446744073709551615"#).event_filters,
+            u16::MAX
+        );
         // Anything but a whole number is none.
         for v in ["-1", "1.5", r#""5""#, "null", "[1]", "{}"] {
-            assert_eq!(pb(&format!(r#","event_filters":{v}"#)).event_filters, 0, "{v}");
+            assert_eq!(
+                pb(&format!(r#","event_filters":{v}"#)).event_filters,
+                0,
+                "{v}"
+            );
         }
         // A popover this build doesn't know is none; the known ones still read.
-        assert_eq!(pb(r#","build_popover":"order""#).build_popover, Some(BuildPopover::Order));
-        assert_eq!(pb(r#","build_popover":"effects""#).build_popover, Some(BuildPopover::Effects));
+        assert_eq!(
+            pb(r#","build_popover":"order""#).build_popover,
+            Some(BuildPopover::Order)
+        );
+        assert_eq!(
+            pb(r#","build_popover":"effects""#).build_popover,
+            Some(BuildPopover::Effects)
+        );
         for v in [r#""stats""#, "null", "3", r#"{"a":1}"#] {
-            assert_eq!(pb(&format!(r#","build_popover":{v}"#)).build_popover, None, "{v}");
+            assert_eq!(
+                pb(&format!(r#","build_popover":{v}"#)).build_popover,
+                None,
+                "{v}"
+            );
         }
         // Whether the search finds by name: on or off; left out (an older client) or anything
         // else is none, and the frame still parses.
         assert_eq!(pb("").event_search_names, None);
-        assert_eq!(pb(r#","event_search_names":"on""#).event_search_names, Some(SearchNames::On));
-        assert_eq!(pb(r#","event_search_names":"off""#).event_search_names, Some(SearchNames::Off));
+        assert_eq!(
+            pb(r#","event_search_names":"on""#).event_search_names,
+            Some(SearchNames::On)
+        );
+        assert_eq!(
+            pb(r#","event_search_names":"off""#).event_search_names,
+            Some(SearchNames::Off)
+        );
         for v in [r#""own""#, "true", "null", "1", r#"{"a":1}"#] {
-            assert_eq!(pb(&format!(r#","event_search_names":{v}"#)).event_search_names, None, "{v}");
+            assert_eq!(
+                pb(&format!(r#","event_search_names":{v}"#)).event_search_names,
+                None,
+                "{v}"
+            );
         }
-        assert_eq!(serde_json::to_value(Playback { event_search_names: None, ..playback() }).expect("json").get("event_search_names"), None);
+        assert_eq!(
+            serde_json::to_value(Playback {
+                event_search_names: None,
+                ..playback()
+            })
+            .expect("json")
+            .get("event_search_names"),
+            None
+        );
         // Still valid, and the bounds is_valid checks still hold beside them.
-        assert!(parsed(&frame_with(r#","event_filters":131071,"build_popover":"stats""#)).expect("parses").is_valid());
-        let long = format!(r#","event_filters":131071,"build_popover":"stats","event_search":"{}""#, "x".repeat(MAX_EVENT_SEARCH + 1));
+        assert!(
+            parsed(&frame_with(
+                r#","event_filters":131071,"build_popover":"stats""#
+            ))
+            .expect("parses")
+            .is_valid()
+        );
+        let long = format!(
+            r#","event_filters":131071,"build_popover":"stats","event_search":"{}""#,
+            "x".repeat(MAX_EVENT_SEARCH + 1)
+        );
         assert!(!parsed(&frame_with(&long)).expect("parses").is_valid());
     }
 
@@ -982,9 +1522,26 @@ mod tests {
         // A new one round-trips it, All as a null team.
         let new = r#"{"player":true,"match_id":1,"t":10.0,"playing":false,"speed":1.0,"vision":{"team":"Sapphire","last_seen":true}}"#;
         let pb: Playback = serde_json::from_str(new).expect("new playback");
-        assert_eq!(pb.vision, Some(PlayerVision { team: Some(mapcro_schema::Team::Sapphire), last_seen: true }));
-        let all: Playback = serde_json::from_str(&new.replace(r#""Sapphire""#, "null")).expect("all teams");
-        assert_eq!(all.vision, Some(PlayerVision { team: None, last_seen: true }));
-        assert_eq!(serde_json::from_str::<Playback>(&serde_json::to_string(&pb).expect("json")).expect("round trip"), pb);
+        assert_eq!(
+            pb.vision,
+            Some(PlayerVision {
+                team: Some(mapcro_schema::Team::Sapphire),
+                last_seen: true
+            })
+        );
+        let all: Playback =
+            serde_json::from_str(&new.replace(r#""Sapphire""#, "null")).expect("all teams");
+        assert_eq!(
+            all.vision,
+            Some(PlayerVision {
+                team: None,
+                last_seen: true
+            })
+        );
+        assert_eq!(
+            serde_json::from_str::<Playback>(&serde_json::to_string(&pb).expect("json"))
+                .expect("round trip"),
+            pb
+        );
     }
 }

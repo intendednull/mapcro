@@ -52,11 +52,16 @@ pub struct AppState {
 /// Gzip or zstd for a client that accepts it: for the timeline routes, whose JSON is 1–2 MB and
 /// compresses about 3× (the edge proxy doesn't compress it; FORMAT 7 study).
 pub fn compression() -> tower_http::compression::CompressionLayer {
-    tower_http::compression::CompressionLayer::new().no_br().no_deflate()
+    tower_http::compression::CompressionLayer::new()
+        .no_br()
+        .no_deflate()
 }
 
 fn header(name: &'static str, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
-    SetResponseHeaderLayer::overriding(HeaderName::from_static(name), HeaderValue::from_static(value))
+    SetResponseHeaderLayer::overriding(
+        HeaderName::from_static(name),
+        HeaderValue::from_static(value),
+    )
 }
 
 /// Ignore a browser's cached copy of a page: always answer with the current file.
@@ -71,9 +76,16 @@ async fn fresh_request(mut req: axum::extract::Request) -> axum::extract::Reques
 
 /// Count every request by its route template and status class (never its raw path: that holds
 /// board ids), and log a 5xx in the failures table.
-async fn track(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+async fn track(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
     use metrics::Label;
-    let route = metrics::Route::from_template(req.extensions().get::<axum::extract::MatchedPath>().map(|p| p.as_str()));
+    let route = metrics::Route::from_template(
+        req.extensions()
+            .get::<axum::extract::MatchedPath>()
+            .map(|p| p.as_str()),
+    );
     let method = match *req.method() {
         axum::http::Method::GET => "GET",
         axum::http::Method::POST => "POST",
@@ -83,13 +95,20 @@ async fn track(req: axum::extract::Request, next: axum::middleware::Next) -> axu
     };
     let res = next.run(req).await;
     let status = res.status().as_u16();
-    metrics::get().http_requests.inc((route, metrics::StatusClass::of(status)));
+    metrics::get()
+        .http_requests
+        .inc((route, metrics::StatusClass::of(status)));
     if status >= 500 {
         use metrics::failures::Part;
         metrics::failures::record(
             metrics::failures::FailureKind::Http,
             route.as_str(),
-            &[Part::Word(method), Part::Word(route.as_str()), Part::Word("answered"), Part::Int(status.into())],
+            &[
+                Part::Word(method),
+                Part::Word(route.as_str()),
+                Part::Word("answered"),
+                Part::Int(status.into()),
+            ],
         );
     }
     res
@@ -107,7 +126,9 @@ fn main() {
 #[tokio::main]
 async fn serve() {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .init();
     let config = match config::Config::from_env() {
         Ok(c) => c,
@@ -134,7 +155,9 @@ async fn serve() {
         None => packs::Packs::default(),
     };
     if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
-        tracing::warn!("MALLOC_ARENA_MAX is unset: the room memory budget assumes 2 (nix/module.nix sets it)");
+        tracing::warn!(
+            "MALLOC_ARENA_MAX is unset: the room memory budget assumes 2 (nix/module.nix sets it)"
+        );
     }
     if config.feedback.is_none() {
         tracing::info!("feedback form off (no FEEDBACK_GITHUB_TOKEN_FILE)");
@@ -177,7 +200,10 @@ async fn serve() {
         .route("/healthz", get(api::healthz))
         .route("/ws", get(ws::upgrade))
         .route("/api/boards", post(api::create_board))
-        .route("/api/boards/{board}/links", post(api::mint_link).get(api::list_links))
+        .route(
+            "/api/boards/{board}/links",
+            post(api::mint_link).get(api::list_links),
+        )
         .route("/api/boards/{board}/links/{link}", delete(api::revoke_link))
         .route("/api/boards/{board}/owner/rotate", post(api::rotate_owner))
         .route("/api/boards/{board}/clone", post(api::clone_board))
@@ -186,10 +212,22 @@ async fn serve() {
         // and the metrics' route labels are shared with boards.
         .route("/api/sessions", post(sessions::create))
         .route("/api/sessions/{board}/grants", post(sessions::add_grant))
-        .route("/api/sessions/{board}/grants/{grant}", delete(sessions::withdraw_grant))
-        .route("/api/sessions/{board}/links", post(api::mint_session_link).get(api::list_session_links))
-        .route("/api/sessions/{board}/links/{link}", delete(api::revoke_session_link))
-        .route("/api/sessions/{board}/owner/rotate", post(api::rotate_session_owner))
+        .route(
+            "/api/sessions/{board}/grants/{grant}",
+            delete(sessions::withdraw_grant),
+        )
+        .route(
+            "/api/sessions/{board}/links",
+            post(api::mint_session_link).get(api::list_session_links),
+        )
+        .route(
+            "/api/sessions/{board}/links/{link}",
+            delete(api::revoke_session_link),
+        )
+        .route(
+            "/api/sessions/{board}/owner/rotate",
+            post(api::rotate_session_owner),
+        )
         .route("/api/packs", get(packs::list))
         .route("/api/matches/{id}", get(matches::get).layer(compression()))
         .route("/api/matches/{id}/preview", get(matches::preview))
@@ -206,7 +244,10 @@ async fn serve() {
             .nest_service(
                 "/assets",
                 tower::ServiceBuilder::new()
-                    .layer(header("cache-control", "public, max-age=31536000, immutable"))
+                    .layer(header(
+                        "cache-control",
+                        "public, max-age=31536000, immutable",
+                    ))
                     .service(assets),
             )
             .fallback_service(
@@ -266,7 +307,9 @@ async fn serve() {
         let ctrl_c = tokio::signal::ctrl_c();
         #[cfg(unix)]
         let term = async {
-            if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            if let Ok(mut s) =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            {
                 s.recv().await;
             }
         };
@@ -275,9 +318,12 @@ async fn serve() {
         tokio::select! { _ = ctrl_c => {}, _ = term => {} }
         tracing::info!("shutting down");
     };
-    if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown)
-        .await
+    if let Err(e) = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
     {
         eprintln!("mapcro-server: {e}");
         std::process::exit(1);

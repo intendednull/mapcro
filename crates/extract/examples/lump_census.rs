@@ -67,7 +67,11 @@ fn main() {
         };
         *counts.entry(class.to_owned()).or_default() += 1;
         let lc = class.to_lowercase();
-        let name = r.get("targetname").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        let name = r
+            .get("targetname")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_lowercase();
         let hit = |w: &String| match w.strip_prefix("name:") {
             Some(n) => name.contains(n),
             None => lc.contains(w.as_str()),

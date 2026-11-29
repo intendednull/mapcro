@@ -4,6 +4,7 @@
 
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();
-    let code = mapcro_desktop_core::parse::child_main(&args).or_else(|| mapcro_desktop_core::preview::child_main(&args));
+    let code = mapcro_desktop_core::parse::child_main(&args)
+        .or_else(|| mapcro_desktop_core::preview::child_main(&args));
     std::process::exit(code.unwrap_or(2));
 }

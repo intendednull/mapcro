@@ -152,9 +152,17 @@ pub fn extract(root: &Value) -> Result<Extraction> {
             world: entity.origin,
             src: entity.source(),
             nodes: None,
-            tier: (kind == "camp").then(|| camp_tier(entity.subclass.as_deref())).flatten(),
+            tier: (kind == "camp")
+                .then(|| camp_tier(entity.subclass.as_deref()))
+                .flatten(),
             exit: (kind == "teleporter")
-                .then(|| entity.exitpoint.as_deref().and_then(|name| targets.get(name)).copied())
+                .then(|| {
+                    entity
+                        .exitpoint
+                        .as_deref()
+                        .and_then(|name| targets.get(name))
+                        .copied()
+                })
                 .flatten(),
         });
     }
@@ -336,7 +344,9 @@ fn parse_raw(value: &Value) -> Result<Option<RawEntity>> {
         hammeruniqueid: field_str(record, "hammeruniqueid")
             .unwrap_or_default()
             .to_owned(),
-        targetname: field_str(record, "targetname").unwrap_or_default().to_owned(),
+        targetname: field_str(record, "targetname")
+            .unwrap_or_default()
+            .to_owned(),
         model: field_str(record, "model").map(str::to_owned),
         neutralsubclass: field_str(record, "neutralsubclass").map(str::to_owned),
         subclass: field_str(record, "subclass_name").map(str::to_owned),
@@ -379,10 +389,18 @@ fn entity_kind(entity: &RawEntity) -> Option<&'static str> {
         "trigger_item_shop" if entity.lane != Some(0) => Some("shop"),
         "citadel_trigger_teleport" => Some("teleporter"),
         // The floating healing pickups (`spawn_delay_override` 180 s).
-        "citadel_pickup_spawner" if entity.subclass.as_deref() == Some("citadel_pickup_floating_health") => Some("heal"),
+        "citadel_pickup_spawner"
+            if entity.subclass.as_deref() == Some("citadel_pickup_floating_health") =>
+        {
+            Some("heal")
+        }
         // The tough crates (78 on the current map), not the wooden crates, item containers or
         // the bells that share the class: the heavy boxes that are worth a detour.
-        "citadel_breakable_prop" if entity.subclass.as_deref() == Some("citadel_breakable_prop_tough_crate") => Some("tough_crate"),
+        "citadel_breakable_prop"
+            if entity.subclass.as_deref() == Some("citadel_breakable_prop_tough_crate") =>
+        {
+            Some("tough_crate")
+        }
         _ => None,
     }
 }
@@ -453,9 +471,8 @@ fn project(polyline: &[[f64; 3]], point: [f64; 3]) -> (f64, f64) {
 
         let nearest_x = start[0] + t * dx;
         let nearest_y = start[1] + t * dy;
-        let distance =
-            (point[0] - nearest_x) * (point[0] - nearest_x)
-                + (point[1] - nearest_y) * (point[1] - nearest_y);
+        let distance = (point[0] - nearest_x) * (point[0] - nearest_x)
+            + (point[1] - nearest_y) * (point[1] - nearest_y);
 
         if distance < best_distance {
             best_distance = distance;
@@ -510,7 +527,11 @@ mod tests {
             team: "neutral".into(),
             lane: "lane1".into(),
             world: [1.0, 2.0, 3.0],
-            src: EntitySource { classname: String::new(), hammeruniqueid: String::new(), targetname: String::new() },
+            src: EntitySource {
+                classname: String::new(),
+                hammeruniqueid: String::new(),
+                targetname: String::new(),
+            },
             nodes: None,
             tier: None,
             exit: None,
@@ -527,6 +548,10 @@ mod tests {
         }
         assert_eq!(geometry_hash(&objectives), geometry_hash(&more));
         more.push(entity("rift:neutral:lane1:1", "rift"));
-        assert_ne!(geometry_hash(&objectives), geometry_hash(&more), "objectives are in it");
+        assert_ne!(
+            geometry_hash(&objectives),
+            geometry_hash(&more),
+            "objectives are in it"
+        );
     }
 }

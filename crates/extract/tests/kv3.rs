@@ -28,10 +28,7 @@ fn tree() -> T {
 fn assert_tree(root: &Value) {
     assert_eq!(root.get("name").and_then(Value::as_str), Some("test"));
     assert_eq!(root.get("count").and_then(Value::as_i64), Some(42));
-    assert_eq!(
-        root.get("big").and_then(Value::as_i64),
-        Some(5_000_000_000)
-    );
+    assert_eq!(root.get("big").and_then(Value::as_i64), Some(5_000_000_000));
     assert_eq!(root.get("pi").and_then(Value::as_f64), Some(3.5));
     assert_eq!(root.get("enabled").and_then(Value::as_bool), Some(true));
     assert_eq!(root.get("nothing"), Some(&Value::Null));
@@ -101,10 +98,7 @@ fn unsupported_compression_is_typed() {
 #[test]
 fn truncated_header_is_typed() {
     let encoded = encode_kv3(&tree(), 0);
-    assert!(matches!(
-        decode(&encoded[..10]),
-        Err(Error::TruncatedKv3)
-    ));
+    assert!(matches!(decode(&encoded[..10]), Err(Error::TruncatedKv3)));
 }
 
 #[test]
@@ -128,10 +122,7 @@ fn deep_nesting_is_typed() {
         value = T::Array(vec![value]);
     }
     let encoded = encode_kv3(&value, 0);
-    assert!(matches!(
-        decode(&encoded),
-        Err(Error::Kv3NestingTooDeep)
-    ));
+    assert!(matches!(decode(&encoded), Err(Error::Kv3NestingTooDeep)));
 }
 
 #[test]

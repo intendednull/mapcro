@@ -25,7 +25,9 @@ macro_rules! hex_id {
                 if s.len() != 32 {
                     return Err(serde::de::Error::custom("id must be 32 hex digits"));
                 }
-                u128::from_str_radix(&s, 16).map($t).map_err(serde::de::Error::custom)
+                u128::from_str_radix(&s, 16)
+                    .map($t)
+                    .map_err(serde::de::Error::custom)
             }
         }
     };
@@ -58,7 +60,10 @@ pub struct ObjectiveKey(pub String);
 impl ObjectiveKey {
     pub fn is_valid(&self) -> bool {
         (1..=48).contains(&self.0.len())
-            && self.0.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b':')
+            && self
+                .0
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b':')
     }
 }
 
@@ -70,7 +75,11 @@ pub struct LaneKey(pub String);
 
 impl LaneKey {
     pub fn is_valid(&self) -> bool {
-        (1..=16).contains(&self.0.len()) && self.0.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        (1..=16).contains(&self.0.len())
+            && self
+                .0
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
     }
 }
 
@@ -88,7 +97,9 @@ pub struct GrantId(pub String);
 
 /// 22 base64url characters: the shape of a board, session or grant id.
 pub fn is_id22(s: &str) -> bool {
-    s.len() == 22 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    s.len() == 22
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 impl BoardId {
@@ -119,7 +130,10 @@ impl OrderKey {
 
     pub fn is_valid(&self) -> bool {
         (1..=32).contains(&self.0.len())
-            && self.0.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+            && self
+                .0
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
             && !self.0.ends_with('0')
     }
 
@@ -127,7 +141,9 @@ impl OrderKey {
     /// The classic base-N midpoint used by fractional indexing.
     pub fn between(lo: Option<&OrderKey>, hi: Option<&OrderKey>) -> OrderKey {
         let to_digits = |k: &OrderKey| -> Vec<usize> {
-            k.0.bytes().map(|b| DIGITS.iter().position(|d| *d == b).unwrap_or(0)).collect()
+            k.0.bytes()
+                .map(|b| DIGITS.iter().position(|d| *d == b).unwrap_or(0))
+                .collect()
         };
         let lo = lo.map(to_digits).unwrap_or_default();
         let hi = hi.map(to_digits);

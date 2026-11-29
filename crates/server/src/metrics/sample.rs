@@ -83,7 +83,10 @@ fn sample_unit(unit: Unit, cpu: &mut Cpu) {
             if let Some(max) = read_u64(&dir.join("memory.max")) {
                 m.unit_memory_max_bytes.set(l, max as f64);
             }
-            if let Some(oom) = std::fs::read_to_string(dir.join("memory.events")).ok().and_then(|e| field(&e, "oom_kill")) {
+            if let Some(oom) = std::fs::read_to_string(dir.join("memory.events"))
+                .ok()
+                .and_then(|e| field(&e, "oom_kill"))
+            {
                 m.unit_oom_kills.set(l, oom as f64);
             }
         }
@@ -119,7 +122,13 @@ fn sample_unit(unit: Unit, cpu: &mut Cpu) {
 /// Bytes in a directory's files (one level: the caches are flat).
 fn dir_bytes(dir: &Path) -> Option<u64> {
     let rd = std::fs::read_dir(dir).ok()?;
-    Some(rd.flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum())
+    Some(
+        rd.flatten()
+            .filter_map(|e| e.metadata().ok())
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .sum(),
+    )
 }
 
 /// Read every sampled gauge. Blocking file reads run off the async runtime.
@@ -137,18 +146,25 @@ pub async fn sample(app: &AppState, cpu: &mut Cpu) {
     let mut c = std::mem::take(cpu);
     let c = tokio::task::spawn_blocking(move || {
         if let Ok(fs) = rustix::fs::statvfs(&data) {
-            m.disk_free_bytes.set((), (fs.f_bavail * fs.f_frsize) as f64);
-            m.disk_total_bytes.set((), (fs.f_blocks * fs.f_frsize) as f64);
+            m.disk_free_bytes
+                .set((), (fs.f_bavail * fs.f_frsize) as f64);
+            m.disk_total_bytes
+                .set((), (fs.f_blocks * fs.f_frsize) as f64);
         }
         for (cache, dir) in [(Cache::Replays, "replays"), (Cache::Matches, "matches")] {
-            m.cache_bytes.set((cache,), dir_bytes(&data.join(dir)).unwrap_or(0) as f64);
+            m.cache_bytes
+                .set((cache,), dir_bytes(&data.join(dir)).unwrap_or(0) as f64);
         }
         for unit in [Unit::Server, Unit::Worker] {
             sample_unit(unit, &mut c);
         }
         // After the units: in development the server's `unit_memory_peak_bytes` is its VmHWM,
         // since start; this resets it.
-        if let Some(peak) = std::fs::read_to_string("/proc/self/status").ok().as_deref().and_then(rss_peak) {
+        if let Some(peak) = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .as_deref()
+            .and_then(rss_peak)
+        {
             m.server_rss_peak_bytes.set((), peak as f64);
         }
         c
@@ -164,7 +180,10 @@ mod tests {
 
     #[test]
     fn key_value_fields() {
-        assert_eq!(field("usage_usec 1234\nuser_usec 1000\n", "usage_usec"), Some(1234));
+        assert_eq!(
+            field("usage_usec 1234\nuser_usec 1000\n", "usage_usec"),
+            Some(1234)
+        );
         assert_eq!(field("low 0\noom 2\noom_kill 1\n", "oom_kill"), Some(1));
         assert_eq!(field("VmHWM:\t  2048 kB\n", "VmHWM"), Some(2048));
         assert_eq!(field("oom 2\n", "oom_kill"), None);
@@ -184,9 +203,15 @@ mod tests {
         std::hint::black_box(&big);
         drop(big);
         let first = rss_peak(&status()).expect("peak");
-        assert!(first >= base + (60 << 20), "the 64 MiB shows: {first} vs {base}");
+        assert!(
+            first >= base + (60 << 20),
+            "the 64 MiB shows: {first} vs {base}"
+        );
         let second = rss_peak(&status()).expect("peak");
-        assert!(second + (32 << 20) < first, "and is gone from the next: {second} vs {first}");
+        assert!(
+            second + (32 << 20) < first,
+            "and is gone from the next: {second} vs {first}"
+        );
     }
 
     #[test]

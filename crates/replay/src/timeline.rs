@@ -212,11 +212,25 @@ pub const MAX_TROOPERS: usize = 256;
 /// One sample's triples, or `None` if it isn't a well-formed sample.
 pub fn decode_troopers(sample: &str) -> Option<Vec<(u16, i16, i16)>> {
     use base64::Engine as _;
-    let b = base64::engine::general_purpose::STANDARD.decode(sample).ok()?;
+    let b = base64::engine::general_purpose::STANDARD
+        .decode(sample)
+        .ok()?;
     if b.len() % 6 != 0 || b.len() / 6 > MAX_TROOPERS {
         return None;
     }
-    Some(b.as_chunks::<6>().0.iter().map(|c| (u16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]]), i16::from_le_bytes([c[4], c[5]]))).collect())
+    Some(
+        b.as_chunks::<6>()
+            .0
+            .iter()
+            .map(|c| {
+                (
+                    u16::from_le_bytes([c[0], c[1]]),
+                    i16::from_le_bytes([c[2], c[3]]),
+                    i16::from_le_bytes([c[4], c[5]]),
+                )
+            })
+            .collect(),
+    )
 }
 
 pub fn encode_troopers(list: &[(u16, i16, i16)]) -> String {
@@ -354,14 +368,26 @@ pub struct Recap {
 /// (`<kind>_permanent_pickup[_lv2|_lv3]/modifier_permanent_pickup`) and its `EModifierValue`
 /// (6839/6860 enum: 46 health, 169 spirit power, 20 weapon damage, 36 bullet resist, 33 spirit
 /// resist). Each stat-viewer entry is that source's running total.
-pub const PICKUP_STATS: [(&str, u32); 5] = [("hp", 46), ("spirit", 169), ("wp", 20), ("bulletresist", 36), ("spiritresist", 33)];
+pub const PICKUP_STATS: [(&str, u32); 5] = [
+    ("hp", 46),
+    ("spirit", 169),
+    ("wp", 20),
+    ("bulletresist", 36),
+    ("spiritresist", 33),
+];
 
 /// [`PICKUP_STATS`] as `(source modifier token, value type, column)`.
 pub fn pickup_sources() -> Vec<(u32, u32, usize)> {
     let mut out = Vec::new();
     for (column, (kind, value_type)) in PICKUP_STATS.iter().enumerate() {
         for level in ["", "_lv2", "_lv3"] {
-            out.push((token(&format!("{kind}_permanent_pickup{level}/modifier_permanent_pickup")), *value_type, column));
+            out.push((
+                token(&format!(
+                    "{kind}_permanent_pickup{level}/modifier_permanent_pickup"
+                )),
+                *value_type,
+                column,
+            ));
         }
     }
     out
@@ -383,7 +409,19 @@ pub const NPC_SRC: u32 = 256;
 /// (`neutral_sinners_sacrifice`), 8 the mid boss (`npc_super_neutral`), 22 the base's sentry
 /// turret, 29 a walker, 30 a base guardian, 31 a patron; 1 is a hero pawn. The web's names (the
 /// game's, citadel_main) are in `player/recap.ts` `NPC_KINDS`, same order.
-pub const NPC_KINDS: [&str; 11] = ["trooper", "medic_trooper", "melee_trooper", "guardian", "walker", "base_guardian", "patron", "mid_boss", "neutral", "sinners_sacrifice", "sentry"];
+pub const NPC_KINDS: [&str; 11] = [
+    "trooper",
+    "medic_trooper",
+    "melee_trooper",
+    "guardian",
+    "walker",
+    "base_guardian",
+    "patron",
+    "mid_boss",
+    "neutral",
+    "sinners_sacrifice",
+    "sentry",
+];
 
 /// A non-hero attacker's [`NPC_KINDS`] index from msg 300's `attacker_class` and
 /// `attacker_subclass`; `None` for a hero or a class not seen.
@@ -449,7 +487,9 @@ pub const SEEN_MERGE_DS: u32 = 5;
 /// [`SEEN_MERGE_DS`] apart (which also bounds how many there can be).
 pub fn seen_ok(r: &[[u32; 2]], duration_s: u32) -> bool {
     let end = duration_s.saturating_mul(10);
-    r.iter().all(|[a, b]| a < b && *b <= end) && r.windows(2).all(|w| w[1][0] >= w[0][1].saturating_add(SEEN_MERGE_DS))
+    r.iter().all(|[a, b]| a < b && *b <= end)
+        && r.windows(2)
+            .all(|w| w[1][0] >= w[0][1].saturating_add(SEEN_MERGE_DS))
 }
 
 /// Format 7's per-player bounds: more than this isn't a hero we know (129738985, 44 minutes:
@@ -479,40 +519,63 @@ pub fn extras_ok(p: &Player, duration_s: u32, players: usize) -> bool {
     let end = duration_s.saturating_mul(10);
     let src_ok = |s: u32| s == NO_HERO || (s as usize) < players;
     let rising = |a: u32, b: u32| a <= b;
-    let cc_ok = |r: &[u32; 5]| r[0] < r[1] && r[1] <= end && CC_STATES.contains(&r[2]) && src_ok(r[3]);
+    let cc_ok =
+        |r: &[u32; 5]| r[0] < r[1] && r[1] <= end && CC_STATES.contains(&r[2]) && src_ok(r[3]);
     p.items.len() <= MAX_ITEMS
-        && p.items.iter().all(|[t, id, k]| *t <= end && *id != 0 && *k <= ITEM_REMOVED)
+        && p.items
+            .iter()
+            .all(|[t, id, k]| *t <= end && *id != 0 && *k <= ITEM_REMOVED)
         && p.items.windows(2).all(|w| rising(w[0][0], w[1][0]))
         && p.abilities.len() <= MAX_ABILITY_CHANGES
-        && p.abilities.iter().all(|[s, id, l]| *s <= duration_s && *id != 0 && *l <= 4)
+        && p.abilities
+            .iter()
+            .all(|[s, id, l]| *s <= duration_s && *id != 0 && *l <= 4)
         && p.abilities.windows(2).all(|w| rising(w[0][0], w[1][0]))
         && p.casts.len() <= MAX_CASTS
-        && p.casts.iter().all(|[t, id, cd]| *t <= end && *id != 0 && (*cd == 0 || (t < cd && *cd <= t.saturating_add(MAX_COOLDOWN_DS))))
+        && p.casts.iter().all(|[t, id, cd]| {
+            *t <= end
+                && *id != 0
+                && (*cd == 0 || (t < cd && *cd <= t.saturating_add(MAX_COOLDOWN_DS)))
+        })
         && p.casts.windows(2).all(|w| rising(w[0][0], w[1][0]))
         && p.charges.len() <= MAX_CHARGES
-        && p.charges.iter().all(|[t, id, n]| *t <= end && *id != 0 && *n <= MAX_CHARGE_COUNT)
+        && p.charges
+            .iter()
+            .all(|[t, id, n]| *t <= end && *id != 0 && *n <= MAX_CHARGE_COUNT)
         && p.charges.windows(2).all(|w| rising(w[0][0], w[1][0]))
         && p.stacks.len() <= MAX_STACK_CHANGES
-        && p.stacks.iter().all(|[t, id, n]| *t <= end && *id != 0 && *n <= MAX_STACKS)
+        && p.stacks
+            .iter()
+            .all(|[t, id, n]| *t <= end && *id != 0 && *n <= MAX_STACKS)
         && p.stacks.windows(2).all(|w| rising(w[0][0], w[1][0]))
         && p.cc.len() <= MAX_CC
         && p.cc.iter().all(cc_ok)
         && p.cc.windows(2).all(|w| rising(w[0][0], w[1][0]))
         && p.effects.len() <= MAX_EFFECTS
-        && p.effects.iter().all(|[a, b, id, src, _, st]| a <= b && *b <= end && *id != 0 && src_ok(*src) && *st <= MAX_STACKS)
+        && p.effects.iter().all(|[a, b, id, src, _, st]| {
+            a <= b && *b <= end && *id != 0 && src_ok(*src) && *st <= MAX_STACKS
+        })
         && p.effects.windows(2).all(|w| rising(w[0][0], w[1][0]))
         && p.recaps.len() <= MAX_RECAPS
         && p.recaps.windows(2).all(|w| w[0].t < w[1].t)
         && p.recaps.iter().all(|r| {
             r.t <= end
                 && r.damage.len() <= MAX_RECAP_ROWS
-                && r.damage.iter().all(|[src, _, d]| (src_ok(*src) || (NPC_SRC..NPC_SRC + NPC_KINDS.len() as u32).contains(src)) && *d > 0 && *d <= MAX_RECAP_DAMAGE)
+                && r.damage.iter().all(|[src, _, d]| {
+                    (src_ok(*src) || (NPC_SRC..NPC_SRC + NPC_KINDS.len() as u32).contains(src))
+                        && *d > 0
+                        && *d <= MAX_RECAP_DAMAGE
+                })
                 && r.cc.len() <= MAX_RECAP_ROWS
-                && r.cc.iter().all(|c| cc_ok(c) && c[0] <= r.t && c[1] + RECAP_S * 10 >= r.t)
+                && r.cc
+                    .iter()
+                    .all(|c| cc_ok(c) && c[0] <= r.t && c[1] + RECAP_S * 10 >= r.t)
         })
         && p.height.len() <= duration_s as usize + 1
         && p.height.iter().all(|[s, l]| *s <= duration_s && *l <= 2)
-        && p.height.windows(2).all(|w| w[0][0] < w[1][0] && w[0][1] != w[1][1])
+        && p.height
+            .windows(2)
+            .all(|w| w[0][0] < w[1][0] && w[0][1] != w[1][1])
         && p.zipline.len() <= duration_s as usize / 2 + 1
         && p.zipline.iter().all(|[a, b]| a < b && *b <= duration_s + 1)
         && p.zipline.windows(2).all(|w| w[0][1] < w[1][0])
@@ -680,7 +743,10 @@ pub const EVENT_KINDS: [&str; 15] = [
 
 /// An ability's internal name as the timeline keeps it: `[a-z0-9_]`, at most 64.
 pub fn plausible_ability(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// A team's souls lead moving by at least this much within [`SWING_WINDOW`] is an event.
@@ -692,11 +758,32 @@ pub const SWING_WINDOW: u32 = 60;
 /// seconds, and still has ten seconds on, one event for the team it moved toward, then none for
 /// a window.
 pub fn souls_swings(players: &[(String, Vec<[u32; 2]>)], duration_s: u32) -> Vec<Event> {
-    let worth = |souls: &[[u32; 2]], t: u32| souls.iter().take_while(|s| s[0] <= t).last().map_or(0, |s| i64::from(s[1]));
-    let mut times: Vec<u32> = players.iter().flat_map(|(_, s)| s.iter().map(|x| x[0])).filter(|t| *t <= duration_s).collect();
+    let worth = |souls: &[[u32; 2]], t: u32| {
+        souls
+            .iter()
+            .take_while(|s| s[0] <= t)
+            .last()
+            .map_or(0, |s| i64::from(s[1]))
+    };
+    let mut times: Vec<u32> = players
+        .iter()
+        .flat_map(|(_, s)| s.iter().map(|x| x[0]))
+        .filter(|t| *t <= duration_s)
+        .collect();
     times.sort_unstable();
     times.dedup();
-    let lead = |t: u32| players.iter().map(|(team, s)| if team == "amber" { worth(s, t) } else { -worth(s, t) }).sum::<i64>();
+    let lead = |t: u32| {
+        players
+            .iter()
+            .map(|(team, s)| {
+                if team == "amber" {
+                    worth(s, t)
+                } else {
+                    -worth(s, t)
+                }
+            })
+            .sum::<i64>()
+    };
     let mut out = Vec::new();
     let mut quiet_until = 0;
     for &t in &times {
@@ -709,7 +796,10 @@ pub fn souls_swings(players: &[(String, Vec<[u32; 2]>)], duration_s: u32) -> Vec
         // Players' samples don't all land on the same second: a swing must still be there ten
         // seconds on, so one team's update arriving first isn't a swing.
         let held = lead((t + 10).min(duration_s)) - then;
-        if moved.abs() >= SWING_SOULS && held.abs() >= SWING_SOULS && held.signum() == moved.signum() {
+        if moved.abs() >= SWING_SOULS
+            && held.abs() >= SWING_SOULS
+            && held.signum() == moved.signum()
+        {
             out.push(Event {
                 t,
                 kind: "souls_swing".into(),
@@ -732,7 +822,20 @@ pub fn souls_swings(players: &[(String, Vec<[u32; 2]>)], duration_s: u32) -> Vec
 
 /// A bare event of `kind` at `t`; callers fill in the rest.
 pub fn event(t: u32, kind: &str) -> Event {
-    Event { t, kind: kind.into(), team: None, slot: None, hero_id: None, by: None, key: None, x: None, y: None, amount: None, ability: None, buff: None }
+    Event {
+        t,
+        kind: kind.into(),
+        team: None,
+        slot: None,
+        hero_id: None,
+        by: None,
+        key: None,
+        x: None,
+        y: None,
+        amount: None,
+        ability: None,
+        buff: None,
+    }
 }
 
 /// What the server accepts from a worker (spec §11, replay limits).
@@ -750,7 +853,8 @@ pub const MAX_NAME: usize = 32;
 /// overrides and isolates (which reorder text around them), and HTML's metacharacters, so the
 /// server's output is safe on its own, not only because the client escapes it.
 pub fn bad_name_char(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '<' | '>' | '&' | '"')
+    c.is_control()
+        || matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '<' | '>' | '&' | '"')
 }
 
 /// A name as the timeline keeps it: those characters dropped, trimmed, at most [`MAX_NAME`].
@@ -777,7 +881,12 @@ fn up_down_ok(c: &Camp, prefix: &str, duration_s: u32, n: usize) -> bool {
         && c.key.starts_with(prefix)
         && c.first_s <= duration_s
         && c.cleared.len() <= n
-        && c.cleared.iter().all(|[a, b]| c.first_s <= *a && a < b && *a <= duration_s && *b <= duration_s.saturating_add(MAX_RESPAWN_S))
+        && c.cleared.iter().all(|[a, b]| {
+            c.first_s <= *a
+                && a < b
+                && *a <= duration_s
+                && *b <= duration_s.saturating_add(MAX_RESPAWN_S)
+        })
         && c.cleared.windows(2).all(|w| w[0][1] <= w[1][0])
 }
 
@@ -786,17 +895,25 @@ fn plausible_key(k: &str) -> bool {
     let parts: Vec<&str> = k.split(':').collect();
     (3..=4).contains(&parts.len())
         && k.len() <= 64
-        && parts[0].bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        && parts[0]
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == b'_')
         && parts[1].bytes().all(|b| b.is_ascii_lowercase())
-        && parts[2].strip_prefix("lane").is_some_and(|n| !n.is_empty() && n.len() <= 2 && n.bytes().all(|b| b.is_ascii_digit()))
-        && parts.get(3).is_none_or(|n| !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()))
+        && parts[2]
+            .strip_prefix("lane")
+            .is_some_and(|n| !n.is_empty() && n.len() <= 2 && n.bytes().all(|b| b.is_ascii_digit()))
+        && parts
+            .get(3)
+            .is_none_or(|n| !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A player's `[died_s, back_s]` list: in order, each death in the match and its respawn after
 /// it, no later than the longest respawn past the end.
 pub fn respawns_ok(r: &[[u32; 2]], duration_s: u32) -> bool {
     r.len() <= duration_s as usize + 1
-        && r.iter().all(|[a, b]| a < b && *a <= duration_s && *b <= duration_s.saturating_add(MAX_RESPAWN_S))
+        && r.iter().all(|[a, b]| {
+            a < b && *a <= duration_s && *b <= duration_s.saturating_add(MAX_RESPAWN_S)
+        })
         && r.windows(2).all(|w| w[0][0] < w[1][0])
 }
 
@@ -823,14 +940,19 @@ pub fn doors_ok(doors: &[Doorway], duration_s: u32) -> bool {
                             && link <= d.end_ds
                             && usize::from(pid) != i
                             && doors.get(usize::from(pid)).is_some_and(|p| {
-                                p.partner == Some(d.id) && p.team == d.team && p.link_ds == Some(link) && p.end_ds == d.end_ds
+                                p.partner == Some(d.id)
+                                    && p.team == d.team
+                                    && p.link_ds == Some(link)
+                                    && p.end_ds == d.end_ds
                             })
                     }
                     (None, None) => true,
                     _ => false,
                 }
                 && seen_ok(&d.seen, duration_s)
-                && d.seen.iter().all(|[a, b]| d.start_ds <= *a && *b <= d.end_ds)
+                && d.seen
+                    .iter()
+                    .all(|[a, b]| d.start_ds <= *a && *b <= d.end_ds)
         })
 }
 
@@ -838,7 +960,9 @@ pub fn doors_ok(doors: &[Doorway], duration_s: u32) -> bool {
 fn scalar_ok(values: &[(u32, Option<u32>)], duration: u32, min: u32, max: u32) -> bool {
     values.len() <= duration as usize + 1
         && values.windows(2).all(|w| w[0].0 < w[1].0)
-        && values.iter().all(|(s, v)| *s <= duration && v.is_none_or(|v| v >= min && v <= max))
+        && values
+            .iter()
+            .all(|(s, v)| *s <= duration && v.is_none_or(|v| v >= min && v <= max))
 }
 
 /// Parse and check a worker's output. Anything outside the shape the worker can produce is
@@ -865,16 +989,26 @@ pub fn validate(bytes: &[u8]) -> Result<Timeline, &'static str> {
                 && scalar_ok(&p.assists, t.duration_s, 0, 10_000)
                 && p.health.iter().all(|h| *h <= 100)
                 && p.ult.iter().all(|u| u.is_none_or(|u| u <= 100))
-                && p.x.iter().chain(&p.y).all(|v| v.is_none_or(|v| v.abs() <= 32768))
+                && p.x
+                    .iter()
+                    .chain(&p.y)
+                    .all(|v| v.is_none_or(|v| v.abs() <= 32768))
                 && p.deaths.len() <= n
                 && p.souls.len() <= n
-                && p.name.as_ref().is_none_or(|s| s.chars().count() <= MAX_NAME && !s.chars().any(bad_name_char))
+                && p.name
+                    .as_ref()
+                    .is_none_or(|s| s.chars().count() <= MAX_NAME && !s.chars().any(bad_name_char))
                 && respawns_ok(&p.respawn, t.duration_s)
                 && seen_ok(&p.seen, t.duration_s)
                 && extras_ok(p, t.duration_s, t.players.len())
         })
         && t.objectives.len() <= MAX_LIST
-        && t.objectives.iter().all(|o| plausible_key(&o.key) && o.kind.len() <= 32 && o.team.len() <= 16 && o.destroyed_s <= t.duration_s)
+        && t.objectives.iter().all(|o| {
+            plausible_key(&o.key)
+                && o.kind.len() <= 32
+                && o.team.len() <= 16
+                && o.destroyed_s <= t.duration_s
+        })
         && t.mid_boss.len() <= MAX_LIST
         && t.rifts.len() <= MAX_LIST
         && t.rifts.iter().all(|r| {
@@ -883,19 +1017,37 @@ pub fn validate(bytes: &[u8]) -> Result<Timeline, &'static str> {
                 && r.start_s < r.end_s
                 && r.end_s <= n as u32
                 && r.live_s.is_none_or(|l| r.start_s <= l && l < r.end_s)
-                && r.give_up_s.is_none_or(|g| r.live_s.is_some_and(|l| l <= g && g <= l + MAX_GIVE_UP_S))
+                && r.give_up_s
+                    .is_none_or(|g| r.live_s.is_some_and(|l| l <= g && g <= l + MAX_GIVE_UP_S))
                 && r.capture.len() <= ((r.end_s - r.start_s) * 10 / CAPTURE_EVERY_DS + 2) as usize
                 && r.capture.windows(2).all(|w| w[0][0] < w[1][0])
-                && r.capture.iter().all(|[ds, a, s]| r.start_s * 10 <= *ds && *ds <= r.end_s * 10 && *a <= 100 && *s <= 100)
+                && r.capture.iter().all(|[ds, a, s]| {
+                    r.start_s * 10 <= *ds && *ds <= r.end_s * 10 && *a <= 100 && *s <= 100
+                })
         })
         && t.powerups.len() <= 8
-        && t.powerups.iter().all(|p| plausible_key(&p.key) && p.key.starts_with("powerup:") && p.available.len() == n && p.available.iter().all(|a| *a <= 1) && ranges_ok(&p.stale, n as u32)
-            && p.spawns.len() <= n
-            && p.spawns.windows(2).all(|w| w[0].t < w[1].t)
-            && p.spawns.iter().all(|s| s.t <= t.duration_s && BUFFS.contains(&s.buff.as_str()) && s.taken_s.is_none_or(|x| s.t <= x && x <= t.duration_s)))
+        && t.powerups.iter().all(|p| {
+            plausible_key(&p.key)
+                && p.key.starts_with("powerup:")
+                && p.available.len() == n
+                && p.available.iter().all(|a| *a <= 1)
+                && ranges_ok(&p.stale, n as u32)
+                && p.spawns.len() <= n
+                && p.spawns.windows(2).all(|w| w[0].t < w[1].t)
+                && p.spawns.iter().all(|s| {
+                    s.t <= t.duration_s
+                        && BUFFS.contains(&s.buff.as_str())
+                        && s.taken_s.is_none_or(|x| s.t <= x && x <= t.duration_s)
+                })
+        })
         && t.zips.len() <= 8
         && t.zips.iter().all(|z| {
-            plausible_key(&format!("lane:x:{}", z.lane)) && z.at.len() <= n && z.at.windows(2).all(|w| w[0][0] < w[1][0]) && z.at.iter().all(|[s, a, b]| *s <= t.duration_s && a <= b && *b <= 1000)
+            plausible_key(&format!("lane:x:{}", z.lane))
+                && z.at.len() <= n
+                && z.at.windows(2).all(|w| w[0][0] < w[1][0])
+                && z.at
+                    .iter()
+                    .all(|[s, a, b]| *s <= t.duration_s && a <= b && *b <= 1000)
         })
         && t.camps.len() <= MAX_CAMPS
         && t.camps.iter().all(|c| {
@@ -903,19 +1055,33 @@ pub fn validate(bytes: &[u8]) -> Result<Timeline, &'static str> {
                 && (c.key.starts_with("camp:") || c.key.starts_with("mid_boss:"))
                 && c.first_s <= t.duration_s.saturating_add(MAX_RESPAWN_S)
                 && c.cleared.len() <= n
-                && c.cleared.iter().all(|[a, b]| c.first_s <= *a && a < b && *a <= t.duration_s && *b <= t.duration_s.saturating_add(MAX_RESPAWN_S))
+                && c.cleared.iter().all(|[a, b]| {
+                    c.first_s <= *a
+                        && a < b
+                        && *a <= t.duration_s
+                        && *b <= t.duration_s.saturating_add(MAX_RESPAWN_S)
+                })
                 && c.cleared.windows(2).all(|w| w[0][1] <= w[1][0])
         })
         && t.heals.len() <= MAX_HEALS
-        && t.heals.iter().all(|h| up_down_ok(h, "heal:", t.duration_s, n))
+        && t.heals
+            .iter()
+            .all(|h| up_down_ok(h, "heal:", t.duration_s, n))
         && t.crates.len() <= MAX_CRATES
-        && t.crates.iter().all(|c| up_down_ok(c, "tough_crate:", t.duration_s, n))
+        && t.crates
+            .iter()
+            .all(|c| up_down_ok(c, "tough_crate:", t.duration_s, n))
         && t.troopers.as_ref().is_none_or(|tr| {
             let samples = (n as u32).div_ceil(tr.every_s.max(1)) as usize;
             (1..=4).contains(&tr.every_s)
                 && tr.amber.len() == samples
                 && tr.sapphire.len() == samples
-                && tr.amber.iter().chain(&tr.sapphire).all(|x| decode_troopers(x).is_some_and(|v| v.iter().all(|(_, x, y)| x.unsigned_abs() <= 16384 && y.unsigned_abs() <= 16384)))
+                && tr.amber.iter().chain(&tr.sapphire).all(|x| {
+                    decode_troopers(x).is_some_and(|v| {
+                        v.iter()
+                            .all(|(_, x, y)| x.unsigned_abs() <= 16384 && y.unsigned_abs() <= 16384)
+                    })
+                })
         })
         && t.objective_health.len() <= 64
         && t.objective_health.iter().all(|o| {
@@ -926,19 +1092,25 @@ pub fn validate(bytes: &[u8]) -> Result<Timeline, &'static str> {
                 && o.at.iter().all(|[s, p]| *s <= t.duration_s && *p <= 100)
                 && o.stage.len() <= n
                 && rising(&o.stage)
-                && o.stage.iter().all(|[s, g]| *s <= t.duration_s && (1..=2).contains(g))
+                && o.stage
+                    .iter()
+                    .all(|[s, g]| *s <= t.duration_s && (1..=2).contains(g))
         })
         && t.urn.as_ref().is_none_or(|u| {
             let urn_key = |k: &str| plausible_key(k) && k.starts_with("urn:");
             u.spawns.len() <= MAX_LIST
-                && u.spawns.iter().all(|s| s.t <= t.duration_s && urn_key(&s.key))
+                && u.spawns
+                    .iter()
+                    .all(|s| s.t <= t.duration_s && urn_key(&s.key))
                 && u.spawns.windows(2).all(|w| w[0].t < w[1].t)
                 && u.at.len() <= MAX_EVENTS
                 && u.at.windows(2).all(|w| w[0].t < w[1].t)
                 && u.at.iter().all(|a| {
                     a.t <= t.duration_s
                         && URN_STATES.contains(&a.state.as_str())
-                        && a.team.as_deref().is_none_or(|s| s == "amber" || s == "sapphire")
+                        && a.team
+                            .as_deref()
+                            .is_none_or(|s| s == "amber" || s == "sapphire")
                         && a.slot.is_none_or(|s| s < 8)
                         && a.x.into_iter().chain(a.y).all(|v| v.abs() <= 32768)
                         && a.delivery.as_deref().is_none_or(urn_key)
@@ -952,7 +1124,9 @@ pub fn validate(bytes: &[u8]) -> Result<Timeline, &'static str> {
                 && r.ends_s <= r.taken_s + REJUV_S + 1
                 && r.left.len() <= (REJUV_S as usize + 1)
                 && r.left.windows(2).all(|w| w[0][0] < w[1][0])
-                && r.left.iter().all(|[s, n]| r.taken_s <= *s && *s < r.ends_s && *s <= t.duration_s && *n <= MAX_REJUV)
+                && r.left.iter().all(|[s, n]| {
+                    r.taken_s <= *s && *s < r.ends_s && *s <= t.duration_s && *n <= MAX_REJUV
+                })
         })
         && t.rejuv.windows(2).all(|w| w[0].taken_s <= w[1].taken_s)
         && doors_ok(&t.doors, t.duration_s)
@@ -981,7 +1155,12 @@ mod tests {
         let bytes = |t: &Timeline| serde_json::to_vec(t).expect("serialize");
         let mut t = tiny();
         assert!(validate(&bytes(&t)).is_ok());
-        for invalid in [vec![(0, Some(0))], vec![(3, Some(1))], vec![(1, Some(1)), (1, Some(2))], vec![(0, Some(256))]] {
+        for invalid in [
+            vec![(0, Some(0))],
+            vec![(3, Some(1))],
+            vec![(1, Some(1)), (1, Some(2))],
+            vec![(0, Some(256))],
+        ] {
             t.players[0].level = invalid;
             assert!(validate(&bytes(&t)).is_err());
         }
@@ -1025,42 +1204,169 @@ mod tests {
                 ult: vec![None, Some(50), Some(0)],
                 respawn: vec![[1, 2]],
                 seen: vec![[0, 4], [9, 20]],
-                items: vec![[0, 11, ITEM_BOUGHT], [5, 12, ITEM_BOUGHT], [5, 11, ITEM_MERGED], [20, 12, ITEM_SOLD]],
+                items: vec![
+                    [0, 11, ITEM_BOUGHT],
+                    [5, 12, ITEM_BOUGHT],
+                    [5, 11, ITEM_MERGED],
+                    [20, 12, ITEM_SOLD],
+                ],
                 abilities: vec![[0, 21, 1], [2, 21, 2]],
                 casts: vec![[3, 21, 300], [4, 22, 0]],
                 charges: vec![[3, 21, 1], [9, 21, 2]],
                 stacks: vec![[2, 21, 3], [8, 21, 0]],
                 cc: vec![[1, 4, 20, NO_HERO, 0], [2, 6, 17, 0, 21]],
                 effects: vec![[1, 9, 31, 0, 21, 2], [2, 2, 32, NO_HERO, 0, 0]],
-                recaps: vec![Recap { t: 10, damage: vec![[NO_HERO, 0, 120], [0, 21, 40]], cc: vec![[1, 4, 20, NO_HERO, 0]] }],
+                recaps: vec![Recap {
+                    t: 10,
+                    damage: vec![[NO_HERO, 0, 120], [0, 21, 40]],
+                    cc: vec![[1, 4, 20, NO_HERO, 0]],
+                }],
                 height: vec![[1, 2], [2, 0]],
                 zipline: vec![[0, 1], [2, 3]],
             }],
-            objectives: vec![Objective { key: "walker:amber:lane1:1".into(), kind: "walker".into(), team: "amber".into(), lane: 1, destroyed_s: 2 }],
+            objectives: vec![Objective {
+                key: "walker:amber:lane1:1".into(),
+                kind: "walker".into(),
+                team: "amber".into(),
+                lane: 1,
+                destroyed_s: 2,
+            }],
             mid_boss: vec![],
             reanchored: 0,
-            rifts: vec![Rift { key: "rift:neutral:lane6:1".into(), start_s: 1, end_s: 3, live_s: Some(2), give_up_s: Some(62), capture: vec![[20, 0, 0], [25, 4, 0], [30, 9, 1]] }],
-            powerups: vec![Powerup { key: "powerup:neutral:lane1:1".into(), available: vec![0, 1, 0], stale: vec![[0, 1]], spawns: vec![PowerupSpawn { t: 1, buff: "gun".into(), taken_s: Some(2) }] }],
-            zips: vec![ZipTrack { lane: "lane4".into(), at: vec![[0, 425, 574], [2, 500, 520]] }],
-            camps: vec![Camp { key: "camp:neutral:lane0:3".into(), first_s: 1, cleared: vec![[1, 2], [2, 400]] }],
-            heals: vec![Camp { key: "heal:neutral:lane1:7".into(), first_s: 1, cleared: vec![[1, 181]] }],
-            crates: vec![Camp { key: "tough_crate:neutral:lane4:3".into(), first_s: 0, cleared: vec![[1, 181]] }],
-            events: vec![Event { team: Some("amber".into()), slot: Some(0), hero_id: Some(1), x: Some(3), y: Some(3), ..event(1, "death") }],
-            objective_health: vec![ObjectiveHealth { key: "walker:amber:lane1:1".into(), at: vec![[0, 100], [2, 40]], stage: vec![] }],
-            troopers: Some(Troopers { every_s: 1, amber: vec![encode_troopers(&[(7, 100, -200)]), String::new(), String::new()], sapphire: vec![String::new(); 3] }),
+            rifts: vec![Rift {
+                key: "rift:neutral:lane6:1".into(),
+                start_s: 1,
+                end_s: 3,
+                live_s: Some(2),
+                give_up_s: Some(62),
+                capture: vec![[20, 0, 0], [25, 4, 0], [30, 9, 1]],
+            }],
+            powerups: vec![Powerup {
+                key: "powerup:neutral:lane1:1".into(),
+                available: vec![0, 1, 0],
+                stale: vec![[0, 1]],
+                spawns: vec![PowerupSpawn {
+                    t: 1,
+                    buff: "gun".into(),
+                    taken_s: Some(2),
+                }],
+            }],
+            zips: vec![ZipTrack {
+                lane: "lane4".into(),
+                at: vec![[0, 425, 574], [2, 500, 520]],
+            }],
+            camps: vec![Camp {
+                key: "camp:neutral:lane0:3".into(),
+                first_s: 1,
+                cleared: vec![[1, 2], [2, 400]],
+            }],
+            heals: vec![Camp {
+                key: "heal:neutral:lane1:7".into(),
+                first_s: 1,
+                cleared: vec![[1, 181]],
+            }],
+            crates: vec![Camp {
+                key: "tough_crate:neutral:lane4:3".into(),
+                first_s: 0,
+                cleared: vec![[1, 181]],
+            }],
+            events: vec![Event {
+                team: Some("amber".into()),
+                slot: Some(0),
+                hero_id: Some(1),
+                x: Some(3),
+                y: Some(3),
+                ..event(1, "death")
+            }],
+            objective_health: vec![ObjectiveHealth {
+                key: "walker:amber:lane1:1".into(),
+                at: vec![[0, 100], [2, 40]],
+                stage: vec![],
+            }],
+            troopers: Some(Troopers {
+                every_s: 1,
+                amber: vec![
+                    encode_troopers(&[(7, 100, -200)]),
+                    String::new(),
+                    String::new(),
+                ],
+                sapphire: vec![String::new(); 3],
+            }),
             urn: Some(Urn {
-                spawns: vec![UrnSpawn { t: 0, key: "urn:neutral:lane1:1".into() }],
+                spawns: vec![UrnSpawn {
+                    t: 0,
+                    key: "urn:neutral:lane1:1".into(),
+                }],
                 at: vec![
-                    UrnAt { t: 0, state: "ground".into(), x: Some(-6584), y: Some(0), team: None, slot: None, delivery: Some("urn:neutral:lane6:1".into()) },
-                    UrnAt { t: 1, state: "carried".into(), x: None, y: None, team: Some("amber".into()), slot: Some(0), delivery: Some("urn:neutral:lane6:1".into()) },
-                    UrnAt { t: 2, state: "none".into(), x: None, y: None, team: None, slot: None, delivery: None },
+                    UrnAt {
+                        t: 0,
+                        state: "ground".into(),
+                        x: Some(-6584),
+                        y: Some(0),
+                        team: None,
+                        slot: None,
+                        delivery: Some("urn:neutral:lane6:1".into()),
+                    },
+                    UrnAt {
+                        t: 1,
+                        state: "carried".into(),
+                        x: None,
+                        y: None,
+                        team: Some("amber".into()),
+                        slot: Some(0),
+                        delivery: Some("urn:neutral:lane6:1".into()),
+                    },
+                    UrnAt {
+                        t: 2,
+                        state: "none".into(),
+                        x: None,
+                        y: None,
+                        team: None,
+                        slot: None,
+                        delivery: None,
+                    },
                 ],
             }),
-            rejuv: vec![Rejuv { team: "sapphire".into(), taken_s: 1, ends_s: 181, left: vec![[1, 3], [2, 2]] }],
+            rejuv: vec![Rejuv {
+                team: "sapphire".into(),
+                taken_s: 1,
+                ends_s: 181,
+                left: vec![[1, 3], [2, 2]],
+            }],
             doors: vec![
-                Doorway { id: 0, team: "sapphire".into(), x: -1200, y: 800, start_ds: 2, link_ds: Some(8), end_ds: 18, partner: Some(1), seen: vec![[4, 15]] },
-                Doorway { id: 1, team: "sapphire".into(), x: 1400, y: -600, start_ds: 8, link_ds: Some(8), end_ds: 18, partner: Some(0), seen: vec![[8, 15]] },
-                Doorway { id: 2, team: "amber".into(), x: 0, y: 1000, start_ds: 5, link_ds: None, end_ds: 12, partner: None, seen: vec![] },
+                Doorway {
+                    id: 0,
+                    team: "sapphire".into(),
+                    x: -1200,
+                    y: 800,
+                    start_ds: 2,
+                    link_ds: Some(8),
+                    end_ds: 18,
+                    partner: Some(1),
+                    seen: vec![[4, 15]],
+                },
+                Doorway {
+                    id: 1,
+                    team: "sapphire".into(),
+                    x: 1400,
+                    y: -600,
+                    start_ds: 8,
+                    link_ds: Some(8),
+                    end_ds: 18,
+                    partner: Some(0),
+                    seen: vec![[8, 15]],
+                },
+                Doorway {
+                    id: 2,
+                    team: "amber".into(),
+                    x: 0,
+                    y: 1000,
+                    start_ds: 5,
+                    link_ds: None,
+                    end_ds: 12,
+                    partner: None,
+                    seen: vec![],
+                },
             ],
             format: FORMAT,
         }
@@ -1136,10 +1442,26 @@ mod tests {
             Box::new(|t| t.objective_health[0].key = "x".into()),
             Box::new(|t| t.objective_health[0].at[0] = [2, 50]),
             Box::new(|t| t.objective_health[0].stage = vec![[0, 3]]),
-            Box::new(|t| t.troopers.as_mut().map_or((), |x| x.amber.pop().map_or((), |_| ()))),
-            Box::new(|t| t.troopers.as_mut().map_or((), |x| x.amber[1] = "not base64!".into())),
-            Box::new(|t| t.troopers.as_mut().map_or((), |x| x.amber[1] = encode_troopers(&[(1, 20000, 0)]))),
-            Box::new(|t| t.troopers.as_mut().map_or((), |x| x.sapphire[0] = encode_troopers(&vec![(1, 0, 0); MAX_TROOPERS + 1]))),
+            Box::new(|t| {
+                t.troopers
+                    .as_mut()
+                    .map_or((), |x| x.amber.pop().map_or((), |_| ()))
+            }),
+            Box::new(|t| {
+                t.troopers
+                    .as_mut()
+                    .map_or((), |x| x.amber[1] = "not base64!".into())
+            }),
+            Box::new(|t| {
+                t.troopers
+                    .as_mut()
+                    .map_or((), |x| x.amber[1] = encode_troopers(&[(1, 20000, 0)]))
+            }),
+            Box::new(|t| {
+                t.troopers.as_mut().map_or((), |x| {
+                    x.sapphire[0] = encode_troopers(&vec![(1, 0, 0); MAX_TROOPERS + 1])
+                })
+            }),
             Box::new(|t| t.players[0].respawn = vec![[1, 1]]),
             Box::new(|t| t.players[0].respawn = vec![[9, 10]]),
             Box::new(|t| t.players[0].respawn = vec![[1, 2 + 3600 + 1]]),
@@ -1149,14 +1471,26 @@ mod tests {
             Box::new(|t| t.players[0].seen = vec![[0, 21]]),
             Box::new(|t| t.players[0].seen = vec![[0, 4], [8, 20]]),
             Box::new(|t| t.players[0].seen = vec![[9, 20], [0, 4]]),
-            Box::new(|t| t.urn.as_mut().map_or((), |u| u.spawns[0].key = "rift:neutral:lane1:1".into())),
+            Box::new(|t| {
+                t.urn
+                    .as_mut()
+                    .map_or((), |u| u.spawns[0].key = "rift:neutral:lane1:1".into())
+            }),
             Box::new(|t| t.urn.as_mut().map_or((), |u| u.spawns[0].t = 9)),
             Box::new(|t| t.urn.as_mut().map_or((), |u| u.at[1].state = "<b>".into())),
-            Box::new(|t| t.urn.as_mut().map_or((), |u| u.at[1].team = Some("neutral".into()))),
+            Box::new(|t| {
+                t.urn
+                    .as_mut()
+                    .map_or((), |u| u.at[1].team = Some("neutral".into()))
+            }),
             Box::new(|t| t.urn.as_mut().map_or((), |u| u.at[1].slot = Some(8))),
             Box::new(|t| t.urn.as_mut().map_or((), |u| u.at[1].t = 0)),
             Box::new(|t| t.urn.as_mut().map_or((), |u| u.at[0].x = Some(40000))),
-            Box::new(|t| t.urn.as_mut().map_or((), |u| u.at[0].delivery = Some("camp:neutral:lane0:3".into()))),
+            Box::new(|t| {
+                t.urn.as_mut().map_or((), |u| {
+                    u.at[0].delivery = Some("camp:neutral:lane0:3".into())
+                })
+            }),
             Box::new(|t| t.rifts[0].give_up_s = Some(1)),
             Box::new(|t| t.rifts[0].give_up_s = Some(2 + MAX_GIVE_UP_S + 1)),
             Box::new(|t| {
@@ -1225,9 +1559,20 @@ mod tests {
             Box::new(|t| t.players[0].recaps[0].damage = vec![[NO_HERO, 0, 1]; MAX_RECAP_ROWS + 1]),
             Box::new(|t| t.players[0].recaps[0].cc[0][2] = 21),
             Box::new(|t| t.players[0].recaps[0].cc[0] = [11, 12, 20, NO_HERO, 0]),
-            Box::new(|t| t.players[0].recaps[0].cc = vec![[1, 4, 20, NO_HERO, 0]; MAX_RECAP_ROWS + 1]),
+            Box::new(|t| {
+                t.players[0].recaps[0].cc = vec![[1, 4, 20, NO_HERO, 0]; MAX_RECAP_ROWS + 1]
+            }),
             Box::new(|t| t.players[0].recaps = vec![t.players[0].recaps[0].clone(); 2]),
-            Box::new(|t| t.players[0].recaps = vec![Recap { t: 1, damage: vec![], cc: vec![] }; MAX_RECAPS + 1]),
+            Box::new(|t| {
+                t.players[0].recaps = vec![
+                    Recap {
+                        t: 1,
+                        damage: vec![],
+                        cc: vec![]
+                    };
+                    MAX_RECAPS + 1
+                ]
+            }),
             Box::new(|t| t.players[0].height[1][0] = 1),
             Box::new(|t| t.players[0].height[1][1] = 2),
             Box::new(|t| t.players[0].height[1] = [2, 3]),
@@ -1269,14 +1614,27 @@ mod tests {
             Box::new(|t| t.doors[0].seen = vec![[2, 5], [9, 15]]),
             Box::new(|t| {
                 t.doors = (0..=MAX_LIST)
-                    .map(|i| Doorway { id: i as u16, team: "amber".into(), x: 0, y: 0, start_ds: 0, link_ds: None, end_ds: 10, partner: None, seen: vec![] })
+                    .map(|i| Doorway {
+                        id: i as u16,
+                        team: "amber".into(),
+                        x: 0,
+                        y: 0,
+                        start_ds: 0,
+                        link_ds: None,
+                        end_ds: 10,
+                        partner: None,
+                        seen: vec![],
+                    })
                     .collect();
             }),
         ];
         for (i, f) in bad.iter().enumerate() {
             let mut t = tiny();
             f(&mut t);
-            assert!(validate(&serde_json::to_vec(&t).expect("json")).is_err(), "case {i}");
+            assert!(
+                validate(&serde_json::to_vec(&t).expect("json")).is_err(),
+                "case {i}"
+            );
         }
         assert!(validate(b"{").is_err());
     }
@@ -1287,51 +1645,132 @@ mod tests {
         let o = v.as_object_mut().expect("object");
         o.remove("urn");
         o.remove("format");
-        o["players"][0].as_object_mut().expect("player").remove("respawn");
-        o["players"][0].as_object_mut().expect("player").remove("seen");
+        o["players"][0]
+            .as_object_mut()
+            .expect("player")
+            .remove("respawn");
+        o["players"][0]
+            .as_object_mut()
+            .expect("player")
+            .remove("seen");
         o.remove("rejuv");
         o.remove("doors");
         o.remove("heals");
         o.remove("crates");
-        for f in ["items", "abilities", "casts", "charges", "stacks", "cc", "effects", "recaps", "height", "zipline"] {
+        for f in [
+            "items",
+            "abilities",
+            "casts",
+            "charges",
+            "stacks",
+            "cc",
+            "effects",
+            "recaps",
+            "height",
+            "zipline",
+        ] {
             o["players"][0].as_object_mut().expect("player").remove(f);
         }
         let rift = o["rifts"][0].as_object_mut().expect("rift");
         rift.remove("live_s");
         rift.remove("give_up_s");
         rift.remove("capture");
-        o["powerups"][0].as_object_mut().expect("powerup").remove("spawns");
+        o["powerups"][0]
+            .as_object_mut()
+            .expect("powerup")
+            .remove("spawns");
         let t = validate(&serde_json::to_vec(&v).expect("json")).expect("an old timeline loads");
-        assert_eq!((t.urn, t.format, t.players[0].respawn.len(), t.players[0].seen.len()), (None, 0, 0, 0));
+        assert_eq!(
+            (
+                t.urn,
+                t.format,
+                t.players[0].respawn.len(),
+                t.players[0].seen.len()
+            ),
+            (None, 0, 0, 0)
+        );
         assert_eq!((t.rifts[0].live_s, t.powerups[0].spawns.len()), (None, 0));
-        assert_eq!((t.rifts[0].give_up_s, t.rifts[0].capture.len(), t.rejuv.len(), t.doors.len(), t.heals.len(), t.crates.len()), (None, 0, 0, 0, 0, 0));
+        assert_eq!(
+            (
+                t.rifts[0].give_up_s,
+                t.rifts[0].capture.len(),
+                t.rejuv.len(),
+                t.doors.len(),
+                t.heals.len(),
+                t.crates.len()
+            ),
+            (None, 0, 0, 0, 0, 0)
+        );
         let p = &t.players[0];
-        assert!(p.items.is_empty() && p.abilities.is_empty() && p.casts.is_empty() && p.charges.is_empty() && p.stacks.is_empty() && p.cc.is_empty());
-        assert!(p.effects.is_empty() && p.recaps.is_empty() && p.height.is_empty() && p.zipline.is_empty());
+        assert!(
+            p.items.is_empty()
+                && p.abilities.is_empty()
+                && p.casts.is_empty()
+                && p.charges.is_empty()
+                && p.stacks.is_empty()
+                && p.cc.is_empty()
+        );
+        assert!(
+            p.effects.is_empty()
+                && p.recaps.is_empty()
+                && p.height.is_empty()
+                && p.zipline.is_empty()
+        );
     }
 
     #[test]
     fn souls_swings_mark_big_moves_of_the_lead_once_per_window() {
         let p = |team: &str, s: &[[u32; 2]]| (team.to_owned(), s.to_vec());
         // Amber gains 6,000 between 100 and 140 s; Sapphire claws 8,000 back by 400 s.
-        let players = [p("amber", &[[0, 0], [100, 1000], [140, 7000], [150, 7500]]), p("sapphire", &[[0, 0], [100, 1000], [380, 3000], [400, 15000]])];
-        let got: Vec<(u32, Option<String>, Option<u32>)> = souls_swings(&players, 500).into_iter().map(|e| (e.t, e.team, e.amount)).collect();
-        assert_eq!(got, [(140, Some("amber".into()), Some(6000)), (400, Some("sapphire".into()), Some(14000))]);
+        let players = [
+            p("amber", &[[0, 0], [100, 1000], [140, 7000], [150, 7500]]),
+            p(
+                "sapphire",
+                &[[0, 0], [100, 1000], [380, 3000], [400, 15000]],
+            ),
+        ];
+        let got: Vec<(u32, Option<String>, Option<u32>)> = souls_swings(&players, 500)
+            .into_iter()
+            .map(|e| (e.t, e.team, e.amount))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (140, Some("amber".into()), Some(6000)),
+                (400, Some("sapphire".into()), Some(14000))
+            ]
+        );
         // One team's update a few seconds before the other's is no swing.
-        let staggered = [p("amber", &[[0, 0], [180, 9000]]), p("sapphire", &[[0, 0], [184, 9000]])];
+        let staggered = [
+            p("amber", &[[0, 0], [180, 9000]]),
+            p("sapphire", &[[0, 0], [184, 9000]]),
+        ];
         assert_eq!(souls_swings(&staggered, 500), []);
     }
 
     #[test]
     fn names_lose_control_bidi_and_html_characters() {
-        assert_eq!(clean_name(" Co\u{202E}a<b>ch&\"\u{7} "), Some("Coabch".into()));
+        assert_eq!(
+            clean_name(" Co\u{202E}a<b>ch&\"\u{7} "),
+            Some("Coabch".into())
+        );
         assert_eq!(clean_name("\u{2066}\u{2069}"), None);
-        assert_eq!(clean_name(&"é".repeat(40)).map(|s| s.chars().count()), Some(32));
+        assert_eq!(
+            clean_name(&"é".repeat(40)).map(|s| s.chars().count()),
+            Some(32)
+        );
     }
 
     #[test]
     fn a_recap_may_name_a_non_hero_attacker_by_kind() {
-        let p = |src: u32| Player { recaps: vec![Recap { t: 200, damage: vec![[src, 0, 1]], cc: vec![] }], ..Player::default() };
+        let p = |src: u32| Player {
+            recaps: vec![Recap {
+                t: 200,
+                damage: vec![[src, 0, 1]],
+                cc: vec![],
+            }],
+            ..Player::default()
+        };
         assert!(extras_ok(&p(NPC_SRC), 30, 1));
         assert!(extras_ok(&p(NPC_SRC + NPC_KINDS.len() as u32 - 1), 30, 1));
         assert!(!extras_ok(&p(NPC_SRC + NPC_KINDS.len() as u32), 30, 1));
@@ -1351,15 +1790,31 @@ mod tests {
         assert_eq!(npc_kind(Some(31), None), Some(6));
         assert_eq!(npc_kind(Some(1), None), None);
         assert_eq!(npc_kind(None, None), None);
-        assert_eq!(NPC_KINDS[npc_kind(Some(22), None).unwrap_or(0) as usize], "sentry");
+        assert_eq!(
+            NPC_KINDS[npc_kind(Some(22), None).unwrap_or(0) as usize],
+            "sentry"
+        );
     }
 
     #[test]
     fn a_recap_keeps_only_the_cc_of_its_window() {
-        let p = |cc: [u32; 5]| Player { recaps: vec![Recap { t: 200, damage: vec![[NO_HERO, 0, 1]], cc: vec![cc] }], ..Player::default() };
+        let p = |cc: [u32; 5]| Player {
+            recaps: vec![Recap {
+                t: 200,
+                damage: vec![[NO_HERO, 0, 1]],
+                cc: vec![cc],
+            }],
+            ..Player::default()
+        };
         assert!(extras_ok(&p([95, 110, 20, NO_HERO, 0]), 30, 1));
-        assert!(!extras_ok(&p([10, 99, 20, NO_HERO, 0]), 30, 1), "over before the window opened");
-        assert!(!extras_ok(&p([201, 210, 20, NO_HERO, 0]), 30, 1), "after the death");
+        assert!(
+            !extras_ok(&p([10, 99, 20, NO_HERO, 0]), 30, 1),
+            "over before the window opened"
+        );
+        assert!(
+            !extras_ok(&p([201, 210, 20, NO_HERO, 0]), 30, 1),
+            "after the death"
+        );
     }
 
     #[test]
@@ -1367,9 +1822,14 @@ mod tests {
         // boon's known pair, and boon-data's catalog id for the generic stun.
         assert_eq!(token("modifier_player_pinged"), 1_215_616_703);
         assert_eq!(token("modifier_citadel_stunned"), 1_398_909_042);
-        assert_eq!(token("Modifier_Citadel_Stunned"), 1_398_909_042, "lower-cased first");
+        assert_eq!(
+            token("Modifier_Citadel_Stunned"),
+            1_398_909_042,
+            "lower-cased first"
+        );
         // Every remainder length (0–3 bytes past the last 4-byte chunk) takes part.
-        let ids: std::collections::BTreeSet<u32> = ["abcd", "abcde", "abcdef", "abcdefg"].map(token).into();
+        let ids: std::collections::BTreeSet<u32> =
+            ["abcd", "abcde", "abcdef", "abcdefg"].map(token).into();
         assert_eq!(ids.len(), 4);
     }
 
@@ -1379,7 +1839,10 @@ mod tests {
         t.doors.clear();
         t.format = 10;
         let json = serde_json::to_vec(&t).expect("json");
-        assert!(!String::from_utf8_lossy(&json).contains("\"doors\""), "empty doors omitted from JSON");
+        assert!(
+            !String::from_utf8_lossy(&json).contains("\"doors\""),
+            "empty doors omitted from JSON"
+        );
         let parsed = validate(&json).expect("format-10 timeline validates");
         assert!(parsed.doors.is_empty());
         assert_eq!(parsed.format, 10);
@@ -1387,10 +1850,20 @@ mod tests {
 
     #[test]
     fn keys_have_the_pack_shape() {
-        for k in ["walker:amber:lane1:1", "base_guardian:sapphire:lane4", "rift:neutral:lane6:1"] {
+        for k in [
+            "walker:amber:lane1:1",
+            "base_guardian:sapphire:lane4",
+            "rift:neutral:lane6:1",
+        ] {
             assert!(plausible_key(k), "{k}");
         }
-        for k in ["walker", "Walker:amber:lane1:1", "walker:amber:lane:1", "walker:amber:lane1:1:2", "a:b:lane1:x"] {
+        for k in [
+            "walker",
+            "Walker:amber:lane1:1",
+            "walker:amber:lane:1",
+            "walker:amber:lane1:1:2",
+            "a:b:lane1:x",
+        ] {
             assert!(!plausible_key(k), "{k}");
         }
     }

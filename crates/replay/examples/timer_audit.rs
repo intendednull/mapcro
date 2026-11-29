@@ -73,7 +73,11 @@ impl Field {
         }
         let nz = self.nonzero as f64;
         if (self.fut_gt + self.past_gt) as f64 / nz > 0.8 {
-            Some(if self.fut_gt > self.past_gt { "gametime-future" } else { "gametime-past" })
+            Some(if self.fut_gt > self.past_gt {
+                "gametime-future"
+            } else {
+                "gametime-past"
+            })
         } else if self.fut_tick as f64 / nz > 0.8 {
             Some("tick-future")
         } else if self.fut_game as f64 / nz > 0.8 {
@@ -84,8 +88,12 @@ impl Field {
     }
 }
 
-const NAME_PREFIX: [&str; 8] = ["time", "respawn", "spawn", "cooldown", "duration", "delay", "tick", "expir"];
-const NAME_EXACT: [&str; 9] = ["next", "end", "ends", "ended", "start", "starts", "started", "until", "t"];
+const NAME_PREFIX: [&str; 8] = [
+    "time", "respawn", "spawn", "cooldown", "duration", "delay", "tick", "expir",
+];
+const NAME_EXACT: [&str; 9] = [
+    "next", "end", "ends", "ended", "start", "starts", "started", "until", "t",
+];
 
 /// The words of a field path: `m_flUltimateCooldownEnd` → m, fl, ultimate, cooldown, end.
 fn words(path: &str) -> Vec<String> {
@@ -111,7 +119,8 @@ fn name_hit(path: &str) -> bool {
     // `m_t…` is the game's prefix for a GameTime_t; a bare "t" word elsewhere isn't.
     let ws = words(path);
     ws.iter().enumerate().any(|(i, w)| {
-        NAME_PREFIX.iter().any(|p| w.starts_with(p)) || (NAME_EXACT.contains(&w.as_str()) && (w != "t" || (i > 0 && ws[i - 1] == "m")))
+        NAME_PREFIX.iter().any(|p| w.starts_with(p))
+            || (NAME_EXACT.contains(&w.as_str()) && (w != "t" || (i > 0 && ws[i - 1] == "m")))
     })
 }
 
@@ -190,7 +199,11 @@ fn pairs(text: &str) -> Vec<(String, String)> {
             if text[i..].starts_with(": ") {
                 let key = text[s..i].to_string();
                 // Pretty-printed: `Some(\n    1.5,\n)`.
-                let mut v = text[i + 2..].trim_start().trim_start_matches("Some(").trim_start().to_string();
+                let mut v = text[i + 2..]
+                    .trim_start()
+                    .trim_start_matches("Some(")
+                    .trim_start()
+                    .to_string();
                 v.truncate(v.find([',', ')', ' ', '}', ']', '\n']).unwrap_or(v.len()));
                 out.push((key, v));
             }
@@ -207,12 +220,17 @@ fn main() {
         eprintln!("usage: timer_audit <replay.dem> [out dir]");
         std::process::exit(2);
     };
-    let out = args.get(2).map_or_else(|| PathBuf::from("/tmp/mapcro-timer-audit"), PathBuf::from);
+    let out = args
+        .get(2)
+        .map_or_else(|| PathBuf::from("/tmp/mapcro-timer-audit"), PathBuf::from);
     std::fs::create_dir_all(&out).expect("out dir");
     // `--messages 349,350`: only dump those message types' decoded text, by tick (no entities:
     // fast). Pick types whose text carries no player identity.
     if let Some(i) = args.iter().position(|a| a == "--messages") {
-        let types: HashSet<u32> = args.get(i + 1).map(|l| l.split(',').filter_map(|t| t.parse().ok()).collect()).unwrap_or_default();
+        let types: HashSet<u32> = args
+            .get(i + 1)
+            .map(|l| l.split(',').filter_map(|t| t.parse().ok()).collect())
+            .unwrap_or_default();
         dump_messages(&dem, &out, &types);
         return;
     }
@@ -220,7 +238,12 @@ fn main() {
     eprintln!("build {build}");
     let parser = Parser::from_file(&dem).expect("opens");
     let init = parser.parse_init().expect("signon");
-    let all: Vec<String> = init.class_info().classes().iter().map(|c| c.network_name.to_string()).collect();
+    let all: Vec<String> = init
+        .class_info()
+        .classes()
+        .iter()
+        .map(|c| c.network_name.to_string())
+        .collect();
     let filter: HashSet<&str> = all.iter().map(String::as_str).collect();
     eprintln!("{} classes", all.len());
 
@@ -232,9 +255,15 @@ fn main() {
     let mut by_path: HashMap<(String, String), usize> = HashMap::new();
     let mut last: HashMap<(i32, u32, u64), f64> = HashMap::new();
     let mut msgs: BTreeMap<u32, Msg> = BTreeMap::new();
-    let mut changes = std::io::BufWriter::new(std::fs::File::create(out.join("changes.tsv")).expect("changes"));
-    let mut grid = std::io::BufWriter::new(std::fs::File::create(out.join("grid.tsv")).expect("grid"));
-    writeln!(changes, "game_s\ttick\tclass\tent\tfield\tvalue\tvalue_minus_now").ok();
+    let mut changes =
+        std::io::BufWriter::new(std::fs::File::create(out.join("changes.tsv")).expect("changes"));
+    let mut grid =
+        std::io::BufWriter::new(std::fs::File::create(out.join("grid.tsv")).expect("grid"));
+    writeln!(
+        changes,
+        "game_s\ttick\tclass\tent\tfield\tvalue\tvalue_minus_now"
+    )
+    .ok();
     writeln!(grid, "game_s\tclass\tent\tfield\tvalue\tvalue_minus_now").ok();
     let mut keys: Option<[Option<u64>; 3]> = None;
     let mut last_sec = i64::MIN;
@@ -246,15 +275,26 @@ fn main() {
             let rk = *keys.get_or_insert_with(|| {
                 let s = ctx.serializers().get(RULES);
                 let k = |p: &str| s.and_then(|s| s.resolve_field_key(p));
-                [k("m_pGameRules.m_nTotalPausedTicks"), k("m_pGameRules.m_flGameStartTime"), k("m_pGameRules.m_eGameMode")]
+                [
+                    k("m_pGameRules.m_nTotalPausedTicks"),
+                    k("m_pGameRules.m_flGameStartTime"),
+                    k("m_pGameRules.m_eGameMode"),
+                ]
             });
             let ents = ctx.entities();
-            let Some(rules) = ents.iter().find(|(_, e)| e.class_name.as_ref() == RULES).map(|(_, e)| e) else { return };
+            let Some(rules) = ents
+                .iter()
+                .find(|(_, e)| e.class_name.as_ref() == RULES)
+                .map(|(_, e)| e)
+            else {
+                return;
+            };
             if game_mode == 0 {
                 game_mode = rules.get_i64(rk[2]);
             }
             let interval = f64::from(ctx.tick_interval());
-            let now = (f64::from(ctx.tick() + server_start) - rules.get_i64(rk[0]) as f64) * interval;
+            let now =
+                (f64::from(ctx.tick() + server_start) - rules.get_i64(rk[0]) as f64) * interval;
             let start = f64::from(rules.get_f32(rk[1]));
             // Before the horn the match clock is negative (or unknown: then the server clock).
             let game = if start > 0.0 { now - start } else { now - 1e6 };
@@ -262,7 +302,11 @@ fn main() {
             let tick = f64::from(ctx.tick() + server_start);
 
             for e in events {
-                let m = msgs.entry(e.msg_type).or_insert_with(|| Msg { name: e.name.clone(), first: gs, ..Default::default() });
+                let m = msgs.entry(e.msg_type).or_insert_with(|| Msg {
+                    name: e.name.clone(),
+                    first: gs,
+                    ..Default::default()
+                });
                 m.count += 1;
                 m.last = gs;
                 let mut kv: Vec<(String, String)> = e.keys.clone();
@@ -286,9 +330,13 @@ fn main() {
 
             // Every tick: the flagged fields, for every change.
             for (_, e) in ents.iter().filter(|(_, e)| e.active) {
-                let Some(list) = flagged.get(&e.class_id) else { continue };
+                let Some(list) = flagged.get(&e.class_id) else {
+                    continue;
+                };
                 for &(key, fi) in list {
-                    let Some(v) = e.fields.get(&key).and_then(num) else { continue };
+                    let Some(v) = e.fields.get(&key).and_then(num) else {
+                        continue;
+                    };
                     let prev = last.insert((e.index, e.serial, key), v);
                     if prev.is_some_and(|p| p != v) || (prev.is_none() && v != 0.0) {
                         let f = &mut fields[fi];
@@ -298,8 +346,20 @@ fn main() {
                         }
                         if f.logged < CHANGE_CAP {
                             f.logged += 1;
-                            let full = ctx.serializers().get(e.class_name.as_ref()).and_then(|s| s.field_name_for_key(key)).unwrap_or_default();
-                            writeln!(changes, "{gs:.2}\t{}\t{}\t{}\t{full}\t{v}\t{:.2}", ctx.tick(), f.class, e.index, v - now).ok();
+                            let full = ctx
+                                .serializers()
+                                .get(e.class_name.as_ref())
+                                .and_then(|s| s.field_name_for_key(key))
+                                .unwrap_or_default();
+                            writeln!(
+                                changes,
+                                "{gs:.2}\t{}\t{}\t{}\t{full}\t{v}\t{:.2}",
+                                ctx.tick(),
+                                f.class,
+                                e.index,
+                                v - now
+                            )
+                            .ok();
                         }
                     }
                 }
@@ -324,7 +384,9 @@ fn main() {
                         let f = Field {
                             class: e.class_name.to_string(),
                             name_hit: name_hit(&path),
-                            type_hit: t.contains("gametime") || t.contains("gametick") || t.contains("timer"),
+                            type_hit: t.contains("gametime")
+                                || t.contains("gametick")
+                                || t.contains("timer"),
                             path,
                             ty,
                             samples: 0,
@@ -341,10 +403,12 @@ fn main() {
                             examples: Vec::new(),
                         };
                         // Same (class, path) under another key (another array slot): one row.
-                        let i = *by_path.entry((f.class.clone(), f.path.clone())).or_insert_with(|| {
-                            fields.push(f);
-                            fields.len() - 1
-                        });
+                        let i = *by_path
+                            .entry((f.class.clone(), f.path.clone()))
+                            .or_insert_with(|| {
+                                fields.push(f);
+                                fields.len() - 1
+                            });
                         if fields[i].flagged() {
                             flagged.entry(e.class_id).or_default().push((key, i));
                         }
@@ -381,14 +445,26 @@ fn main() {
                             }
                         }
                     } else if on_grid && v != 0.0 && v != -1.0 && e.active {
-                        let full = ser.and_then(|s| s.field_name_for_key(key)).unwrap_or_default();
-                        writeln!(grid, "{sec}\t{}\t{}\t{full}\t{v}\t{:.2}", f.class, e.index, v - now).ok();
+                        let full = ser
+                            .and_then(|s| s.field_name_for_key(key))
+                            .unwrap_or_default();
+                        writeln!(
+                            grid,
+                            "{sec}\t{}\t{}\t{full}\t{v}\t{:.2}",
+                            f.class,
+                            e.index,
+                            v - now
+                        )
+                        .ok();
                     }
                 }
             }
         })
         .expect("parses");
-    eprintln!("game mode {game_mode}; parsed in {:.0} s", started.elapsed().as_secs_f64());
+    eprintln!(
+        "game mode {game_mode}; parsed in {:.0} s",
+        started.elapsed().as_secs_f64()
+    );
     write_fields(&out, &fields);
     write_messages(&out, &msgs);
     eprintln!("wrote {}", out.display());
@@ -398,15 +474,27 @@ fn dump_messages(dem: &Path, out: &Path, types: &HashSet<u32>) {
     let parser = Parser::from_file(dem).expect("opens");
     let mut s = String::from("tick\tmsg_type\tname\ttext\n");
     for e in parser.events_filtered(None, types).expect("events") {
-        let text = boon::decode_event_payload(e.msg_type, &e.payload).unwrap_or_else(|| format!("{:?}", e.keys));
-        let _ = writeln!(s, "{}\t{}\t{}\t{}", e.tick, e.msg_type, e.name, text.replace('\n', " "));
+        let text = boon::decode_event_payload(e.msg_type, &e.payload)
+            .unwrap_or_else(|| format!("{:?}", e.keys));
+        let _ = writeln!(
+            s,
+            "{}\t{}\t{}\t{}",
+            e.tick,
+            e.msg_type,
+            e.name,
+            text.replace('\n', " ")
+        );
     }
     std::fs::write(out.join("messages-detail.tsv"), s).expect("detail");
     eprintln!("wrote {}", out.join("messages-detail.tsv").display());
 }
 
 fn row(f: &Field) -> String {
-    let ex: Vec<String> = f.examples.iter().map(|(t, e, v)| format!("{v}@{t:.0}s#{e}")).collect();
+    let ex: Vec<String> = f
+        .examples
+        .iter()
+        .map(|(t, e, v)| format!("{v}@{t:.0}s#{e}"))
+        .collect();
     format!(
         "{}\t{}\t{}\t{}{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
         f.class,
@@ -453,7 +541,16 @@ fn write_messages(out: &Path, msgs: &BTreeMap<u32, Msg>) {
     let mut s = String::from("msg_type\tname\tcount\tfirst_s\tlast_s\tkeys\ttimer_examples\n");
     for (t, m) in msgs {
         let keys: Vec<&str> = m.keys.keys().map(String::as_str).collect();
-        let _ = writeln!(s, "{t}\t{}\t{}\t{:.1}\t{:.1}\t{}\t{}", m.name, m.count, m.first, m.last, keys.join(","), m.examples.join(" | "));
+        let _ = writeln!(
+            s,
+            "{t}\t{}\t{}\t{:.1}\t{:.1}\t{}\t{}",
+            m.name,
+            m.count,
+            m.first,
+            m.last,
+            keys.join(","),
+            m.examples.join(" | ")
+        );
     }
     std::fs::write(out.join("messages.tsv"), s).expect("messages");
 }

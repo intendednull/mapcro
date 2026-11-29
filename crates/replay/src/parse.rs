@@ -2,10 +2,14 @@
 //! on current demos (docs/research/replay-parsing-exploration.md §2–§7). Steam ids are never
 //! read.
 
-use crate::derive::{AbilityObs, BuffObs, CampSlot, CrateObs, DoorObs, DoorVisionObs, HealObs, HeroObs, KothObs, ObjObs, Obs, PowerupObs, RejuvCount, RejuvObs, RejuvWhat, Sample, TrooperObs, UrnObs, VisionObs, ZipNode};
-use prost::Message;
+use crate::derive::{
+    AbilityObs, BuffObs, CampSlot, CrateObs, DoorObs, DoorVisionObs, HealObs, HeroObs, KothObs,
+    ObjObs, Obs, PowerupObs, RejuvCount, RejuvObs, RejuvWhat, Sample, TrooperObs, UrnObs,
+    VisionObs, ZipNode,
+};
 use crate::{FIRST_CURRENT_BUILD, content_build, reason};
 use boon::world_position;
+use prost::Message;
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
@@ -20,7 +24,12 @@ const PICKUP: &str = "CCitadel_PickupItemSpawner";
 const PICKUP_MODIFIER: &str = "CCitadel_Pickup_Modifier";
 /// The bridge buffs' pickup names (misc.vdata `*_powerup_pickup`) as `m_nSubclassID` carries
 /// them: CUtlStringToken, MurmurHash2 of the name with seed 0x31415926 (checked by a test).
-const BUFF_TOKENS: [(u32, &str); 4] = [(201_785_745, "gun"), (828_222_066, "survival"), (15_572_055, "casting"), (754_654_000, "movement")];
+const BUFF_TOKENS: [(u32, &str); 4] = [
+    (201_785_745, "gun"),
+    (828_222_066, "survival"),
+    (15_572_055, "casting"),
+    (754_654_000, "movement"),
+];
 const TROOPER: &str = "CNPC_Trooper";
 const ZIP_NODE: &str = "CCitadelZipLineNode";
 /// The Soul Urn on the ground, and its two delivery points (exploration round 6).
@@ -87,16 +96,30 @@ struct Body {
 
 impl Body {
     fn of(ctx: &boon::Context, class: &str) -> Body {
-        let skeleton = ctx.serializers().get(class).and_then(|s| s.resolve_field_key(&format!("{ORIGIN}.m_cellX"))).is_some();
+        let skeleton = ctx
+            .serializers()
+            .get(class)
+            .and_then(|s| s.resolve_field_key(&format!("{ORIGIN}.m_cellX")))
+            .is_some();
         Body::at(ctx, class, if skeleton { ORIGIN } else { BODY_ORIGIN })
     }
 
     fn at(ctx: &boon::Context, class: &str, origin: &str) -> Body {
-        let Some(s) = ctx.serializers().get(class) else { return Body::default() };
+        let Some(s) = ctx.serializers().get(class) else {
+            return Body::default();
+        };
         let k = |p: &str| s.resolve_field_key(p);
         Body {
-            cell: [k(&format!("{origin}.m_cellX")), k(&format!("{origin}.m_cellY")), k(&format!("{origin}.m_cellZ"))],
-            vec: [k(&format!("{origin}.m_vecX")), k(&format!("{origin}.m_vecY")), k(&format!("{origin}.m_vecZ"))],
+            cell: [
+                k(&format!("{origin}.m_cellX")),
+                k(&format!("{origin}.m_cellY")),
+                k(&format!("{origin}.m_cellZ")),
+            ],
+            vec: [
+                k(&format!("{origin}.m_vecX")),
+                k(&format!("{origin}.m_vecY")),
+                k(&format!("{origin}.m_vecZ")),
+            ],
             health: k("m_iHealth"),
             max_health: k("m_iMaxHealth"),
             life: k("m_lifeState"),
@@ -175,7 +198,11 @@ struct Keys {
 
 impl Keys {
     fn resolve(ctx: &boon::Context) -> Keys {
-        let field = |class: &str, p: &str| ctx.serializers().get(class).and_then(|s| s.resolve_field_key(p));
+        let field = |class: &str, p: &str| {
+            ctx.serializers()
+                .get(class)
+                .and_then(|s| s.resolve_field_key(p))
+        };
         Keys {
             pawn: Body::of(ctx, PAWN),
             pawn_hero: field(PAWN, "m_CCitadelHeroComponent.m_spawnedHero.m_nHeroID"),
@@ -190,7 +217,10 @@ impl Keys {
             ctrl_assists: field(CONTROLLER, "m_PlayerDataGlobal.m_iPlayerAssists"),
             stat_viewer: field(CONTROLLER, STAT_VIEWER),
             stat_viewer_entries: (0..STAT_VIEWER_MAX)
-                .map(|i| ["m_SourceModifierID", "m_eValType", "m_flValue"].map(|f| field(CONTROLLER, &format!("{STAT_VIEWER}.{i}.{f}"))))
+                .map(|i| {
+                    ["m_SourceModifierID", "m_eValType", "m_flValue"]
+                        .map(|f| field(CONTROLLER, &format!("{STAT_VIEWER}.{i}.{f}")))
+                })
                 .collect(),
             pickup_sources: crate::timeline::pickup_sources(),
             ult_trained: field(CONTROLLER, "m_PlayerDataGlobal.m_bUltimateTrained"),
@@ -207,8 +237,16 @@ impl Keys {
             koth_loc: field(RULES, "m_pGameRules.m_vKothCashInCurrentLocation"),
             koth_team: field(RULES, "m_pGameRules.m_nKothScoringTeam"),
             koth_give_up: field(RULES, "m_pGameRules.m_timeKothGiveUp"),
-            koth_progress: [0, 1].map(|i| field(RULES, &format!("m_pGameRules.m_vecTeamKothStates.{i}.m_flCaptureProgressFrac"))),
-            rejuv_count: [field(RULES, "m_pGameRules.m_iAmberRejuvCount"), field(RULES, "m_pGameRules.m_iSapphireRejuvCount")],
+            koth_progress: [0, 1].map(|i| {
+                field(
+                    RULES,
+                    &format!("m_pGameRules.m_vecTeamKothStates.{i}.m_flCaptureProgressFrac"),
+                )
+            }),
+            rejuv_count: [
+                field(RULES, "m_pGameRules.m_iAmberRejuvCount"),
+                field(RULES, "m_pGameRules.m_iSapphireRejuvCount"),
+            ],
             koth: Body::of(ctx, KOTH),
             pickup: Body::of(ctx, PICKUP),
             pickup_active: field(PICKUP, "m_bPowerupActive"),
@@ -231,8 +269,19 @@ impl Keys {
             camp_count: field(RULES, CAMP_TIMES),
             team_num: field(TEAM, "m_iTeamNum"),
             fow_count: field(TEAM, FOW),
-            camp: (0..MAX_CAMP_SLOTS).map(|i| [field(RULES, &format!("{CAMP_TIMES}.{i}")), field(RULES, &format!("{CAMP_ORIGINS}.{i}")), field(RULES, &format!("{CAMP_IS_MID}.{i}"))]).collect(),
-            objectives: OBJECTIVES.iter().map(|(c, k)| (*c, (Body::of(ctx, c), *k))).collect(),
+            camp: (0..MAX_CAMP_SLOTS)
+                .map(|i| {
+                    [
+                        field(RULES, &format!("{CAMP_TIMES}.{i}")),
+                        field(RULES, &format!("{CAMP_ORIGINS}.{i}")),
+                        field(RULES, &format!("{CAMP_IS_MID}.{i}")),
+                    ]
+                })
+                .collect(),
+            objectives: OBJECTIVES
+                .iter()
+                .map(|(c, k)| (*c, (Body::of(ctx, c), *k)))
+                .collect(),
         }
     }
 }
@@ -255,7 +304,10 @@ fn checked(header: boon_proto::proto::CDemoFileHeader) -> Result<(u32, i32), Fai
     if !dir.contains("citadel") {
         return Err(reason::NOT_A_REPLAY);
     }
-    Ok((content_build(&dir).ok_or(reason::NOT_A_REPLAY)?, header.server_start_tick.unwrap_or(0).max(0)))
+    Ok((
+        content_build(&dir).ok_or(reason::NOT_A_REPLAY)?,
+        header.server_start_tick.unwrap_or(0).max(0),
+    ))
 }
 
 /// Read the whole demo into one sample per game second, streamed from the file
@@ -274,9 +326,17 @@ pub fn observe_mapped(path: &Path, match_id: u64) -> Result<Obs, Failure> {
     }
     let parser = boon::Parser::from_file(path).map_err(|_| reason::NOT_A_REPLAY)?;
     let ability_classes = crate::parse_hero::ability_classes(&parser);
-    observe_with(match_id, build, server_start, &ability_classes, |classes, properties, events, on_tick| {
-        parser.run_to_end_with_properties(classes, properties, Some(events), on_tick).map_err(|_| reason::PARSE_FAILED)
-    })
+    observe_with(
+        match_id,
+        build,
+        server_start,
+        &ability_classes,
+        |classes, properties, events, on_tick| {
+            parser
+                .run_to_end_with_properties(classes, properties, Some(events), on_tick)
+                .map_err(|_| reason::PARSE_FAILED)
+        },
+    )
 }
 
 /// Read the whole demo front to back from `open()`'s reader, through a bounded buffer: no map
@@ -284,7 +344,10 @@ pub fn observe_mapped(path: &Path, match_id: u64) -> Result<Obs, Failure> {
 /// header checks come from the stream's own `DEM_FileHeader`. `open` is called again only for a
 /// demo whose schema changes after signon, which the property filter can't follow: that one is
 /// played a second time with full decoding, as the mapped parse does from its index.
-pub fn observe_stream<R: std::io::Read>(mut open: impl FnMut() -> std::io::Result<R>, match_id: u64) -> Result<Obs, Failure> {
+pub fn observe_stream<R: std::io::Read>(
+    mut open: impl FnMut() -> std::io::Result<R>,
+    match_id: u64,
+) -> Result<Obs, Failure> {
     let mut full = false;
     loop {
         let mut reader = open().map_err(|_| reason::NOT_A_REPLAY)?;
@@ -292,16 +355,26 @@ pub fn observe_stream<R: std::io::Read>(mut open: impl FnMut() -> std::io::Resul
         if build < FIRST_CURRENT_BUILD {
             return Err(reason::OLD_MAP);
         }
-        let parser = boon::StreamParser::new(std::io::Cursor::new(read).chain(reader)).map_err(|_| reason::NOT_A_REPLAY)?;
-        let ability_classes = crate::parse_hero::ability_classes_of(parser.class_info(), parser.serializers());
+        let parser = boon::StreamParser::new(std::io::Cursor::new(read).chain(reader))
+            .map_err(|_| reason::NOT_A_REPLAY)?;
+        let ability_classes =
+            crate::parse_hero::ability_classes_of(parser.class_info(), parser.serializers());
         let mut schema_changed = false;
-        let obs = observe_with(match_id, build, server_start, &ability_classes, |classes, properties, events, on_tick| {
-            let properties = if full { &[] } else { properties };
-            parser.run_to_end_with_properties(classes, properties, Some(events), on_tick).map_err(|e| {
-                schema_changed = e.is_schema_change();
-                reason::PARSE_FAILED
-            })
-        });
+        let obs = observe_with(
+            match_id,
+            build,
+            server_start,
+            &ability_classes,
+            |classes, properties, events, on_tick| {
+                let properties = if full { &[] } else { properties };
+                parser
+                    .run_to_end_with_properties(classes, properties, Some(events), on_tick)
+                    .map_err(|e| {
+                        schema_changed = e.is_schema_change();
+                        reason::PARSE_FAILED
+                    })
+            },
+        );
         match obs {
             Err(_) if schema_changed && !full => full = true,
             obs => return obs,
@@ -316,16 +389,28 @@ fn peek_header(r: &mut impl std::io::Read) -> Result<((u32, i32), Vec<u8>), Fail
     // The file header (16 bytes) and the longest command header (three 5-byte varints).
     let mut read = vec![0; 16 + 15];
     r.read_exact(&mut read).map_err(|_| reason::NOT_A_REPLAY)?;
-    let h = header(&read[16..]).filter(|h| read[..8] == *crate::DEM_MAGIC && h.cmd == cmd::FILE_HEADER && h.size <= 1 << 20).ok_or(reason::NOT_A_REPLAY)?;
+    let h = header(&read[16..])
+        .filter(|h| {
+            read[..8] == *crate::DEM_MAGIC && h.cmd == cmd::FILE_HEADER && h.size <= 1 << 20
+        })
+        .ok_or(reason::NOT_A_REPLAY)?;
     let body = 16 + h.len..16 + h.len + h.size as usize;
     if read.len() < body.end {
         let have = read.len();
         read.resize(body.end, 0);
-        r.read_exact(&mut read[have..]).map_err(|_| reason::NOT_A_REPLAY)?;
+        r.read_exact(&mut read[have..])
+            .map_err(|_| reason::NOT_A_REPLAY)?;
     }
     let raw = &read[body];
-    let raw = if h.compressed { snap::raw::Decoder::new().decompress_vec(raw).map_err(|_| reason::NOT_A_REPLAY)? } else { raw.to_vec() };
-    let header = boon_proto::proto::CDemoFileHeader::decode(&raw[..]).map_err(|_| reason::NOT_A_REPLAY)?;
+    let raw = if h.compressed {
+        snap::raw::Decoder::new()
+            .decompress_vec(raw)
+            .map_err(|_| reason::NOT_A_REPLAY)?
+    } else {
+        raw.to_vec()
+    };
+    let header =
+        boon_proto::proto::CDemoFileHeader::decode(&raw[..]).map_err(|_| reason::NOT_A_REPLAY)?;
     Ok((checked(header)?, read))
 }
 
@@ -341,9 +426,31 @@ pub fn observe_with(
     build: u32,
     server_start: i32,
     ability_classes: &[String],
-    run: impl FnOnce(&HashSet<&str>, &[(&str, &[&str])], &HashSet<u32>, &mut Run<'_>) -> Result<(), Failure>,
+    run: impl FnOnce(
+        &HashSet<&str>,
+        &[(&str, &[&str])],
+        &HashSet<u32>,
+        &mut Run<'_>,
+    ) -> Result<(), Failure>,
 ) -> Result<Obs, Failure> {
-    let mut classes: HashSet<&str> = [CONTROLLER, PAWN, RULES, KOTH, PICKUP, PICKUP_MODIFIER, TROOPER, ZIP_NODE, IDOL, IDOL_RETURN, DOORWAY, TEAM, HEAL, BREAKABLE].into_iter().collect();
+    let mut classes: HashSet<&str> = [
+        CONTROLLER,
+        PAWN,
+        RULES,
+        KOTH,
+        PICKUP,
+        PICKUP_MODIFIER,
+        TROOPER,
+        ZIP_NODE,
+        IDOL,
+        IDOL_RETURN,
+        DOORWAY,
+        TEAM,
+        HEAL,
+        BREAKABLE,
+    ]
+    .into_iter()
+    .collect();
     classes.extend(OBJECTIVES.iter().map(|(c, _)| *c));
     // Format 7: the ability and item entities, for cooldowns and charges.
     classes.extend(ability_classes.iter().map(String::as_str));
@@ -377,21 +484,47 @@ pub fn observe_with(
     // Only the fields read are kept for the classes with many entities (docs/research/
     // parser-memory.md: 709 breakable props, ~200 troopers and 334 zipline nodes held 11 of the
     // 13 MB of entity state), and only the messages read are collected.
-    let kept = [(TROOPER, kept_fields(&["m_iHealth", "m_iMaxHealth", "m_lifeState", "m_iTeamNum", "m_iLane"])), (BREAKABLE, kept_fields(&["m_nSubclassID"])), (ZIP_NODE, kept_fields(&["m_iTeamNum", "m_iPrimaryLane"]))];
-    let kept: Vec<(&str, Vec<&str>)> = kept.iter().map(|(c, f)| (*c, f.iter().map(String::as_str).collect())).collect();
+    let kept = [
+        (
+            TROOPER,
+            kept_fields(&[
+                "m_iHealth",
+                "m_iMaxHealth",
+                "m_lifeState",
+                "m_iTeamNum",
+                "m_iLane",
+            ]),
+        ),
+        (BREAKABLE, kept_fields(&["m_nSubclassID"])),
+        (ZIP_NODE, kept_fields(&["m_iTeamNum", "m_iPrimaryLane"])),
+    ];
+    let kept: Vec<(&str, Vec<&str>)> = kept
+        .iter()
+        .map(|(c, f)| (*c, f.iter().map(String::as_str).collect()))
+        .collect();
     let properties: Vec<(&str, &[&str])> = kept.iter().map(|(c, f)| (*c, f.as_slice())).collect();
-    let event_types: HashSet<u32> = [IMPORTANT_ABILITY_USED, REJUV_STATUS].into_iter().chain(crate::parse_hero::EVENT_TYPES).collect();
+    let event_types: HashSet<u32> = [IMPORTANT_ABILITY_USED, REJUV_STATUS]
+        .into_iter()
+        .chain(crate::parse_hero::EVENT_TYPES)
+        .collect();
     run(&classes, &properties, &event_types, &mut |ctx, events| {
         let k = keys.get_or_insert_with(|| Keys::resolve(ctx));
         if !over {
             hero.modifiers(ctx);
         }
-        for e in events.iter().filter(|e| e.msg_type == IMPORTANT_ABILITY_USED) {
+        for e in events
+            .iter()
+            .filter(|e| e.msg_type == IMPORTANT_ABILITY_USED)
+        {
             if let Some(a) = ability_used(ctx, k, &e.payload) {
                 casts.push(a);
             }
         }
-        let rules = ctx.entities().iter().find(|(_, e)| e.class_name.as_ref() == RULES).map(|(_, e)| e);
+        let rules = ctx
+            .entities()
+            .iter()
+            .find(|(_, e)| e.class_name.as_ref() == RULES)
+            .map(|(_, e)| e);
         let Some(rules) = rules else { return };
         game_mode = match rules.get_i64(k.game_mode) {
             0 => game_mode,
@@ -410,7 +543,11 @@ pub fn observe_with(
         // and objective times, and its duration, on match 122134063 (journal 2026-11-07).
         let interval = f64::from(ctx.tick_interval());
         let start = f64::from(rules.get_f32(k.game_start));
-        let pause = Pause { total: rules.get_i64(k.paused_ticks), running: rules.get_bool(k.game_paused), since: rules.get_i64(k.pause_start) };
+        let pause = Pause {
+            total: rules.get_i64(k.paused_ticks),
+            running: rules.get_bool(k.game_paused),
+            since: rules.get_i64(k.pause_start),
+        };
         let now = server_clock(i64::from(ctx.tick() + server_start), pause, interval);
         let game = now - start;
         // Camp timers change on any tick: read them on every one, from the horn.
@@ -426,10 +563,30 @@ pub fn observe_with(
             rejuv_tick(k, rules, game as f32, &mut rejuv_counts);
             koth_tick(k, rules, start, game, &mut koth);
             door_tick(ctx, k, game as f32, &mut doors);
-            vision_tick(ctx, k, game as f32, &mut fow_keys, &mut seen_now, &mut vision, &mut doors, &mut |player, level| crate::parse_hero::height(&mut hero.data, &mut heights, game as f32, player, level));
+            vision_tick(
+                ctx,
+                k,
+                game as f32,
+                &mut fow_keys,
+                &mut seen_now,
+                &mut vision,
+                &mut doors,
+                &mut |player, level| {
+                    crate::parse_hero::height(
+                        &mut hero.data,
+                        &mut heights,
+                        game as f32,
+                        player,
+                        level,
+                    )
+                },
+            );
             hero.tick(ctx, events, game, start);
         }
-        if start <= 0.0 || game < seconds.len() as f64 || game > f64::from(crate::timeline::MAX_DURATION_S) {
+        if start <= 0.0
+            || game < seconds.len() as f64
+            || game > f64::from(crate::timeline::MAX_DURATION_S)
+        {
             return;
         }
         let mut s = sample(ctx, k, rules, now as f32, hero.rift_troopers());
@@ -444,13 +601,39 @@ pub fn observe_with(
     let end_s = seconds.len().saturating_sub(1) as f32;
     doors.close_open(end_s);
     // Nodes first seen after a sample was taken make earlier samples short: those hold.
-    Ok(Obs { match_id, build, game_mode, winner, seconds, zip_nodes, camp_slots, urn, buffs, heals, crates, rejuv, rejuv_counts, koth, vision, doors: doors.raw, door_vision: doors.vision, hero_data: hero.finish() })
+    Ok(Obs {
+        match_id,
+        build,
+        game_mode,
+        winner,
+        seconds,
+        zip_nodes,
+        camp_slots,
+        urn,
+        buffs,
+        heals,
+        crates,
+        rejuv,
+        rejuv_counts,
+        koth,
+        vision,
+        doors: doors.raw,
+        door_vision: doors.vision,
+        hero_data: hero.finish(),
+    })
 }
 
 /// `fields` and a body's origin (either layout: [`Body::of`]), for boon's property filter.
 fn kept_fields(fields: &[&str]) -> Vec<String> {
-    let origin = [ORIGIN, BODY_ORIGIN].into_iter().flat_map(|o| ["m_cellX", "m_cellY", "m_cellZ", "m_vecX", "m_vecY", "m_vecZ"].map(|c| format!("{o}.{c}")));
-    origin.chain(fields.iter().map(|f| (*f).to_owned())).collect()
+    let origin = [ORIGIN, BODY_ORIGIN].into_iter().flat_map(|o| {
+        [
+            "m_cellX", "m_cellY", "m_cellZ", "m_vecX", "m_vecY", "m_vecZ",
+        ]
+        .map(|c| format!("{o}.{c}"))
+    });
+    origin
+        .chain(fields.iter().map(|f| (*f).to_owned()))
+        .collect()
 }
 
 /// The game rules' pause state on one tick.
@@ -469,17 +652,33 @@ pub(crate) struct Pause {
 /// 1,706), so it's counted from its start: the clock holds through a pause instead of running on
 /// and jumping back at the unpause, which repeated the paused frame and lost as much match after.
 pub(crate) fn server_clock(server_tick: i64, pause: Pause, interval: f64) -> f64 {
-    let running = if pause.running && pause.since > 0 { (server_tick - pause.since).max(0) } else { 0 };
+    let running = if pause.running && pause.since > 0 {
+        (server_tick - pause.since).max(0)
+    } else {
+        0
+    };
     (server_tick - pause.total - running) as f64 * interval
 }
 
 /// Every zipline node's team now, in `nodes` order; a node seen for the first time is added
 /// (positions and lanes are static).
-fn zip_teams(ctx: &boon::Context, k: &Keys, index: &mut HashMap<i32, usize>, nodes: &mut Vec<ZipNode>) -> Vec<u8> {
+fn zip_teams(
+    ctx: &boon::Context,
+    k: &Keys,
+    index: &mut HashMap<i32, usize>,
+    nodes: &mut Vec<ZipNode>,
+) -> Vec<u8> {
     let mut seen: Vec<(usize, u8)> = Vec::new();
-    for (_, e) in ctx.entities().iter().filter(|(_, e)| e.class_name.as_ref() == ZIP_NODE) {
+    for (_, e) in ctx
+        .entities()
+        .iter()
+        .filter(|(_, e)| e.class_name.as_ref() == ZIP_NODE)
+    {
         let i = *index.entry(e.index).or_insert_with(|| {
-            nodes.push(ZipNode { lane: e.get_i64(k.zip_lane), pos: k.zip.pos(e) });
+            nodes.push(ZipNode {
+                lane: e.get_i64(k.zip_lane),
+                pos: k.zip.pos(e),
+            });
             nodes.len() - 1
         });
         seen.push((i, e.get_i64(k.zip.team).clamp(0, 255) as u8));
@@ -500,7 +699,11 @@ fn camp_timers(k: &Keys, rules: &boon::entity::Entity, game: f32, slots: &mut Ve
     for (i, [time, origin, mid]) in k.camp.iter().enumerate().take(n) {
         if slots.len() <= i {
             let o = rules.get_vector3(*origin);
-            slots.push(CampSlot { origin: [o[0], o[1]], mid_boss: rules.get_bool(*mid), changes: Vec::new() });
+            slots.push(CampSlot {
+                origin: [o[0], o[1]],
+                mid_boss: rules.get_bool(*mid),
+                changes: Vec::new(),
+            });
         }
         let v = rules.get_f32(*time);
         let slot = &mut slots[i];
@@ -514,7 +717,10 @@ fn camp_timers(k: &Keys, rules: &boon::entity::Entity, game: f32, slots: &mut Ve
 /// team's nearest living hero to where the urn lay.
 fn urn_tick(ctx: &boon::Context, k: &Keys, game: f32, out: &mut Vec<UrnObs>) {
     let ents = ctx.entities();
-    let mut now = UrnObs { game, ..Default::default() };
+    let mut now = UrnObs {
+        game,
+        ..Default::default()
+    };
     for (_, e) in ents.iter() {
         let class = e.class_name.as_ref();
         if class == IDOL && e.active && now.ground.is_none() {
@@ -529,10 +735,17 @@ fn urn_tick(ctx: &boon::Context, k: &Keys, game: f32, out: &mut Vec<UrnObs>) {
         (Some(a), Some(b)) => (a[0] - b[0]).hypot(a[1] - b[1]) >= URN_MOVE,
         (a, b) => a.is_some() != b.is_some(),
     };
-    if !moved && last.carrier_team == now.carrier_team && last.delivery.is_some() == now.delivery.is_some() {
+    if !moved
+        && last.carrier_team == now.carrier_team
+        && last.delivery.is_some() == now.delivery.is_some()
+    {
         return;
     }
-    now.carrier = if now.carrier_team > 0 && now.ground.is_none() && last.carrier_team == now.carrier_team && last.ground.is_none() {
+    now.carrier = if now.carrier_team > 0
+        && now.ground.is_none()
+        && last.carrier_team == now.carrier_team
+        && last.ground.is_none()
+    {
         last.carrier
     } else if matches!(now.carrier_team, 2 | 3) && now.ground.is_none() {
         let from = last.ground.or(out.iter().rev().find_map(|u| u.ground));
@@ -545,15 +758,29 @@ fn urn_tick(ctx: &boon::Context, k: &Keys, game: f32, out: &mut Vec<UrnObs>) {
 
 /// Record each bridge powerup pickup where it changes (exploration round 7). Other pickups of the
 /// class (the statues' permanent drops) carry other subclasses and are skipped.
-fn buff_tick(ctx: &boon::Context, k: &Keys, game: f32, state: &mut BuffState, out: &mut Vec<BuffObs>) {
+fn buff_tick(
+    ctx: &boon::Context,
+    k: &Keys,
+    game: f32,
+    state: &mut BuffState,
+    out: &mut Vec<BuffObs>,
+) {
     let now: Vec<Seen> = ctx
         .entities()
         .iter()
         .filter(|(_, e)| e.class_name.as_ref() == PICKUP_MODIFIER)
         .filter_map(|(_, e)| {
             let sub = e.get_i64(k.pickup_mod_sub) as u32;
-            let buff = BUFF_TOKENS.iter().find(|(t, _)| *t == sub).map(|(_, b)| *b)?;
-            Some((e.index, buff, e.active && e.get_bool(k.pickup_mod_active), k.pickup_mod.pos(e)))
+            let buff = BUFF_TOKENS
+                .iter()
+                .find(|(t, _)| *t == sub)
+                .map(|(_, b)| *b)?;
+            Some((
+                e.index,
+                buff,
+                e.active && e.get_bool(k.pickup_mod_active),
+                k.pickup_mod.pos(e),
+            ))
         })
         .collect();
     buff_changes(&now, game, state, out);
@@ -570,16 +797,30 @@ type BuffState = HashMap<i32, (bool, &'static str, [f32; 2])>;
 /// turning inactive) was taken: observed inactive where it was, before this tick's changes, so a
 /// re-created pickup's spawn still reads as one.
 fn buff_changes(now: &[Seen], game: f32, state: &mut BuffState, out: &mut Vec<BuffObs>) {
-    let mut gone: Vec<i32> = state.keys().copied().filter(|i| !now.iter().any(|n| n.0 == *i)).collect();
+    let mut gone: Vec<i32> = state
+        .keys()
+        .copied()
+        .filter(|i| !now.iter().any(|n| n.0 == *i))
+        .collect();
     gone.sort_unstable();
     for i in gone {
         if let Some((true, buff, pos)) = state.remove(&i) {
-            out.push(BuffObs { game, pos, active: false, buff });
+            out.push(BuffObs {
+                game,
+                pos,
+                active: false,
+                buff,
+            });
         }
     }
     for &(i, buff, active, pos) in now {
         if state.insert(i, (active, buff, pos)).map(|(a, b, _)| (a, b)) != Some((active, buff)) {
-            out.push(BuffObs { game, pos, active, buff });
+            out.push(BuffObs {
+                game,
+                pos,
+                active,
+                buff,
+            });
         }
     }
 }
@@ -591,35 +832,85 @@ type HealState = HashMap<(i32, u32), (bool, [f32; 2])>;
 /// Record each health pickup where it comes up or goes, at the spot it came up (exploration on
 /// 129738985: a map pickup comes up at its spawner and is back 180 s after it's taken; the drops
 /// come up elsewhere and are told apart by place in derive).
-fn heal_tick(ctx: &boon::Context, k: &Keys, game: f32, state: &mut HealState, out: &mut Vec<HealObs>) {
-    for (_, e) in ctx.entities().iter().filter(|(_, e)| e.class_name.as_ref() == HEAL) {
-        up_down((e.index, e.serial), e.active && e.get_bool(k.heal_active), || k.heal.pos(e), game, state, out);
+fn heal_tick(
+    ctx: &boon::Context,
+    k: &Keys,
+    game: f32,
+    state: &mut HealState,
+    out: &mut Vec<HealObs>,
+) {
+    for (_, e) in ctx
+        .entities()
+        .iter()
+        .filter(|(_, e)| e.class_name.as_ref() == HEAL)
+    {
+        up_down(
+            (e.index, e.serial),
+            e.active && e.get_bool(k.heal_active),
+            || k.heal.pos(e),
+            game,
+            state,
+            out,
+        );
     }
 }
 
 /// Record each tough crate where it breaks (goes inactive) or is back (exploration on 129738985:
 /// one entity per crate all match, inactive while broken, back 180 s later). The other breakable
 /// props, wooden crates among them (one sits 11 units from a tough crate), aren't read.
-fn crate_tick(ctx: &boon::Context, k: &Keys, game: f32, state: &mut HealState, out: &mut Vec<CrateObs>) {
-    for (_, e) in ctx.entities().iter().filter(|(_, e)| e.class_name.as_ref() == BREAKABLE) {
+fn crate_tick(
+    ctx: &boon::Context,
+    k: &Keys,
+    game: f32,
+    state: &mut HealState,
+    out: &mut Vec<CrateObs>,
+) {
+    for (_, e) in ctx
+        .entities()
+        .iter()
+        .filter(|(_, e)| e.class_name.as_ref() == BREAKABLE)
+    {
         if e.get_i64(k.breakable_sub) as u32 != TOUGH_CRATE_TOKEN {
             continue;
         }
-        up_down((e.index, e.serial), e.active, || k.breakable.pos(e), game, state, out);
+        up_down(
+            (e.index, e.serial),
+            e.active,
+            || k.breakable.pos(e),
+            game,
+            state,
+            out,
+        );
     }
 }
 
 /// One entity's up or down now against its last state: a change is recorded at the spot it came
 /// up (a taken pickup flies to the hero first), and one first seen down says nothing.
-fn up_down(id: (i32, u32), active: bool, pos: impl Fn() -> [f32; 2], game: f32, state: &mut HealState, out: &mut Vec<HealObs>) {
+fn up_down(
+    id: (i32, u32),
+    active: bool,
+    pos: impl Fn() -> [f32; 2],
+    game: f32,
+    state: &mut HealState,
+    out: &mut Vec<HealObs>,
+) {
     let last = state.get(&id).copied();
     if last.map(|(a, _)| a) == Some(active) {
         return;
     }
-    let at = if active { pos() } else { last.map_or_else(&pos, |(_, at)| at) };
+    let at = if active {
+        pos()
+    } else {
+        last.map_or_else(&pos, |(_, at)| at)
+    };
     state.insert(id, (active, at));
     if active || last.is_some() {
-        out.push(HealObs { game, ent: id, pos: at, active });
+        out.push(HealObs {
+            game,
+            ent: id,
+            pos: at,
+            active,
+        });
     }
 }
 
@@ -638,30 +929,57 @@ fn rejuv_status(ctx: &boon::Context, k: &Keys, game: f32, payload: &[u8]) -> Opt
     let team = i64::from(m.user_team?);
     // The pawn's controller: the player, as samples know them.
     let ents = ctx.entities();
-    let pawn = m.player_pawn.and_then(|h| ents.get_by_handle(h)).filter(|p| p.class_name.as_ref() == PAWN);
+    let pawn = m
+        .player_pawn
+        .and_then(|h| ents.get_by_handle(h))
+        .filter(|p| p.class_name.as_ref() == PAWN);
     let player = pawn.and_then(|p| {
         ents.iter()
             .filter(|(_, e)| e.class_name.as_ref() == CONTROLLER)
-            .find(|(_, e)| e.get_handle(k.ctrl_pawn).and_then(|h| ents.get_by_handle(h)).is_some_and(|q| q.index == p.index))
+            .find(|(_, e)| {
+                e.get_handle(k.ctrl_pawn)
+                    .and_then(|h| ents.get_by_handle(h))
+                    .is_some_and(|q| q.index == p.index)
+            })
             .map(|(_, e)| e.index)
     });
-    Some(RejuvObs { game, what, team, player })
+    Some(RejuvObs {
+        game,
+        what,
+        team,
+        player,
+    })
 }
 
 /// Record the teams' Rejuvenator charges where either changes.
 fn rejuv_tick(k: &Keys, rules: &boon::entity::Entity, game: f32, out: &mut Vec<RejuvCount>) {
     let [amber, sapphire] = k.rejuv_count.map(|f| rules.get_i64(f));
-    if out.last().map_or(amber != 0 || sapphire != 0, |l| l.amber != amber || l.sapphire != sapphire) {
-        out.push(RejuvCount { game, amber, sapphire });
+    if out.last().map_or(amber != 0 || sapphire != 0, |l| {
+        l.amber != amber || l.sapphire != sapphire
+    }) {
+        out.push(RejuvCount {
+            game,
+            amber,
+            sapphire,
+        });
     }
 }
 
 /// Sample the open rift's capture progress and give-up deadline on the
 /// [`crate::timeline::CAPTURE_EVERY_DS`] grid, while a cash-in is open and running.
-fn koth_tick(k: &Keys, rules: &boon::entity::Entity, start: f64, game: f64, out: &mut Vec<KothObs>) {
+fn koth_tick(
+    k: &Keys,
+    rules: &boon::entity::Entity,
+    start: f64,
+    game: f64,
+    out: &mut Vec<KothObs>,
+) {
     let every = f64::from(crate::timeline::CAPTURE_EVERY_DS) / 10.0;
     let slot = (game / every).floor();
-    if out.last().is_some_and(|l| (f64::from(l.game) / every).round() >= slot) {
+    if out
+        .last()
+        .is_some_and(|l| (f64::from(l.game) / every).round() >= slot)
+    {
         return;
     }
     let cash_in = rules.get_f32(k.koth_started);
@@ -677,7 +995,12 @@ fn koth_tick(k: &Keys, rules: &boon::entity::Entity, start: f64, game: f64, out:
     }
     let give_up = Some((g - start) as f32);
     let [amber, sapphire] = k.koth_progress.map(|f| rules.get_f32(f));
-    out.push(KothObs { game: (slot * every) as f32, amber, sapphire, give_up });
+    out.push(KothObs {
+        game: (slot * every) as f32,
+        amber,
+        sapphire,
+        give_up,
+    });
 }
 
 const STAT_VIEWER: &str = "m_PlayerDataGlobal.m_vecStatViewerModifierValues";
@@ -692,8 +1015,14 @@ fn pickups(k: &Keys, e: &boon::entity::Entity) -> Option<[f32; 5]> {
     let mut out = [0.0f32; 5];
     for [src, kind, value] in k.stat_viewer_entries.iter().take(n) {
         let field = |f: &K| int(f.and_then(|key| e.fields.get(&key)));
-        let (Some(src), Some(kind)) = (field(src), field(kind)) else { continue };
-        if let Some((_, _, column)) = k.pickup_sources.iter().find(|(s, t, _)| i64::from(*s) == src && i64::from(*t) == kind) {
+        let (Some(src), Some(kind)) = (field(src), field(kind)) else {
+            continue;
+        };
+        if let Some((_, _, column)) = k
+            .pickup_sources
+            .iter()
+            .find(|(s, t, _)| i64::from(*s) == src && i64::from(*t) == kind)
+        {
             out[*column] += e.get_f32(*value);
         }
     }
@@ -760,7 +1089,10 @@ fn door_tick(ctx: &boon::Context, k: &Keys, game: f32, doors: &mut DoorTracker) 
         .iter()
         .filter(|(_, e)| e.active && e.class_name.as_ref() == DOORWAY)
         .map(|(_, e)| {
-            let linked_ent = e.get_handle(k.doorway_link).filter(|&h| h != INVALID_HANDLE).map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
+            let linked_ent = e
+                .get_handle(k.doorway_link)
+                .filter(|&h| h != INVALID_HANDLE)
+                .map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
             DoorTick {
                 index: e.index,
                 serial: e.serial,
@@ -781,7 +1113,12 @@ fn door_tick(ctx: &boon::Context, k: &Keys, game: f32, doors: &mut DoorTracker) 
 fn door_changes(now: &[DoorTick], game: f32, doors: &mut DoorTracker) {
     let live_ids: HashSet<i32> = now.iter().map(|d| d.index).collect();
     // 1. Deletions: entities that disappeared since the last tick.
-    let mut gone: Vec<i32> = doors.active.keys().copied().filter(|idx| !live_ids.contains(idx)).collect();
+    let mut gone: Vec<i32> = doors
+        .active
+        .keys()
+        .copied()
+        .filter(|idx| !live_ids.contains(idx))
+        .collect();
     gone.sort_unstable();
     for idx in gone {
         if let Some(a) = doors.active.remove(&idx) {
@@ -793,7 +1130,9 @@ fn door_changes(now: &[DoorTick], game: f32, doors: &mut DoorTracker) {
     for d in now {
         let reused = doors.active.get(&d.index).is_some_and(|a| {
             a.serial != d.serial
-                || (d.create_time > 0.0 && a.create_time > 0.0 && (a.create_time - d.create_time).abs() > 0.001)
+                || (d.create_time > 0.0
+                    && a.create_time > 0.0
+                    && (a.create_time - d.create_time).abs() > 0.001)
         });
         if reused && let Some(old) = doors.active.remove(&d.index) {
             doors.raw[old.seq].end_s = Some(game);
@@ -801,14 +1140,33 @@ fn door_changes(now: &[DoorTick], game: f32, doors: &mut DoorTracker) {
         }
         doors.active.entry(d.index).or_insert_with(|| {
             let seq = doors.raw.len();
-            doors.raw.push(DoorObs { team: d.team, pos: d.pos, start_s: game, link_s: None, end_s: None, partner: None });
-            ActiveDoor { seq, serial: d.serial, create_time: d.create_time, team: d.team }
+            doors.raw.push(DoorObs {
+                team: d.team,
+                pos: d.pos,
+                start_s: game,
+                link_s: None,
+                end_s: None,
+                partner: None,
+            });
+            ActiveDoor {
+                seq,
+                serial: d.serial,
+                create_time: d.create_time,
+                team: d.team,
+            }
         });
     }
     // 3. Linking pass (runs after all spawns on this tick are registered in `doors.active`).
     for d in now {
-        let Some(partner_ent) = d.linked_ent else { continue };
-        let (Some(a), Some(b)) = (doors.active.get(&d.index).map(|x| x.seq), doors.active.get(&partner_ent).map(|x| x.seq)) else { continue };
+        let Some(partner_ent) = d.linked_ent else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (
+            doors.active.get(&d.index).map(|x| x.seq),
+            doors.active.get(&partner_ent).map(|x| x.seq),
+        ) else {
+            continue;
+        };
         if a == b || (doors.raw[a].partner == Some(b) && doors.raw[b].partner == Some(a)) {
             continue;
         }
@@ -854,24 +1212,50 @@ fn vision_tick(
     let ents = ctx.entities();
     // Pawn entity index → (controller index, team).
     let mut by_pawn: HashMap<i32, (i32, i64)> = HashMap::new();
-    for (_, e) in ents.iter().filter(|(_, e)| e.class_name.as_ref() == CONTROLLER) {
-        if let Some(p) = e.get_handle(k.ctrl_pawn).and_then(|h| ents.get_by_handle(h)).filter(|p| p.class_name.as_ref() == PAWN) {
+    for (_, e) in ents
+        .iter()
+        .filter(|(_, e)| e.class_name.as_ref() == CONTROLLER)
+    {
+        if let Some(p) = e
+            .get_handle(k.ctrl_pawn)
+            .and_then(|h| ents.get_by_handle(h))
+            .filter(|p| p.class_name.as_ref() == PAWN)
+        {
             by_pawn.insert(p.index, (e.index, e.get_i64(k.ctrl_team)));
         }
     }
-    let Some(ser) = ctx.serializers().get(TEAM) else { return };
-    for (_, t) in ents.iter().filter(|(_, e)| e.active && e.class_name.as_ref() == TEAM) {
-        let Some(observer @ (2 | 3)) = int(t.field_value(k.team_num)) else { continue };
-        let n = int(t.field_value(k.fow_count)).unwrap_or(0).clamp(0, MAX_FOW as i64) as usize;
+    let Some(ser) = ctx.serializers().get(TEAM) else {
+        return;
+    };
+    for (_, t) in ents
+        .iter()
+        .filter(|(_, e)| e.active && e.class_name.as_ref() == TEAM)
+    {
+        let Some(observer @ (2 | 3)) = int(t.field_value(k.team_num)) else {
+            continue;
+        };
+        let n = int(t.field_value(k.fow_count))
+            .unwrap_or(0)
+            .clamp(0, MAX_FOW as i64) as usize;
         while keys.len() < n {
             let i = keys.len();
             let f = |name: &str| ser.resolve_field_key(&format!("{FOW}.{i}.{name}"));
-            keys.push([f("m_eClass"), f("m_nEntIndex"), f("m_bVisibleOnMap"), f("m_eHeight")]);
+            keys.push([
+                f("m_eClass"),
+                f("m_nEntIndex"),
+                f("m_bVisibleOnMap"),
+                f("m_eHeight"),
+            ]);
         }
         for [class, ent, visible, level] in &keys[..n] {
             let eclass = int(t.field_value(*class));
             if eclass == Some(FOW_HERO) {
-                let Some(&(player, team)) = int(t.field_value(*ent)).and_then(|i| i32::try_from(i).ok()).and_then(|i| by_pawn.get(&i)) else { continue };
+                let Some(&(player, team)) = int(t.field_value(*ent))
+                    .and_then(|i| i32::try_from(i).ok())
+                    .and_then(|i| by_pawn.get(&i))
+                else {
+                    continue;
+                };
                 if team == observer {
                     // The hero's own team's feed always sees it: its height (elevation.md).
                     height(player, int(t.field_value(*level)).unwrap_or(0));
@@ -879,16 +1263,26 @@ fn vision_tick(
                 }
                 let v = int(t.field_value(*visible)) == Some(1);
                 if now.insert(player, v) != Some(v) {
-                    out.push(VisionObs { game, player, visible: v });
+                    out.push(VisionObs {
+                        game,
+                        player,
+                        visible: v,
+                    });
                 }
             } else if eclass == Some(FOW_DOORWAY)
                 && !doors.active.is_empty()
-                && let Some(&door) = int(t.field_value(*ent)).and_then(|i| i32::try_from(i).ok()).and_then(|i| doors.active.get(&i))
+                && let Some(&door) = int(t.field_value(*ent))
+                    .and_then(|i| i32::try_from(i).ok())
+                    .and_then(|i| doors.active.get(&i))
                 && door.team != observer
             {
                 let v = int(t.field_value(*visible)) == Some(1);
                 if doors.seen_now.insert(door.seq, v) != Some(v) {
-                    doors.vision.push(DoorVisionObs { game, door: door.seq, visible: v });
+                    doors.vision.push(DoorVisionObs {
+                        game,
+                        door: door.seq,
+                        visible: v,
+                    });
                 }
             }
         }
@@ -899,8 +1293,17 @@ fn vision_tick(
 fn nearest_hero(ctx: &boon::Context, k: &Keys, team: i64, at: [f32; 2]) -> Option<i32> {
     let ents = ctx.entities();
     let mut best: Option<(f32, i32)> = None;
-    for (_, e) in ents.iter().filter(|(_, e)| e.class_name.as_ref() == CONTROLLER && e.get_i64(k.ctrl_team) == team) {
-        let Some(p) = e.get_handle(k.ctrl_pawn).and_then(|h| ents.get_by_handle(h)).filter(|p| p.class_name.as_ref() == PAWN) else { continue };
+    for (_, e) in ents
+        .iter()
+        .filter(|(_, e)| e.class_name.as_ref() == CONTROLLER && e.get_i64(k.ctrl_team) == team)
+    {
+        let Some(p) = e
+            .get_handle(k.ctrl_pawn)
+            .and_then(|h| ents.get_by_handle(h))
+            .filter(|p| p.class_name.as_ref() == PAWN)
+        else {
+            continue;
+        };
         if !(p.active && p.get_i64(k.pawn.life) == 0 && p.get_i64(k.pawn.health) > 0) {
             continue;
         }
@@ -923,16 +1326,31 @@ fn ability_used(ctx: &boon::Context, k: &Keys, payload: &[u8]) -> Option<Ability
     let name = m.ability_name?;
     // The caster's pawn, else the player's controller.
     for h in [m.caster, m.player].into_iter().flatten() {
-        let Some(e) = ents.get_by_handle(h) else { continue };
+        let Some(e) = ents.get_by_handle(h) else {
+            continue;
+        };
         match e.class_name.as_ref() {
             PAWN => {
                 let hero_id = e.get_i64(k.pawn_hero) as u32;
-                return (hero_id != 0).then(|| AbilityObs { hero_id, team: e.get_i64(k.pawn.team), pos: Some(k.pawn.pos(e)), name: name.clone() });
+                return (hero_id != 0).then(|| AbilityObs {
+                    hero_id,
+                    team: e.get_i64(k.pawn.team),
+                    pos: Some(k.pawn.pos(e)),
+                    name: name.clone(),
+                });
             }
             CONTROLLER => {
                 let hero_id = e.get_i64(k.ctrl_hero) as u32;
-                let pawn = e.get_handle(k.ctrl_pawn).and_then(|p| ents.get_by_handle(p)).filter(|p| p.class_name.as_ref() == PAWN);
-                return (hero_id != 0).then(|| AbilityObs { hero_id, team: e.get_i64(k.ctrl_team), pos: pawn.map(|p| k.pawn.pos(p)), name: name.clone() });
+                let pawn = e
+                    .get_handle(k.ctrl_pawn)
+                    .and_then(|p| ents.get_by_handle(p))
+                    .filter(|p| p.class_name.as_ref() == PAWN);
+                return (hero_id != 0).then(|| AbilityObs {
+                    hero_id,
+                    team: e.get_i64(k.ctrl_team),
+                    pos: pawn.map(|p| k.pawn.pos(p)),
+                    name: name.clone(),
+                });
             }
             _ => {}
         }
@@ -941,19 +1359,33 @@ fn ability_used(ctx: &boon::Context, k: &Keys, payload: &[u8]) -> Option<Ability
 }
 
 /// `rift_troopers`: the handles of the units carrying the rift's `kothtrooper` modifier.
-fn sample(ctx: &boon::Context, k: &Keys, rules: &boon::entity::Entity, now: f32, rift_troopers: &HashSet<u32>) -> Sample {
-    let mut s = Sample { now, ..Default::default() };
+fn sample(
+    ctx: &boon::Context,
+    k: &Keys,
+    rules: &boon::entity::Entity,
+    now: f32,
+    rift_troopers: &HashSet<u32>,
+) -> Sample {
+    let mut s = Sample {
+        now,
+        ..Default::default()
+    };
     let ents = ctx.entities();
     for (_, e) in ents.iter() {
         let class = e.class_name.as_ref();
         if class == CONTROLLER {
             let team = e.get_i64(k.ctrl_team);
-            let pawn = e.get_handle(k.ctrl_pawn).and_then(|h| ents.get_by_handle(h)).filter(|p| p.class_name.as_ref() == PAWN);
+            let pawn = e
+                .get_handle(k.ctrl_pawn)
+                .and_then(|h| ents.get_by_handle(h))
+                .filter(|p| p.class_name.as_ref() == PAWN);
             let mut hero_id = e.get_i64(k.ctrl_hero) as u32;
             if hero_id == 0 {
                 hero_id = pawn.map_or(0, |p| p.get_i64(k.pawn_hero) as u32);
             }
-            let alive = pawn.is_some_and(|p| p.active && p.get_i64(k.pawn.life) == 0 && p.get_i64(k.pawn.health) > 0);
+            let alive = pawn.is_some_and(|p| {
+                p.active && p.get_i64(k.pawn.life) == 0 && p.get_i64(k.pawn.health) > 0
+            });
             s.heroes.push(HeroObs {
                 id: e.index,
                 team,
@@ -962,10 +1394,16 @@ fn sample(ctx: &boon::Context, k: &Keys, rules: &boon::entity::Entity, now: f32,
                 alive,
                 pos: pawn.filter(|_| alive).map(|p| k.pawn.pos(p)),
                 health: pawn.map_or(0, |p| p.get_i64(k.pawn.health)),
-                max_health: pawn.filter(|p| p.active).map_or(0, |p| p.get_i64(k.pawn.max_health)),
-                kills: int(k.ctrl_kills.and_then(|key| e.fields.get(&key))).and_then(|v| u32::try_from(v).ok()),
-                assists: int(k.ctrl_assists.and_then(|key| e.fields.get(&key))).and_then(|v| u32::try_from(v).ok()),
-                level: int(k.ctrl_level.and_then(|key| e.fields.get(&key))).and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+                max_health: pawn
+                    .filter(|p| p.active)
+                    .map_or(0, |p| p.get_i64(k.pawn.max_health)),
+                kills: int(k.ctrl_kills.and_then(|key| e.fields.get(&key)))
+                    .and_then(|v| u32::try_from(v).ok()),
+                assists: int(k.ctrl_assists.and_then(|key| e.fields.get(&key)))
+                    .and_then(|v| u32::try_from(v).ok()),
+                level: int(k.ctrl_level.and_then(|key| e.fields.get(&key)))
+                    .and_then(|v| u32::try_from(v).ok())
+                    .filter(|v| *v > 0),
                 pickups: pickups(k, e),
                 net_worth: e.get_i64(k.ctrl_net_worth).max(0) as u32,
                 ult_trained: e.get_bool(k.ult_trained),
@@ -977,20 +1415,45 @@ fn sample(ctx: &boon::Context, k: &Keys, rules: &boon::entity::Entity, now: f32,
             continue;
         } else if class == TROOPER {
             // Max health 1: the units waiting at the bases (exploration round 8), not lane troopers.
-            if e.get_i64(k.trooper.max_health) <= 1 || e.get_i64(k.trooper.life) != 0 || e.get_i64(k.trooper.health) <= 0 {
+            if e.get_i64(k.trooper.max_health) <= 1
+                || e.get_i64(k.trooper.life) != 0
+                || e.get_i64(k.trooper.health) <= 0
+            {
                 continue;
             }
-            let rift = rift_troopers.iter().any(|h| ents.get_by_handle(*h).is_some_and(|r| r.index == e.index));
-            s.troopers.push(TrooperObs { id: e.index, team: e.get_i64(k.trooper.team), lane: e.get_i64(k.trooper.lane), pos: k.trooper.pos(e), rift });
+            let rift = rift_troopers
+                .iter()
+                .any(|h| ents.get_by_handle(*h).is_some_and(|r| r.index == e.index));
+            s.troopers.push(TrooperObs {
+                id: e.index,
+                team: e.get_i64(k.trooper.team),
+                lane: e.get_i64(k.trooper.lane),
+                pos: k.trooper.pos(e),
+                rift,
+            });
         } else if class == KOTH {
             s.rift_spawner = Some(k.koth.pos(e));
         } else if class == PICKUP {
-            s.powerups.push(PowerupObs { pos: k.pickup.pos(e), active: e.get_bool(k.pickup_active) });
+            s.powerups.push(PowerupObs {
+                pos: k.pickup.pos(e),
+                active: e.get_bool(k.pickup_active),
+            });
         } else if let Some((body, kind)) = k.objectives.get(class) {
             if e.get_i64(body.max_health) == 0 {
                 continue;
             }
-            s.objectives.push(ObjObs { ent: (e.index, e.serial), kind, pos: body.pos(e), health: e.get_i64(body.health), max_health: e.get_i64(body.max_health), phase: if *kind == "patron" { e.get_i64(k.patron_phase) } else { 0 } });
+            s.objectives.push(ObjObs {
+                ent: (e.index, e.serial),
+                kind,
+                pos: body.pos(e),
+                health: e.get_i64(body.health),
+                max_health: e.get_i64(body.max_health),
+                phase: if *kind == "patron" {
+                    e.get_i64(k.patron_phase)
+                } else {
+                    0
+                },
+            });
         }
     }
     let cash_in = rules.get_f32(k.koth_started);
@@ -1019,13 +1482,33 @@ mod tests {
         const START: i64 = 4424;
         let i = 1.0 / 64.0;
         let before = server_clock(START + 9481, Pause::default(), i);
-        let at = |tick: i64, running: bool, total: i64| server_clock(START + tick, Pause { total, running, since: if running { 13906 } else { 0 } }, i);
+        let at = |tick: i64, running: bool, total: i64| {
+            server_clock(
+                START + tick,
+                Pause {
+                    total,
+                    running,
+                    since: if running { 13906 } else { 0 },
+                },
+                i,
+            )
+        };
         let pausing = at(9482, true, 0);
-        assert!((pausing - before - i).abs() < 1e-9, "the pause's first tick is the next instant");
+        assert!(
+            (pausing - before - i).abs() < 1e-9,
+            "the pause's first tick is the next instant"
+        );
         assert_eq!(at(10_500, true, 0), pausing, "held while paused");
         assert_eq!(at(11_187, true, 0), pausing, "held to the last paused tick");
-        assert_eq!(at(11_188, false, 1706), pausing, "the unpause picks up where it held");
-        assert!((at(11_252, false, 1706) - pausing - 1.0).abs() < 1e-9, "and runs on: 64 ticks a second");
+        assert_eq!(
+            at(11_188, false, 1706),
+            pausing,
+            "the unpause picks up where it held"
+        );
+        assert!(
+            (at(11_252, false, 1706) - pausing - 1.0).abs() < 1e-9,
+            "and runs on: 64 ticks a second"
+        );
     }
 
     #[test]
@@ -1035,7 +1518,10 @@ mod tests {
         for (t, b) in BUFF_TOKENS {
             assert_eq!(t, token(&format!("{b}_powerup_pickup")), "{b}");
         }
-        assert_eq!(TOUGH_CRATE_TOKEN, token("citadel_breakable_prop_tough_crate"));
+        assert_eq!(
+            TOUGH_CRATE_TOKEN,
+            token("citadel_breakable_prop_tough_crate")
+        );
     }
 
     #[test]
@@ -1044,20 +1530,35 @@ mod tests {
         let mut state = BuffState::new();
         let mut out = Vec::new();
         let ticks: [(f32, &[Seen]); 6] = [
-            (300.0, &[(10, "gun", true, west), (11, "casting", true, east)]),
-            (300.1, &[(10, "gun", true, west), (11, "casting", true, east)]),
+            (
+                300.0,
+                &[(10, "gun", true, west), (11, "casting", true, east)],
+            ),
+            (
+                300.1,
+                &[(10, "gun", true, west), (11, "casting", true, east)],
+            ),
             // Deleted while up, not turned inactive.
             (305.0, &[(11, "casting", true, east)]),
             // Re-created at a new index in the very tick the old one goes.
-            (600.0, &[(12, "movement", true, west), (13, "survival", true, east)]),
+            (
+                600.0,
+                &[(12, "movement", true, west), (13, "survival", true, east)],
+            ),
             // Gone once taken: nothing more to say.
-            (610.0, &[(12, "movement", false, west), (13, "survival", true, east)]),
+            (
+                610.0,
+                &[(12, "movement", false, west), (13, "survival", true, east)],
+            ),
             (611.0, &[(13, "survival", true, east)]),
         ];
         for (game, now) in ticks {
             buff_changes(now, game, &mut state, &mut out);
         }
-        let got: Vec<(f32, [f32; 2], bool, &str)> = out.iter().map(|b| (b.game, b.pos, b.active, b.buff)).collect();
+        let got: Vec<(f32, [f32; 2], bool, &str)> = out
+            .iter()
+            .map(|b| (b.game, b.pos, b.active, b.buff))
+            .collect();
         assert_eq!(
             got,
             [
@@ -1074,20 +1575,52 @@ mod tests {
 
     #[test]
     fn door_changes_tracks_same_tick_link_in_either_order_and_slot_reuse() {
-        let dt = |index: i32, serial: u32, create_time: f32, team: i64, pos: [f32; 2], linked_ent: Option<i32>| DoorTick { index, serial, create_time, team, pos, linked_ent };
+        let dt = |index: i32,
+                  serial: u32,
+                  create_time: f32,
+                  team: i64,
+                  pos: [f32; 2],
+                  linked_ent: Option<i32>| DoorTick {
+            index,
+            serial,
+            create_time,
+            team,
+            pos,
+            linked_ent,
+        };
         // Order A: door1 already live, then door2 spawns linked (listed after door1).
         let mut a = DoorTracker::default();
         door_changes(&[dt(100, 1, 10.0, 3, [1.0, 2.0], None)], 10.0, &mut a);
-        door_changes(&[dt(100, 1, 10.0, 3, [1.0, 2.0], Some(200)), dt(200, 1, 20.0, 3, [3.0, 4.0], Some(100))], 20.0, &mut a);
+        door_changes(
+            &[
+                dt(100, 1, 10.0, 3, [1.0, 2.0], Some(200)),
+                dt(200, 1, 20.0, 3, [3.0, 4.0], Some(100)),
+            ],
+            20.0,
+            &mut a,
+        );
         door_changes(&[], 35.0, &mut a);
         assert_eq!(a.raw.len(), 2);
-        assert_eq!((a.raw[0].partner, a.raw[0].link_s, a.raw[0].end_s), (Some(1), Some(20.0), Some(35.0)));
-        assert_eq!((a.raw[1].partner, a.raw[1].link_s, a.raw[1].end_s), (Some(0), Some(20.0), Some(35.0)));
+        assert_eq!(
+            (a.raw[0].partner, a.raw[0].link_s, a.raw[0].end_s),
+            (Some(1), Some(20.0), Some(35.0))
+        );
+        assert_eq!(
+            (a.raw[1].partner, a.raw[1].link_s, a.raw[1].end_s),
+            (Some(0), Some(20.0), Some(35.0))
+        );
 
         // Order B: door2 has a smaller entity index and appears BEFORE door1 on the link tick,
         // and both spawn on the exact same tick.
         let mut b = DoorTracker::default();
-        door_changes(&[dt(50, 1, 15.0, 2, [5.0, 6.0], Some(300)), dt(300, 1, 15.0, 2, [7.0, 8.0], Some(50))], 15.0, &mut b);
+        door_changes(
+            &[
+                dt(50, 1, 15.0, 2, [5.0, 6.0], Some(300)),
+                dt(300, 1, 15.0, 2, [7.0, 8.0], Some(50)),
+            ],
+            15.0,
+            &mut b,
+        );
         assert_eq!(b.raw.len(), 2);
         assert_eq!((b.raw[0].partner, b.raw[0].link_s), (Some(1), Some(15.0)));
         assert_eq!((b.raw[1].partner, b.raw[1].link_s), (Some(0), Some(15.0)));
@@ -1097,7 +1630,10 @@ mod tests {
         assert_eq!(b.raw.len(), 3);
         assert_eq!(b.raw[0].end_s, Some(40.0));
         assert_eq!(b.raw[1].end_s, Some(40.0));
-        assert_eq!((b.raw[2].start_s, b.raw[2].partner, b.raw[2].end_s), (40.0, None, None));
+        assert_eq!(
+            (b.raw[2].start_s, b.raw[2].partner, b.raw[2].end_s),
+            (40.0, None, None)
+        );
 
         // Match-end closing closes any still-active door.
         b.close_open(120.0);
@@ -1107,10 +1643,21 @@ mod tests {
         // Relinking: if door 0 (linked to door 1) relinks to live door 2, door 1's stale partner
         // is cleared cleanly and door 0 <-> door 2 becomes the new symmetric pair.
         let mut r = DoorTracker::default();
-        door_changes(&[dt(10, 1, 5.0, 3, [0.0, 0.0], Some(20)), dt(20, 1, 5.0, 3, [10.0, 0.0], Some(10))], 5.0, &mut r);
+        door_changes(
+            &[
+                dt(10, 1, 5.0, 3, [0.0, 0.0], Some(20)),
+                dt(20, 1, 5.0, 3, [10.0, 0.0], Some(10)),
+            ],
+            5.0,
+            &mut r,
+        );
         assert_eq!((r.raw[0].partner, r.raw[1].partner), (Some(1), Some(0)));
         door_changes(
-            &[dt(10, 1, 5.0, 3, [0.0, 0.0], Some(30)), dt(20, 1, 5.0, 3, [10.0, 0.0], None), dt(30, 1, 12.0, 3, [20.0, 0.0], Some(10))],
+            &[
+                dt(10, 1, 5.0, 3, [0.0, 0.0], Some(30)),
+                dt(20, 1, 5.0, 3, [10.0, 0.0], None),
+                dt(30, 1, 12.0, 3, [20.0, 0.0], Some(10)),
+            ],
             12.0,
             &mut r,
         );

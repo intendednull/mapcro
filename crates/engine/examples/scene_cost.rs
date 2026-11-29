@@ -15,14 +15,19 @@
 
 use mapcro_engine::{Replica, ServerMsg};
 use mapcro_schema::{
-    ClientId, Doc, FieldValue, LaneKey, More, MoreValue, ObjectiveKey, ObjectiveState, ObjectiveStatus, Op, OrderKey, PlayerState, Record, RecordId, Scene,
-    RowId, SceneSource, Tx, TxKind, Wave, WorldPos, apply_tx, genesis, LIMITS,
+    ClientId, Doc, FieldValue, LIMITS, LaneKey, More, MoreValue, ObjectiveKey, ObjectiveState,
+    ObjectiveStatus, Op, OrderKey, PlayerState, Record, RecordId, RowId, Scene, SceneSource, Tx,
+    TxKind, Wave, WorldPos, apply_tx, genesis,
 };
 use std::time::Instant;
 
 fn arg(name: &str, default: usize) -> usize {
     let args: Vec<String> = std::env::args().collect();
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(default)
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn board(objectives: usize, more: usize) -> Doc {
@@ -47,28 +52,59 @@ fn board(objectives: usize, more: usize) -> Doc {
             name: "Match moment".into(),
             order: order.clone(),
             clock: Some(60 * s as u32),
-            source: Some(SceneSource { match_id: 129_738_985, t: 60 * s as u32, tier: "replay".into() }),
+            source: Some(SceneSource {
+                match_id: 129_738_985,
+                t: 60 * s as u32,
+                tier: "replay".into(),
+            }),
             live: false,
             parent: None,
         };
-        let mut ops = vec![Op::Create { id: scene, record: Record::Scene(record) }];
+        let mut ops = vec![Op::Create {
+            id: scene,
+            record: Record::Scene(record),
+        }];
         for (i, (slot, team, index)) in slots.iter().enumerate() {
             let mut p = PlayerState::starting(scene, *slot, *team, *index);
             p.souls = Some(1_000 * (s + i) as u32);
             p.ult_cooldown = Some(((s + i) % 100) as u8);
             fill(&mut p, more);
-            ops.push(Op::Create { id: next(), record: Record::PlayerState(p) });
+            ops.push(Op::Create {
+                id: next(),
+                record: Record::PlayerState(p),
+            });
         }
         for k in 0..objectives {
             let key = ObjectiveKey(format!("camp:neutral:lane{}:{k}", 1 + k % 6));
-            ops.push(Op::Create { id: next(), record: Record::ObjectiveState(ObjectiveState { scene, key, status: ObjectiveStatus::Destroyed, more: More::default() }) });
+            ops.push(Op::Create {
+                id: next(),
+                record: Record::ObjectiveState(ObjectiveState {
+                    scene,
+                    key,
+                    status: ObjectiveStatus::Destroyed,
+                    more: More::default(),
+                }),
+            });
         }
         for lane in ["lane1", "lane4", "lane6"] {
-            ops.push(Op::Create { id: next(), record: Record::Wave(Wave { scene, lane: LaneKey(lane.into()), t: 500, more: More::default() }) });
+            ops.push(Op::Create {
+                id: next(),
+                record: Record::Wave(Wave {
+                    scene,
+                    lane: LaneKey(lane.into()),
+                    t: 500,
+                    more: More::default(),
+                }),
+            });
         }
         // A save is one transaction; past the op cap this fixture splits, which a save never does.
         for (c, chunk) in ops.chunks(LIMITS.max_ops_per_tx).enumerate() {
-            let tx = Tx { client: ClientId(1), cseq: (s * 8 + c) as u64, kind: TxKind::Edit, ops: chunk.to_vec() };
+            let tx = Tx {
+                client: ClientId(1),
+                cseq: (s * 8 + c) as u64,
+                kind: TxKind::Edit,
+                ops: chunk.to_vec(),
+            };
             if let Err(r) = apply_tx(&mut doc, &tx) {
                 // The first chunk holds the scene and its players; a refusal there is the cap.
                 eprintln!("scene {s}: {r}");
@@ -89,7 +125,13 @@ fn fill(p: &mut PlayerState, bytes: usize) {
     // Item ids are 32-bit hashes: ten digits and a comma each.
     let ids = |n: usize| MoreValue::Ints((0..n).map(|i| 1_000_000_000 + i as i64).collect());
     let n = bytes / 11;
-    p.more = [(row("build_order"), ids((n * 3 / 4).min(600))), (row("items"), ids((n / 8).min(128))), (row("abilities"), ids((n / 8).min(48)))].into_iter().collect::<More>();
+    p.more = [
+        (row("build_order"), ids((n * 3 / 4).min(600))),
+        (row("items"), ids((n / 8).min(128))),
+        (row("abilities"), ids((n / 8).min(48))),
+    ]
+    .into_iter()
+    .collect::<More>();
 }
 
 fn time(runs: u32, mut f: impl FnMut()) -> f64 {
@@ -104,14 +146,33 @@ fn main() {
     let (objectives, more) = (arg("--objectives", 45), arg("--more", 0));
     let doc = board(objectives, more);
     let json = serde_json::to_string(&doc).expect("json");
-    let scenes = doc.iter_live().filter(|(_, r)| matches!(r, Record::Scene(_))).count();
-    let player = doc.iter_live().find(|(_, r)| matches!(r, Record::PlayerState(_))).map(|(id, _)| id).expect("player");
+    let scenes = doc
+        .iter_live()
+        .filter(|(_, r)| matches!(r, Record::Scene(_)))
+        .count();
+    let player = doc
+        .iter_live()
+        .find(|(_, r)| matches!(r, Record::PlayerState(_)))
+        .map(|(id, _)| id)
+        .expect("player");
     let args: Vec<String> = std::env::args().collect();
-    if let Some(path) = args.iter().position(|a| a == "--dump").and_then(|i| args.get(i + 1)) {
-        let base = mapcro_engine::wire::Base { doc: doc.clone(), seq: 0 };
+    if let Some(path) = args
+        .iter()
+        .position(|a| a == "--dump")
+        .and_then(|i| args.get(i + 1))
+    {
+        let base = mapcro_engine::wire::Base {
+            doc: doc.clone(),
+            seq: 0,
+        };
         std::fs::write(path, serde_json::to_string(&base).expect("json")).expect("write the dump");
     }
-    println!("scenes {scenes}  records {}  json {} KiB  heap estimate {} KiB", doc.len(), json.len() / 1024, doc.approx_heap_bytes() / 1024);
+    println!(
+        "scenes {scenes}  records {}  json {} KiB  heap estimate {} KiB",
+        doc.len(),
+        json.len() / 1024,
+        doc.approx_heap_bytes() / 1024
+    );
 
     let clone = time(200, || {
         std::hint::black_box(doc.clone());
@@ -123,7 +184,10 @@ fn main() {
     let mut x = 0;
     let edit = time(200, || {
         x += 1;
-        let op = Op::Set { id: player, value: FieldValue::PlayerPos(WorldPos { x, y: 0 }) };
+        let op = Op::Set {
+            id: player,
+            value: FieldValue::PlayerPos(WorldPos { x, y: 0 }),
+        };
         std::hint::black_box(replica.edit(vec![op]).expect("valid"));
     });
     // A peer's edit arriving: the replica applies it to its confirmed copy and rebuilds its view.
@@ -131,9 +195,23 @@ fn main() {
     let mut seq = 0;
     let receive = time(200, || {
         seq += 1;
-        let op = Op::Set { id: player, value: FieldValue::PlayerPos(WorldPos { x: seq as i32, y: 1 }) };
-        let tx = Tx { client: ClientId(9), cseq: seq - 1, kind: TxKind::Edit, ops: vec![op] };
-        peer.receive(ServerMsg::Entry { seq, tx }).expect("in order");
+        let op = Op::Set {
+            id: player,
+            value: FieldValue::PlayerPos(WorldPos {
+                x: seq as i32,
+                y: 1,
+            }),
+        };
+        let tx = Tx {
+            client: ClientId(9),
+            cseq: seq - 1,
+            kind: TxKind::Edit,
+            ops: vec![op],
+        };
+        peer.receive(ServerMsg::Entry { seq, tx })
+            .expect("in order");
     });
-    println!("clone {clone:.0} us  local edit {edit:.0} us  received entry {receive:.0} us  to JSON {to_json:.0} us");
+    println!(
+        "clone {clone:.0} us  local edit {edit:.0} us  received entry {receive:.0} us  to JSON {to_json:.0} us"
+    );
 }

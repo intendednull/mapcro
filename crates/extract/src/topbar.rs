@@ -3,17 +3,10 @@
 use std::path::Path;
 
 use crate::pack::Pack;
-use crate::{
-    allow, decode_vtex, panorama, resource, sha256_hex, write_png, Error, Result, Vpk,
-};
+use crate::{Error, Result, Vpk, allow, decode_vtex, panorama, resource, sha256_hex, write_png};
 
 /// Export the fixed top-bar images under `topbar/<stem>`.
-pub fn extract(
-    vpk: &Vpk,
-    out_dir: &Path,
-    pack: &mut Pack,
-    files: &mut Vec<String>,
-) -> Result<()> {
+pub fn extract(vpk: &Vpk, out_dir: &Path, pack: &mut Pack, files: &mut Vec<String>) -> Result<()> {
     for source in allow::TOPBAR_FIXED {
         if !allow::is_topbar_entry_allowed(source) {
             return Err(Error::PathNotAllowed(source.to_owned()));

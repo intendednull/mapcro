@@ -16,7 +16,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 pub(crate) fn err(status: StatusCode, msg: &str) -> Response {
@@ -31,7 +34,10 @@ pub(crate) fn internal(e: impl std::fmt::Display) -> Response {
 /// The server is at its board or storage cap (spec §11, storage spam).
 pub(crate) fn server_full() -> Response {
     tracing::warn!("board creation refused: server storage is full");
-    err(StatusCode::INSUFFICIENT_STORAGE, "this server is full and can't create boards right now")
+    err(
+        StatusCode::INSUFFICIENT_STORAGE,
+        "this server is full and can't create boards right now",
+    )
 }
 
 fn clean_label(s: &str, max: usize) -> Option<String> {
@@ -111,13 +117,24 @@ pub async fn create_board(
     headers: HeaderMap,
     Json(body): Json<CreateBoard>,
 ) -> Response {
-    if !app.limiter.allow(client_ip(peer, &headers), app.config.create_per_hour, app.config.create_global_per_hour) {
-        return err(StatusCode::TOO_MANY_REQUESTS, "too many boards created; try again later");
+    if !app.limiter.allow(
+        client_ip(peer, &headers),
+        app.config.create_per_hour,
+        app.config.create_global_per_hour,
+    ) {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many boards created; try again later",
+        );
     }
     let Some(title) = clean_label(&body.title, mapcro_schema::LIMITS.max_title) else {
         return err(StatusCode::BAD_REQUEST, "invalid title");
     };
-    let title = if title.is_empty() { "Untitled board".to_owned() } else { title };
+    let title = if title.is_empty() {
+        "Untitled board".to_owned()
+    } else {
+        title
+    };
     let mut ids = Vec::new();
     let doc = genesis(
         || {
@@ -131,9 +148,22 @@ pub async fn create_board(
     );
     let board = links::new_board_id();
     let owner_token = links::new_token();
-    match app.store.create_board(board.clone(), doc, links::hash(&owner_token), now(), app.config.max_boards, app.config.max_storage_bytes).await {
+    match app
+        .store
+        .create_board(
+            board.clone(),
+            doc,
+            links::hash(&owner_token),
+            now(),
+            app.config.max_boards,
+            app.config.max_storage_bytes,
+        )
+        .await
+    {
         Ok(()) => {
-            crate::metrics::get().boards_created.inc((crate::metrics::How::New,));
+            crate::metrics::get()
+                .boards_created
+                .inc((crate::metrics::How::New,));
             (StatusCode::CREATED, Json(Created { board, owner_token })).into_response()
         }
         Err(crate::store::StoreError::Full) => server_full(),
@@ -146,7 +176,12 @@ pub async fn create_board(
 /// links it minted). View links can't, and neither can access through a session (sessions
 /// spec §3.5) or a link to the other kind of room (§3.6).
 #[allow(clippy::result_large_err)] // the error *is* the HTTP response
-async fn require_manager(app: &AppState, room: &str, kind: RoomKind, headers: &HeaderMap) -> Result<auth::Access, Response> {
+async fn require_manager(
+    app: &AppState,
+    room: &str,
+    kind: RoomKind,
+    headers: &HeaderMap,
+) -> Result<auth::Access, Response> {
     match auth::own_link(app, room, kind, headers).await {
         Ok(a) if a.can_share() => Ok(a),
         Ok(_) | Err(Denied::Refused) => Err(err(StatusCode::FORBIDDEN, "this link cannot share")),
@@ -179,28 +214,56 @@ struct Minted {
     token: String,
 }
 
-pub async fn mint_link(State(app): State<AppState>, Path(board): Path<String>, headers: HeaderMap, Json(body): Json<MintLink>) -> Response {
+pub async fn mint_link(
+    State(app): State<AppState>,
+    Path(board): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<MintLink>,
+) -> Response {
     mint(app, RoomKind::Board, board, headers, body).await
 }
 
 /// Session links (sessions spec §3.1): the board link handlers, for a session.
-pub async fn mint_session_link(State(app): State<AppState>, Path(s): Path<String>, headers: HeaderMap, Json(body): Json<MintLink>) -> Response {
+pub async fn mint_session_link(
+    State(app): State<AppState>,
+    Path(s): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<MintLink>,
+) -> Response {
     mint(app, RoomKind::Session, s, headers, body).await
 }
 
-pub async fn list_session_links(State(app): State<AppState>, Path(s): Path<String>, headers: HeaderMap) -> Response {
+pub async fn list_session_links(
+    State(app): State<AppState>,
+    Path(s): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     list(app, RoomKind::Session, s, headers).await
 }
 
-pub async fn revoke_session_link(State(app): State<AppState>, Path(path): Path<(String, String)>, headers: HeaderMap) -> Response {
+pub async fn revoke_session_link(
+    State(app): State<AppState>,
+    Path(path): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
     revoke(app, RoomKind::Session, path, headers).await
 }
 
-pub async fn rotate_session_owner(State(app): State<AppState>, Path(s): Path<String>, headers: HeaderMap) -> Response {
+pub async fn rotate_session_owner(
+    State(app): State<AppState>,
+    Path(s): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     rotate(app, RoomKind::Session, s, headers).await
 }
 
-async fn mint(app: AppState, kind: RoomKind, board: String, headers: HeaderMap, body: MintLink) -> Response {
+async fn mint(
+    app: AppState,
+    kind: RoomKind,
+    board: String,
+    headers: HeaderMap,
+    body: MintLink,
+) -> Response {
     let caller = match require_manager(&app, &board, kind, &headers).await {
         Ok(c) => c,
         Err(r) => return r,
@@ -214,7 +277,11 @@ async fn mint(app: AppState, kind: RoomKind, board: String, headers: HeaderMap, 
     let token = links::new_token();
     let hash = links::hash(&token);
     let link_id = links::link_id(&hash).to_owned();
-    match app.store.add_link(hash, board, body.role, label, caller.link_hash, now()).await {
+    match app
+        .store
+        .add_link(hash, board, body.role, label, caller.link_hash, now())
+        .await
+    {
         Ok(true) => (StatusCode::CREATED, Json(Minted { link_id, token })).into_response(),
         // The caller's link was revoked between the check and the insert.
         Ok(false) => err(StatusCode::FORBIDDEN, "this link cannot share"),
@@ -233,7 +300,11 @@ struct LinkInfo {
     minted_by: Option<String>,
 }
 
-pub async fn list_links(State(app): State<AppState>, Path(board): Path<String>, headers: HeaderMap) -> Response {
+pub async fn list_links(
+    State(app): State<AppState>,
+    Path(board): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     list(app, RoomKind::Board, board, headers).await
 }
 
@@ -243,7 +314,11 @@ async fn list(app: AppState, kind: RoomKind, board: String, headers: HeaderMap) 
         Err(r) => return r,
     };
     let is_owner = caller.role == LinkRole::Owner;
-    match app.store.links_visible_to(board, caller.link_hash, is_owner).await {
+    match app
+        .store
+        .links_visible_to(board, caller.link_hash, is_owner)
+        .await
+    {
         Ok(rows) => Json(
             rows.into_iter()
                 .map(|l| LinkInfo {
@@ -261,17 +336,30 @@ async fn list(app: AppState, kind: RoomKind, board: String, headers: HeaderMap) 
     }
 }
 
-pub async fn revoke_link(State(app): State<AppState>, Path(path): Path<(String, String)>, headers: HeaderMap) -> Response {
+pub async fn revoke_link(
+    State(app): State<AppState>,
+    Path(path): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
     revoke(app, RoomKind::Board, path, headers).await
 }
 
-async fn revoke(app: AppState, kind: RoomKind, (board, link_id): (String, String), headers: HeaderMap) -> Response {
+async fn revoke(
+    app: AppState,
+    kind: RoomKind,
+    (board, link_id): (String, String),
+    headers: HeaderMap,
+) -> Response {
     let caller = match require_manager(&app, &board, kind, &headers).await {
         Ok(c) => c,
         Err(r) => return r,
     };
     let is_owner = caller.role == LinkRole::Owner;
-    match app.store.revoke(board.clone(), link_id, caller.link_hash, is_owner, now()).await {
+    match app
+        .store
+        .revoke(board.clone(), link_id, caller.link_hash, is_owner, now())
+        .await
+    {
         Ok(hashes) if !hashes.is_empty() => {
             close_revoked(&app, &board, kind, hashes);
             StatusCode::NO_CONTENT.into_response()
@@ -289,18 +377,36 @@ struct Rotated {
 
 /// Replace a (possibly leaked) owner token (security review M4). The caller presents the current
 /// owner token and gets a new one; the old one stops working, and its live sessions close.
-pub async fn rotate_owner(State(app): State<AppState>, Path(board): Path<String>, headers: HeaderMap) -> Response {
+pub async fn rotate_owner(
+    State(app): State<AppState>,
+    Path(board): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     rotate(app, RoomKind::Board, board, headers).await
 }
 
 async fn rotate(app: AppState, kind: RoomKind, board: String, headers: HeaderMap) -> Response {
     let caller = match require_manager(&app, &board, kind, &headers).await {
         Ok(c) if c.role == LinkRole::Owner => c,
-        Ok(_) => return err(StatusCode::FORBIDDEN, "only the owner can rotate the owner token"),
+        Ok(_) => {
+            return err(
+                StatusCode::FORBIDDEN,
+                "only the owner can rotate the owner token",
+            );
+        }
         Err(r) => return r,
     };
     let token = links::new_token();
-    match app.store.rotate_owner(board.clone(), caller.link_hash.clone(), links::hash(&token), now()).await {
+    match app
+        .store
+        .rotate_owner(
+            board.clone(),
+            caller.link_hash.clone(),
+            links::hash(&token),
+            now(),
+        )
+        .await
+    {
         Ok(true) => {
             close_revoked(&app, &board, kind, vec![caller.link_hash]);
             Json(Rotated { owner_token: token }).into_response()
@@ -314,7 +420,11 @@ async fn rotate(app: AppState, kind: RoomKind, board: String, headers: HeaderMap
 /// spec §3.5: clone is allowed through a session): what Clone and Download ask, since anyone who
 /// can see a board could copy it by hand.
 #[allow(clippy::result_large_err)] // the error *is* the HTTP response
-pub(crate) async fn require_link(app: &AppState, board: &str, headers: &HeaderMap) -> Result<(), Response> {
+pub(crate) async fn require_link(
+    app: &AppState,
+    board: &str,
+    headers: &HeaderMap,
+) -> Result<(), Response> {
     match auth::board(app, board, headers).await {
         Ok(_) => Ok(()),
         Err(Denied::Missing) => Err(err(StatusCode::UNAUTHORIZED, "link token required")),
@@ -344,8 +454,15 @@ pub async fn clone_board(
     if let Err(r) = require_link(&app, &board, &headers).await {
         return r;
     }
-    if !app.limiter.allow(client_ip(peer, &headers), app.config.create_per_hour, app.config.create_global_per_hour) {
-        return err(StatusCode::TOO_MANY_REQUESTS, "too many boards created; try again later");
+    if !app.limiter.allow(
+        client_ip(peer, &headers),
+        app.config.create_per_hour,
+        app.config.create_global_per_hour,
+    ) {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many boards created; try again later",
+        );
     }
     let mut doc = match app.rooms.snapshot(&board).await {
         Ok(d) => d,
@@ -361,11 +478,31 @@ pub async fn clone_board(
     }
     let new_board = links::new_board_id();
     let owner_token = links::new_token();
-    match app.store.create_board(new_board.clone(), doc, links::hash(&owner_token), now(), app.config.max_boards, app.config.max_storage_bytes).await {
+    match app
+        .store
+        .create_board(
+            new_board.clone(),
+            doc,
+            links::hash(&owner_token),
+            now(),
+            app.config.max_boards,
+            app.config.max_storage_bytes,
+        )
+        .await
+    {
         Ok(()) => {
             crate::replays::carry_to_clone(&app, &board, &new_board).await;
-            crate::metrics::get().boards_created.inc((crate::metrics::How::Clone,));
-            (StatusCode::CREATED, Json(Created { board: new_board, owner_token })).into_response()
+            crate::metrics::get()
+                .boards_created
+                .inc((crate::metrics::How::Clone,));
+            (
+                StatusCode::CREATED,
+                Json(Created {
+                    board: new_board,
+                    owner_token,
+                }),
+            )
+                .into_response()
         }
         Err(crate::store::StoreError::Full) => server_full(),
         Err(e) => internal(e),
@@ -374,7 +511,11 @@ pub async fn clone_board(
 
 pub async fn healthz(State(app): State<AppState>) -> Response {
     match app.store.ping().await {
-        Ok(()) => (StatusCode::OK, format!("ok rooms={}", app.rooms.open_count())).into_response(),
+        Ok(()) => (
+            StatusCode::OK,
+            format!("ok rooms={}", app.rooms.open_count()),
+        )
+            .into_response(),
         Err(e) => {
             tracing::error!(error = %e, "health check failed");
             (StatusCode::SERVICE_UNAVAILABLE, "storage unavailable").into_response()

@@ -89,7 +89,9 @@ impl std::fmt::Debug for Secret {
 fn token_file(var: &impl Fn(&str) -> Option<String>, key: &str) -> Option<Secret> {
     let path = var(key)?;
     match std::fs::read_to_string(&path) {
-        Ok(k) if !k.trim().is_empty() && k.trim().bytes().all(|b| b.is_ascii_graphic()) => Some(Secret(k.trim().to_owned())),
+        Ok(k) if !k.trim().is_empty() && k.trim().bytes().all(|b| b.is_ascii_graphic()) => {
+            Some(Secret(k.trim().to_owned()))
+        }
         Ok(_) => {
             tracing::warn!("{key} holds no usable token; feedback is off");
             None
@@ -103,18 +105,38 @@ fn token_file(var: &impl Fn(&str) -> Option<String>, key: &str) -> Option<Secret
 
 fn feedback(var: &impl Fn(&str) -> Option<String>) -> Result<Option<FeedbackConfig>, String> {
     let repo = var("FEEDBACK_GITHUB_REPO").unwrap_or_else(|| "intendednull/mapcro".into());
-    let ok_part = |s: &str| !s.is_empty() && s != "." && s != ".." && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    let ok_part = |s: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
     if !matches!(repo.split_once('/'), Some((o, r)) if ok_part(o) && ok_part(r)) {
         return Err(format!("FEEDBACK_GITHUB_REPO {repo:?} must be owner/repo"));
     }
-    let api = var("FEEDBACK_GITHUB_API").unwrap_or_else(|| "https://api.github.com".into()).trim_end_matches('/').to_owned();
+    let api = var("FEEDBACK_GITHUB_API")
+        .unwrap_or_else(|| "https://api.github.com".into())
+        .trim_end_matches('/')
+        .to_owned();
     // A plain-http fake only on loopback, port and all: `http://localhost.example` is not one.
-    if !(api.starts_with("https://") || api.starts_with("http://127.0.0.1:") || api.starts_with("http://localhost:")) {
+    if !(api.starts_with("https://")
+        || api.starts_with("http://127.0.0.1:")
+        || api.starts_with("http://localhost:"))
+    {
         return Err("FEEDBACK_GITHUB_API must be https (or a localhost fake for tests)".into());
     }
     let per_client_per_hour = num(var, "FEEDBACK_PER_CLIENT_PER_HOUR", 100)?;
     let global_per_day = num(var, "FEEDBACK_GLOBAL_PER_DAY", 500)?;
-    Ok(token_file(var, "FEEDBACK_GITHUB_TOKEN_FILE").map(|token| FeedbackConfig { token, repo, api, per_client_per_hour, global_per_day }))
+    Ok(
+        token_file(var, "FEEDBACK_GITHUB_TOKEN_FILE").map(|token| FeedbackConfig {
+            token,
+            repo,
+            api,
+            per_client_per_hour,
+            global_per_day,
+        }),
+    )
 }
 
 /// Defaults; see the field docs above for what each bounds and how it was measured.
@@ -123,7 +145,11 @@ const BOARD_MAX_BYTES: usize = 20 * 1024 * 1024;
 const MAX_OPEN_ROOMS: usize = 256;
 const ROOM_MEMORY_BYTES: usize = 128 * 1024 * 1024;
 
-fn num<T: std::str::FromStr>(var: &impl Fn(&str) -> Option<String>, key: &str, default: T) -> Result<T, String> {
+fn num<T: std::str::FromStr>(
+    var: &impl Fn(&str) -> Option<String>,
+    key: &str,
+    default: T,
+) -> Result<T, String> {
     match var(key) {
         Some(v) => v.parse().map_err(|_| format!("{key} must be a number")),
         None => Ok(default),
@@ -133,11 +159,20 @@ fn num<T: std::str::FromStr>(var: &impl Fn(&str) -> Option<String>, key: &str, d
 impl Config {
     pub fn from_env() -> Result<Config, String> {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-        let port: u16 = var("PORT").ok_or("PORT is required")?.parse().map_err(|_| "PORT must be a port number")?;
-        let host: IpAddr = var("HOST").unwrap_or_else(|| "127.0.0.1".into()).parse().map_err(|_| "HOST must be an IP address")?;
+        let port: u16 = var("PORT")
+            .ok_or("PORT is required")?
+            .parse()
+            .map_err(|_| "PORT must be a port number")?;
+        let host: IpAddr = var("HOST")
+            .unwrap_or_else(|| "127.0.0.1".into())
+            .parse()
+            .map_err(|_| "HOST must be an IP address")?;
         let data_dir = PathBuf::from(var("DATA_DIR").ok_or("DATA_DIR is required")?);
         if !data_dir.is_dir() {
-            return Err(format!("DATA_DIR {} is not a directory", data_dir.display()));
+            return Err(format!(
+                "DATA_DIR {} is not a directory",
+                data_dir.display()
+            ));
         }
         let allowed_origins: Vec<String> = var("PUBLIC_ORIGIN")
             .ok_or("PUBLIC_ORIGIN is required (e.g. https://mapcro.dmgdeadlock.com)")?
@@ -145,8 +180,13 @@ impl Config {
             .map(|s| s.trim().trim_end_matches('/').to_owned())
             .collect();
         for o in &allowed_origins {
-            if !(o.starts_with("https://") || o.starts_with("http://localhost") || o.starts_with("http://127.0.0.1")) {
-                return Err(format!("PUBLIC_ORIGIN {o:?} must be https (or a localhost origin for development)"));
+            if !(o.starts_with("https://")
+                || o.starts_with("http://localhost")
+                || o.starts_with("http://127.0.0.1"))
+            {
+                return Err(format!(
+                    "PUBLIC_ORIGIN {o:?} must be https (or a localhost origin for development)"
+                ));
             }
         }
         let web_dir = var("WEB_DIR").map(PathBuf::from);
@@ -166,11 +206,15 @@ impl Config {
             None => 30,
         };
         let create_global_per_hour = match var("CREATE_GLOBAL_PER_HOUR") {
-            Some(v) => v.parse().map_err(|_| "CREATE_GLOBAL_PER_HOUR must be a number")?,
+            Some(v) => v
+                .parse()
+                .map_err(|_| "CREATE_GLOBAL_PER_HOUR must be a number")?,
             None => 500,
         };
         let room_idle = match var("ROOM_IDLE_SECS") {
-            Some(v) => std::time::Duration::from_secs(v.parse().map_err(|_| "ROOM_IDLE_SECS must be a number")?),
+            Some(v) => std::time::Duration::from_secs(
+                v.parse().map_err(|_| "ROOM_IDLE_SECS must be a number")?,
+            ),
             None => crate::room::IDLE_UNLOAD,
         };
         let d = mapcro_engine::Quota::default();
@@ -194,12 +238,17 @@ impl Config {
             return Err(format!("REPLAY_DIR {} is not a directory", r.display()));
         }
         let metrics_addr: Option<SocketAddr> = match var("METRICS_ADDR") {
-            Some(v) => Some(v.parse().map_err(|_| "METRICS_ADDR must be an address and port, e.g. 127.0.0.1:9464")?),
+            Some(v) => Some(
+                v.parse()
+                    .map_err(|_| "METRICS_ADDR must be an address and port, e.g. 127.0.0.1:9464")?,
+            ),
             None => None,
         };
         if let Some(m) = metrics_addr {
             if !m.ip().is_loopback() {
-                return Err(format!("METRICS_ADDR {m} must be a loopback address: /metrics is never public"));
+                return Err(format!(
+                    "METRICS_ADDR {m} must be a loopback address: /metrics is never public"
+                ));
             }
             if m.port() == port && port != 0 {
                 return Err("METRICS_ADDR must not be the public PORT".into());

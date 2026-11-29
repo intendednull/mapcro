@@ -86,7 +86,8 @@ fn mime(m: &str) -> Option<&'static str> {
 fn safe_relative(f: &str) -> bool {
     !f.is_empty()
         && !f.starts_with('/')
-        && f.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains('\\'))
+        && f.split('/')
+            .all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains('\\'))
 }
 
 /// Newest first: the highest game build, then, between packs of one build (a re-extract that adds
@@ -101,24 +102,40 @@ impl Packs {
     /// in the log, never half-served.
     pub fn load(dir: &std::path::Path) -> Result<Packs, String> {
         let mut list = Vec::new();
-        let entries = std::fs::read_dir(dir).map_err(|e| format!("PACKS_DIR {}: {e}", dir.display()))?;
+        let entries =
+            std::fs::read_dir(dir).map_err(|e| format!("PACKS_DIR {}: {e}", dir.display()))?;
         for entry in entries.flatten() {
             let root = entry.path();
             // Dot-directories are copies still being placed (docs/deploy.md): never load them.
-            if entry.file_name().to_string_lossy().starts_with('.') || !root.join("pack.json").is_file() {
+            if entry.file_name().to_string_lossy().starts_with('.')
+                || !root.join("pack.json").is_file()
+            {
                 continue;
             }
             match Self::load_one(&root) {
                 Ok(p) => {
-                    tracing::info!(pack = p.id, version = p.game.client_version, files = p.files.len(), "asset pack");
-                    let made = std::fs::metadata(root.join("pack.json")).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                    tracing::info!(
+                        pack = p.id,
+                        version = p.game.client_version,
+                        files = p.files.len(),
+                        "asset pack"
+                    );
+                    let made = std::fs::metadata(root.join("pack.json"))
+                        .and_then(|m| m.modified())
+                        .unwrap_or(std::time::UNIX_EPOCH);
                     list.push((p, made));
                 }
-                Err(e) => tracing::error!(dir = %root.display(), error = e, "skipping invalid asset pack"),
+                Err(e) => {
+                    tracing::error!(dir = %root.display(), error = e, "skipping invalid asset pack")
+                }
             }
         }
-        newest_first(&mut list, |p: &Pack| p.game.client_version.parse::<u64>().unwrap_or(0));
-        Ok(Packs { list: list.into_iter().map(|(p, _)| p).collect() })
+        newest_first(&mut list, |p: &Pack| {
+            p.game.client_version.parse::<u64>().unwrap_or(0)
+        });
+        Ok(Packs {
+            list: list.into_iter().map(|(p, _)| p).collect(),
+        })
     }
 
     fn load_one(root: &std::path::Path) -> Result<Pack, String> {
@@ -129,7 +146,8 @@ impl Packs {
             if !safe_relative(&blob.file) {
                 return Err(format!("blob {key}: unsafe path {:?}", blob.file));
             }
-            let mime = mime(&blob.mime).ok_or_else(|| format!("blob {key}: type {:?} not served", blob.mime))?;
+            let mime = mime(&blob.mime)
+                .ok_or_else(|| format!("blob {key}: type {:?} not served", blob.mime))?;
             let path = root.join(&blob.file);
             let bytes = std::fs::read(&path).map_err(|e| format!("blob {key}: {e}"))?;
             if hex(&Sha256::digest(&bytes)) != blob.sha256 {
@@ -137,7 +155,12 @@ impl Packs {
             }
             files.insert(blob.file, Served { path, mime });
         }
-        Ok(Pack { id: hex(&Sha256::digest(&manifest)), game: m.game, manifest, files })
+        Ok(Pack {
+            id: hex(&Sha256::digest(&manifest)),
+            game: m.game,
+            manifest,
+            files,
+        })
     }
 
     fn get(&self, id: &str) -> Option<&Pack> {
@@ -152,25 +175,49 @@ struct PackInfo {
 }
 
 pub async fn list(State(app): State<crate::AppState>) -> Response {
-    let v: Vec<PackInfo> = app.packs.list.iter().map(|p| PackInfo { pack_id: p.id.clone(), game: p.game.clone() }).collect();
+    let v: Vec<PackInfo> = app
+        .packs
+        .list
+        .iter()
+        .map(|p| PackInfo {
+            pack_id: p.id.clone(),
+            game: p.game.clone(),
+        })
+        .collect();
     axum::Json(v).into_response()
 }
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
-pub async fn file(State(app): State<crate::AppState>, Path((id, rest)): Path<(String, String)>) -> Response {
+pub async fn file(
+    State(app): State<crate::AppState>,
+    Path((id, rest)): Path<(String, String)>,
+) -> Response {
     let Some(pack) = app.packs.get(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     if rest == "pack.json" {
-        return ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, IMMUTABLE)], pack.manifest.clone())
+        return (
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CACHE_CONTROL, IMMUTABLE),
+            ],
+            pack.manifest.clone(),
+        )
             .into_response();
     }
     let Some(served) = pack.files.get(&rest) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match tokio::fs::read(&served.path).await {
-        Ok(bytes) => ([(header::CONTENT_TYPE, served.mime), (header::CACHE_CONTROL, IMMUTABLE)], bytes).into_response(),
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, served.mime),
+                (header::CACHE_CONTROL, IMMUTABLE),
+            ],
+            bytes,
+        )
+            .into_response(),
         Err(e) => {
             tracing::error!(error = %e, "asset pack file vanished");
             StatusCode::NOT_FOUND.into_response()
@@ -207,7 +254,12 @@ mod tests {
     #[test]
     fn the_highest_build_wins_then_the_latest_extract_of_it() {
         let at = |s| UNIX_EPOCH + Duration::from_secs(s);
-        let mut list = vec![(("6860", "badges"), at(100)), (("6799", "old"), at(900)), (("6860", "rejuv"), at(200)), (("6860", "first"), at(50))];
+        let mut list = vec![
+            (("6860", "badges"), at(100)),
+            (("6799", "old"), at(900)),
+            (("6860", "rejuv"), at(200)),
+            (("6860", "first"), at(50)),
+        ];
         newest_first(&mut list, |p| p.0.parse().expect("a build"));
         let order: Vec<_> = list.iter().map(|(p, _)| p.1).collect();
         assert_eq!(order, ["rejuv", "badges", "first", "old"]);

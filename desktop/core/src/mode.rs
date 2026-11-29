@@ -51,7 +51,11 @@ pub enum Offer {
 impl Mode {
     /// Fixed at build time: the `portable` cargo feature (`app/Cargo.toml`).
     pub const fn of_build(portable: bool) -> Self {
-        if portable { Mode::Portable } else { Mode::Installed }
+        if portable {
+            Mode::Portable
+        } else {
+            Mode::Installed
+        }
     }
 
     /// Whether the app registers `mapcro://` itself at start (the deep-link plugin's
@@ -66,7 +70,9 @@ impl Mode {
     pub const fn offer(self, package: Package) -> Option<Offer> {
         match (self, package) {
             (Mode::Portable, _) => Some(Offer::Link),
-            (Mode::Installed, Package::Nsis | Package::AppImage | Package::Unbundled) => Some(Offer::Install),
+            (Mode::Installed, Package::Nsis | Package::AppImage | Package::Unbundled) => {
+                Some(Offer::Install)
+            }
             (Mode::Installed, Package::Deb | Package::Other) => None,
         }
     }
@@ -74,7 +80,11 @@ impl Mode {
 
 /// Whether Install may go ahead: only where this copy offers Install, and only for the version
 /// the feed offered this run (`offered`), which the page names back (`asked`). Else a reason code.
-pub fn may_install(offer: Option<Offer>, offered: Option<&str>, asked: &str) -> Result<(), &'static str> {
+pub fn may_install(
+    offer: Option<Offer>,
+    offered: Option<&str>,
+    asked: &str,
+) -> Result<(), &'static str> {
     if offer != Some(Offer::Install) {
         return Err("no_update");
     }
@@ -103,7 +113,13 @@ mod tests {
     #[test]
     fn portable_registers_the_scheme_itself_and_only_links_to_updates() {
         assert!(Mode::Portable.registers_scheme(false));
-        for p in [Package::Nsis, Package::AppImage, Package::Deb, Package::Other, Package::Unbundled] {
+        for p in [
+            Package::Nsis,
+            Package::AppImage,
+            Package::Deb,
+            Package::Other,
+            Package::Unbundled,
+        ] {
             assert_eq!(Mode::Portable.offer(p), Some(Offer::Link), "{p:?}");
         }
     }
@@ -117,27 +133,54 @@ mod tests {
     #[test]
     fn the_installer_and_the_appimage_offer_install_and_a_package_offers_nothing() {
         assert_eq!(Mode::Installed.offer(Package::Nsis), Some(Offer::Install));
-        assert_eq!(Mode::Installed.offer(Package::AppImage), Some(Offer::Install));
-        assert_eq!(Mode::Installed.offer(Package::Unbundled), Some(Offer::Install));
+        assert_eq!(
+            Mode::Installed.offer(Package::AppImage),
+            Some(Offer::Install)
+        );
+        assert_eq!(
+            Mode::Installed.offer(Package::Unbundled),
+            Some(Offer::Install)
+        );
         assert_eq!(Mode::Installed.offer(Package::Deb), None);
         assert_eq!(Mode::Installed.offer(Package::Other), None);
     }
 
     #[test]
     fn the_page_sees_the_offer_as_a_word() {
-        assert_eq!(serde_json::to_string(&Offer::Install).expect("serialize"), "\"install\"");
-        assert_eq!(serde_json::to_string(&Offer::Link).expect("serialize"), "\"link\"");
+        assert_eq!(
+            serde_json::to_string(&Offer::Install).expect("serialize"),
+            "\"install\""
+        );
+        assert_eq!(
+            serde_json::to_string(&Offer::Link).expect("serialize"),
+            "\"link\""
+        );
     }
 
     #[test]
     fn install_goes_ahead_only_for_the_offered_version_where_install_is_offered() {
-        assert_eq!(may_install(Some(Offer::Install), Some("0.2.2"), "0.2.2"), Ok(()));
+        assert_eq!(
+            may_install(Some(Offer::Install), Some("0.2.2"), "0.2.2"),
+            Ok(())
+        );
         // Another version than the feed offered, or none offered (up to date, not asked yet).
-        assert_eq!(may_install(Some(Offer::Install), Some("0.2.2"), "0.2.3"), Err("no_update"));
-        assert_eq!(may_install(Some(Offer::Install), Some("0.2.2"), ""), Err("no_update"));
-        assert_eq!(may_install(Some(Offer::Install), None, "0.2.2"), Err("no_update"));
+        assert_eq!(
+            may_install(Some(Offer::Install), Some("0.2.2"), "0.2.3"),
+            Err("no_update")
+        );
+        assert_eq!(
+            may_install(Some(Offer::Install), Some("0.2.2"), ""),
+            Err("no_update")
+        );
+        assert_eq!(
+            may_install(Some(Offer::Install), None, "0.2.2"),
+            Err("no_update")
+        );
         // Portable links to the zip; a package is the package manager's.
-        assert_eq!(may_install(Some(Offer::Link), Some("0.2.2"), "0.2.2"), Err("no_update"));
+        assert_eq!(
+            may_install(Some(Offer::Link), Some("0.2.2"), "0.2.2"),
+            Err("no_update")
+        );
         assert_eq!(may_install(None, Some("0.2.2"), "0.2.2"), Err("no_update"));
     }
 

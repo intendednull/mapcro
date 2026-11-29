@@ -1,5 +1,7 @@
 use crate::protocol::{ClientMsg, Hello, ServerMsg};
-use mapcro_schema::{ClientId, Doc, Op, RecordId, Reject, Tx, TxKind, apply_tx, apply_tx_with_inverse, op_target};
+use mapcro_schema::{
+    ClientId, Doc, Op, RecordId, Reject, Tx, TxKind, apply_tx, apply_tx_with_inverse, op_target,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -187,7 +189,12 @@ impl Replica {
     /// made and cleared by the app, not the user). To the undo and redo stacks it's like a
     /// remote peer's edit: no undo entry, and redo is kept. On the wire it's an ordinary edit.
     pub fn edit_silent(&mut self, ops: Vec<Op>) -> Result<Option<ClientMsg>, Reject> {
-        let tx = Tx { client: self.client, cseq: self.next_cseq, kind: TxKind::Edit, ops };
+        let tx = Tx {
+            client: self.client,
+            cseq: self.next_cseq,
+            kind: TxKind::Edit,
+            ops,
+        };
         apply_tx(&mut self.view, &tx)?;
         self.next_cseq += 1;
         let msg = self.connected.then(|| ClientMsg::Submit(tx.clone()));
@@ -218,7 +225,11 @@ impl Replica {
     /// Take the server-applied inverse recorded when our own `ServerMsg::Entry` for `cseq`
     /// applied to `self.confirmed` in `receive`.
     pub fn take_confirmed_inverse(&mut self, cseq: u64) -> Option<Vec<Op>> {
-        if self.last_own_entry_inverse.as_ref().is_some_and(|(c, _)| *c == cseq) {
+        if self
+            .last_own_entry_inverse
+            .as_ref()
+            .is_some_and(|(c, _)| *c == cseq)
+        {
             self.last_own_entry_inverse.take().map(|(_, inv)| inv)
         } else {
             None
@@ -228,12 +239,14 @@ impl Replica {
     /// Undo this client's most recent transaction that still has an undo entry.
     pub fn undo(&mut self) -> Result<Option<ClientMsg>, UndoError> {
         let entry = self.undo.pop().ok_or(UndoError::Empty)?;
-        self.submit(entry.inverse, TxKind::Undo { of: entry.cseq }, Vec::new()).map_err(UndoError::Invalid)
+        self.submit(entry.inverse, TxKind::Undo { of: entry.cseq }, Vec::new())
+            .map_err(UndoError::Invalid)
     }
 
     pub fn redo(&mut self) -> Result<Option<ClientMsg>, UndoError> {
         let entry = self.redo.pop().ok_or(UndoError::Empty)?;
-        self.submit(entry.inverse, TxKind::Redo { of: entry.cseq }, Vec::new()).map_err(UndoError::Invalid)
+        self.submit(entry.inverse, TxKind::Redo { of: entry.cseq }, Vec::new())
+            .map_err(UndoError::Invalid)
     }
 
     /// Undo the step [`next_undo`](Self::next_undo) shows, as the caller re-decided it from the
@@ -247,33 +260,59 @@ impl Replica {
     /// records that inverse touches (the caller's assertions about what the step expects, such
     /// as a `SetIf` of a value onto itself; an inverse can't hold one, as a write that changes
     /// nothing has none). Sent as they are, by a plain `redo`, they must change nothing.
-    pub fn undo_as(&mut self, ops: Vec<Op>, carry: Vec<Op>) -> Result<Option<ClientMsg>, UndoError> {
+    pub fn undo_as(
+        &mut self,
+        ops: Vec<Op>,
+        carry: Vec<Op>,
+    ) -> Result<Option<ClientMsg>, UndoError> {
         let entry = self.undo.pop().ok_or(UndoError::Empty)?;
         if ops.is_empty() {
             return Ok(None);
         }
-        self.submit(ops, TxKind::Undo { of: entry.cseq }, carry).map_err(UndoError::Invalid)
+        self.submit(ops, TxKind::Undo { of: entry.cseq }, carry)
+            .map_err(UndoError::Invalid)
     }
 
     /// [`undo_as`](Self::undo_as) for the step [`next_redo`](Self::next_redo) shows.
-    pub fn redo_as(&mut self, ops: Vec<Op>, carry: Vec<Op>) -> Result<Option<ClientMsg>, UndoError> {
+    pub fn redo_as(
+        &mut self,
+        ops: Vec<Op>,
+        carry: Vec<Op>,
+    ) -> Result<Option<ClientMsg>, UndoError> {
         let entry = self.redo.pop().ok_or(UndoError::Empty)?;
         if ops.is_empty() {
             return Ok(None);
         }
-        self.submit(ops, TxKind::Redo { of: entry.cseq }, carry).map_err(UndoError::Invalid)
+        self.submit(ops, TxKind::Redo { of: entry.cseq }, carry)
+            .map_err(UndoError::Invalid)
     }
 
-    fn submit(&mut self, ops: Vec<Op>, kind: TxKind, carry: Vec<Op>) -> Result<Option<ClientMsg>, Reject> {
-        let tx = Tx { client: self.client, cseq: self.next_cseq, kind, ops };
+    fn submit(
+        &mut self,
+        ops: Vec<Op>,
+        kind: TxKind,
+        carry: Vec<Op>,
+    ) -> Result<Option<ClientMsg>, Reject> {
+        let tx = Tx {
+            client: self.client,
+            cseq: self.next_cseq,
+            kind,
+            ops,
+        };
         // In place: a refused transaction is rolled back by `apply_tx_with_inverse` itself, so
         // an edit costs what it touches, not a copy of the board (map-state spec §6).
         let (_, mut inverse) = apply_tx_with_inverse(&mut self.view, &tx)?;
         self.next_cseq += 1;
         // The carry goes with the records the step touches: none, if it has no step.
-        let kept: Vec<Op> = carry.into_iter().filter(|c| inverse.iter().any(|o| op_target(o) == op_target(c))).collect();
+        let kept: Vec<Op> = carry
+            .into_iter()
+            .filter(|c| inverse.iter().any(|o| op_target(o) == op_target(c)))
+            .collect();
         inverse.splice(0..0, kept);
-        let entry = HistoryEntry { cseq: tx.cseq, inverse };
+        let entry = HistoryEntry {
+            cseq: tx.cseq,
+            inverse,
+        };
         if !entry.inverse.is_empty() {
             match kind {
                 TxKind::Edit | TxKind::Redo { .. } => self.undo.push(entry),
@@ -290,7 +329,12 @@ impl Replica {
     pub fn connect(&mut self) -> Vec<ClientMsg> {
         self.connected = true;
         let pending_from = self.pending.front().map_or(self.next_cseq, |t| t.cseq);
-        let hello = Hello { client: self.client, secret: self.secret.clone(), last_seq: self.last_seq, pending_from };
+        let hello = Hello {
+            client: self.client,
+            secret: self.secret.clone(),
+            last_seq: self.last_seq,
+            pending_from,
+        };
         std::iter::once(ClientMsg::Hello(hello))
             .chain(self.pending.iter().cloned().map(ClientMsg::Submit))
             .collect()
@@ -307,12 +351,18 @@ impl Replica {
                     return Ok(()); // already have it
                 }
                 if seq != self.last_seq + 1 {
-                    return Err(ProtocolError::Gap { expected: self.last_seq + 1, got: seq });
+                    return Err(ProtocolError::Gap {
+                        expected: self.last_seq + 1,
+                        got: seq,
+                    });
                 }
                 if tx.client == self.client {
                     let front = self.pending.front().map(|t| t.cseq);
                     if front != Some(tx.cseq) {
-                        return Err(ProtocolError::AckMismatch { expected: front, got: tx.cseq });
+                        return Err(ProtocolError::AckMismatch {
+                            expected: front,
+                            got: tx.cseq,
+                        });
                     }
                 }
                 if tx.client == self.client {
@@ -320,7 +370,8 @@ impl Replica {
                         .map_err(|reason| ProtocolError::Diverged { seq, reason })?;
                     self.last_own_entry_inverse = Some((tx.cseq, inv));
                 } else {
-                    apply_tx(&mut self.confirmed, &tx).map_err(|reason| ProtocolError::Diverged { seq, reason })?;
+                    apply_tx(&mut self.confirmed, &tx)
+                        .map_err(|reason| ProtocolError::Diverged { seq, reason })?;
                 }
                 self.last_seq = seq;
                 // The view is the confirmed state with the pending work on top. Two entries
@@ -356,7 +407,11 @@ impl Replica {
                 Ok(())
             }
             ServerMsg::Fatal(why) => Err(ProtocolError::Fatal(why)),
-            ServerMsg::Rebase { doc, seq, decided_below } => {
+            ServerMsg::Rebase {
+                doc,
+                seq,
+                decided_below,
+            } => {
                 // Adopt the board. A pending transaction below `decided_below` is in it, or was
                 // refused and its rejection came first (so it's gone already): drop it. The rest
                 // stay pending, on top, and were resent with the hello. Undo history is kept, as
@@ -413,7 +468,16 @@ mod silent_tests {
     }
 
     fn note(id: u128, text: &str) -> Op {
-        Op::Create { id: RecordId(id), record: Record::Callout(Callout { scene: SCENE, pos: WorldPos { x: 0, y: 0 }, text: text.into(), color: None, side: Default::default() }) }
+        Op::Create {
+            id: RecordId(id),
+            record: Record::Callout(Callout {
+                scene: SCENE,
+                pos: WorldPos { x: 0, y: 0 },
+                text: text.into(),
+                color: None,
+                side: Default::default(),
+            }),
+        }
     }
 
     fn text(r: &Replica, id: u128) -> Option<String> {
@@ -452,15 +516,31 @@ mod silent_tests {
         let start = || {
             let mut r = replica();
             r.edit(vec![note(100, "x")]).expect("create");
-            r.edit(vec![Op::Set { id: RecordId(100), value: FieldValue::CalloutText("a".into()) }]).expect("set");
+            r.edit(vec![Op::Set {
+                id: RecordId(100),
+                value: FieldValue::CalloutText("a".into()),
+            }])
+            .expect("set");
             r.undo().expect("undo");
             r
         };
         let (mut a, mut b) = (start(), start());
-        a.edit_silent(vec![Op::Set { id: RecordId(100), value: FieldValue::CalloutText("b".into()) }]).expect("silent");
+        a.edit_silent(vec![Op::Set {
+            id: RecordId(100),
+            value: FieldValue::CalloutText("b".into()),
+        }])
+        .expect("silent");
         // The "remote" write: applied to b's view as another client's would be.
         let mut view = b.view.clone();
-        let remote = Tx { client: ClientId(99), cseq: 1, kind: TxKind::Edit, ops: vec![Op::Set { id: RecordId(100), value: FieldValue::CalloutText("b".into()) }] };
+        let remote = Tx {
+            client: ClientId(99),
+            cseq: 1,
+            kind: TxKind::Edit,
+            ops: vec![Op::Set {
+                id: RecordId(100),
+                value: FieldValue::CalloutText("b".into()),
+            }],
+        };
         apply_tx(&mut view, &remote).expect("remote");
         b.view = view;
         let (ra, rb) = (a.redo().map(|_| ()), b.redo().map(|_| ()));
@@ -497,7 +577,11 @@ mod as_tests {
         Op::Set { id, value: text(v) }
     }
     fn set_if(id: RecordId, from: &str, to: &str) -> Op {
-        Op::SetIf { id, expect: text(from), value: text(to) }
+        Op::SetIf {
+            id,
+            expect: text(from),
+            value: text(to),
+        }
     }
     fn read(r: &Replica, id: RecordId) -> Option<String> {
         match r.view().live(id) {
@@ -508,7 +592,16 @@ mod as_tests {
     /// Two notes made, then both written in one edit: its undo touches both.
     fn two_written() -> Replica {
         let mut r = replica();
-        let note = |id| Op::Create { id, record: Record::Callout(Callout { scene: SCENE, pos: WorldPos { x: 0, y: 0 }, text: "x".into(), color: None, side: Default::default() }) };
+        let note = |id| Op::Create {
+            id,
+            record: Record::Callout(Callout {
+                scene: SCENE,
+                pos: WorldPos { x: 0, y: 0 },
+                text: "x".into(),
+                color: None,
+                side: Default::default(),
+            }),
+        };
         r.edit(vec![note(A), note(B)]).expect("create");
         r.edit(vec![set(A, "a"), set(B, "b")]).expect("write");
         r
@@ -524,13 +617,19 @@ mod as_tests {
     fn the_decided_ops_go_as_the_steps_undo_and_their_inverse_is_the_redo() {
         let mut r = two_written();
         r.connect();
-        assert_eq!(r.next_undo(), Some(&[set_if(B, "b", "x"), set_if(A, "a", "x")][..]));
+        assert_eq!(
+            r.next_undo(),
+            Some(&[set_if(B, "b", "x"), set_if(A, "a", "x")][..])
+        );
         let of = r.undo.last().expect("entry").cseq;
         let tx = sent(r.undo_as(vec![set(A, "x")], Vec::new()).expect("undo_as"));
         assert_eq!(tx.kind, TxKind::Undo { of });
         assert_eq!(tx.ops, vec![set(A, "x")]);
         // Only what was sent changed: B's part of the step was left out.
-        assert_eq!((read(&r, A).as_deref(), read(&r, B).as_deref()), (Some("x"), Some("b")));
+        assert_eq!(
+            (read(&r, A).as_deref(), read(&r, B).as_deref()),
+            (Some("x"), Some("b"))
+        );
         assert_eq!(r.next_redo(), Some(&[set_if(A, "x", "a")][..]));
         // The step that was undone is gone; the one under it is next.
         assert_eq!(r.undo.len(), 1);
@@ -541,7 +640,10 @@ mod as_tests {
         let mut r = two_written();
         r.undo_as(vec![set(A, "x")], Vec::new()).expect("undo_as");
         r.redo().expect("redo");
-        assert_eq!((read(&r, A).as_deref(), read(&r, B).as_deref()), (Some("a"), Some("b")));
+        assert_eq!(
+            (read(&r, A).as_deref(), read(&r, B).as_deref()),
+            (Some("a"), Some("b"))
+        );
         // And it can be undone again, as any redo can.
         assert_eq!(r.next_undo(), Some(&[set_if(A, "a", "x")][..]));
         // redo_as, likewise, as the redo's own kind.
@@ -558,14 +660,19 @@ mod as_tests {
     #[test]
     fn steps_undone_as_decided_keep_the_redo_stack_in_order() {
         let mut r = two_written();
-        r.undo_as(vec![set(A, "x"), set(B, "x")], Vec::new()).expect("first");
+        r.undo_as(vec![set(A, "x"), set(B, "x")], Vec::new())
+            .expect("first");
         r.undo_as(next_ops(&r), Vec::new()).expect("second");
         assert!(r.view().live(A).is_none(), "the creation undone");
         // Both are redone, last undone first, as plain undos would be.
-        r.redo_as(next_redo_ops(&r), Vec::new()).expect("redo the creation");
+        r.redo_as(next_redo_ops(&r), Vec::new())
+            .expect("redo the creation");
         assert_eq!(read(&r, A).as_deref(), Some("x"));
         r.redo().expect("redo the write");
-        assert_eq!((read(&r, A).as_deref(), read(&r, B).as_deref()), (Some("a"), Some("b")));
+        assert_eq!(
+            (read(&r, A).as_deref(), read(&r, B).as_deref()),
+            (Some("a"), Some("b"))
+        );
         assert!(!r.can_redo());
     }
     fn next_ops(r: &Replica) -> Vec<Op> {
@@ -580,20 +687,40 @@ mod as_tests {
         let mut r = two_written();
         let mine = set_if(A, "x", "x");
         let other = set_if(B, "b", "b");
-        r.undo_as(vec![set(A, "x")], vec![mine.clone(), other]).expect("undo_as");
+        r.undo_as(vec![set(A, "x")], vec![mine.clone(), other])
+            .expect("undo_as");
         // B's assertion is dropped: the redo doesn't touch B.
-        assert_eq!(r.next_redo(), Some(&[mine.clone(), set_if(A, "x", "a")][..]));
+        assert_eq!(
+            r.next_redo(),
+            Some(&[mine.clone(), set_if(A, "x", "a")][..])
+        );
         // Sent as it is by a plain redo, the assertion changes nothing.
         r.redo().expect("redo");
-        assert_eq!((read(&r, A).as_deref(), read(&r, B).as_deref()), (Some("a"), Some("b")));
+        assert_eq!(
+            (read(&r, A).as_deref(), read(&r, B).as_deref()),
+            (Some("a"), Some("b"))
+        );
         // A step whose inverse is empty keeps no carry: there is no step.
         r.undo().expect("undo");
         let undos = r.undo.len();
-        r.redo_as(vec![set(A, "a"), set(A, "a")], vec![set_if(A, "a", "a")]).expect("redo_as");
-        assert_eq!(r.undo.len(), undos + 1, "the redo changed A, so it has an undo");
-        assert_eq!(r.next_undo(), Some(&[set_if(A, "a", "a"), set_if(A, "a", "x")][..]), "redo_as keeps its carry too");
-        r.undo_as(vec![set(A, "a")], vec![set_if(A, "a", "a")]).expect("undo_as");
-        assert!(!r.can_redo(), "an undo that wrote what was there has no redo, carry or not");
+        r.redo_as(vec![set(A, "a"), set(A, "a")], vec![set_if(A, "a", "a")])
+            .expect("redo_as");
+        assert_eq!(
+            r.undo.len(),
+            undos + 1,
+            "the redo changed A, so it has an undo"
+        );
+        assert_eq!(
+            r.next_undo(),
+            Some(&[set_if(A, "a", "a"), set_if(A, "a", "x")][..]),
+            "redo_as keeps its carry too"
+        );
+        r.undo_as(vec![set(A, "a")], vec![set_if(A, "a", "a")])
+            .expect("undo_as");
+        assert!(
+            !r.can_redo(),
+            "an undo that wrote what was there has no redo, carry or not"
+        );
     }
 
     #[test]
@@ -602,8 +729,15 @@ mod as_tests {
         r.connect();
         let (cseq, pending, redo) = (r.next_cseq(), r.pending().count(), r.redo.len());
         let view = r.view().clone();
-        assert_eq!(r.undo_as(Vec::new(), vec![set_if(A, "a", "a")]).expect("undo_as"), None);
-        assert_eq!((r.next_cseq(), r.pending().count(), r.redo.len()), (cseq, pending, redo));
+        assert_eq!(
+            r.undo_as(Vec::new(), vec![set_if(A, "a", "a")])
+                .expect("undo_as"),
+            None
+        );
+        assert_eq!(
+            (r.next_cseq(), r.pending().count(), r.redo.len()),
+            (cseq, pending, redo)
+        );
         assert_eq!(r.view(), &view);
         // The step is gone: the next undo is the one under it (the notes' creation).
         assert_eq!(r.undo.len(), 1);
@@ -613,7 +747,10 @@ mod as_tests {
         r.redo_as(Vec::new(), Vec::new()).expect("redo_as");
         assert!(!r.can_redo());
         assert_eq!(r.undo_as(Vec::new(), Vec::new()), Err(UndoError::Empty));
-        assert_eq!(r.redo_as(vec![set(A, "a")], Vec::new()), Err(UndoError::Empty));
+        assert_eq!(
+            r.redo_as(vec![set(A, "a")], Vec::new()),
+            Err(UndoError::Empty)
+        );
     }
 
     #[test]
@@ -621,14 +758,30 @@ mod as_tests {
         let mut r = two_written();
         // Someone else wrote A since: the decided step still says what this client saw.
         let mut view = r.view.clone();
-        apply_tx(&mut view, &Tx { client: ClientId(99), cseq: 0, kind: TxKind::Edit, ops: vec![set(A, "theirs")] }).expect("remote");
+        apply_tx(
+            &mut view,
+            &Tx {
+                client: ClientId(99),
+                cseq: 0,
+                kind: TxKind::Edit,
+                ops: vec![set(A, "theirs")],
+            },
+        )
+        .expect("remote");
         r.view = view;
-        r.undo_as(vec![set_if(A, "a", "x"), set_if(B, "b", "x")], Vec::new()).expect("undo_as");
-        assert_eq!((read(&r, A).as_deref(), read(&r, B).as_deref()), (Some("theirs"), Some("x")));
+        r.undo_as(vec![set_if(A, "a", "x"), set_if(B, "b", "x")], Vec::new())
+            .expect("undo_as");
+        assert_eq!(
+            (read(&r, A).as_deref(), read(&r, B).as_deref()),
+            (Some("theirs"), Some("x"))
+        );
         assert_eq!(r.next_redo(), Some(&[set_if(B, "x", "b")][..]));
         // A decided step refused locally is lost with its entry, as `undo`'s is.
         let undos = r.undo.len();
-        assert!(matches!(r.undo_as(vec![set(RecordId(999), "x")], Vec::new()), Err(UndoError::Invalid(_))));
+        assert!(matches!(
+            r.undo_as(vec![set(RecordId(999), "x")], Vec::new()),
+            Err(UndoError::Invalid(_))
+        ));
         assert_eq!(r.undo.len(), undos - 1);
     }
 }
@@ -655,11 +808,23 @@ mod view_tests {
     }
 
     fn note(id: u128, text: &str) -> Op {
-        Op::Create { id: RecordId(id), record: Record::Callout(Callout { scene: SCENE, pos: WorldPos { x: 0, y: 0 }, text: text.into(), color: None, side: Default::default() }) }
+        Op::Create {
+            id: RecordId(id),
+            record: Record::Callout(Callout {
+                scene: SCENE,
+                pos: WorldPos { x: 0, y: 0 },
+                text: text.into(),
+                color: None,
+                side: Default::default(),
+            }),
+        }
     }
 
     fn text(id: u128, text: &str) -> Op {
-        Op::Set { id: RecordId(id), value: FieldValue::CalloutText(text.into()) }
+        Op::Set {
+            id: RecordId(id),
+            value: FieldValue::CalloutText(text.into()),
+        }
     }
 
     /// The view as its definition gives it.
@@ -691,7 +856,11 @@ mod view_tests {
         assert_eq!(r.view(), &view);
         assert_eq!(r.pending, pending);
         assert_eq!(r.next_cseq(), cseq);
-        assert_eq!(r.undo.len(), 1, "no undo entry for an edit that was refused");
+        assert_eq!(
+            r.undo.len(),
+            1,
+            "no undo entry for an edit that was refused"
+        );
         assert!(r.view_is_rebuilt());
     }
 
@@ -715,11 +884,17 @@ mod view_tests {
         let first = sent(r.edit(vec![note(100, "a")]).expect("first"));
         let second = sent(r.edit(vec![text(100, "b")]).expect("second"));
         let view = r.view().clone();
-        r.receive(ServerMsg::Entry { seq: 1, tx: first }).expect("ack");
+        r.receive(ServerMsg::Entry { seq: 1, tx: first })
+            .expect("ack");
         assert_eq!(r.view(), &view);
         assert_eq!(r.view(), &rebuilt(&r));
-        assert_ne!(r.view(), r.confirmed(), "the second edit is still only pending");
-        r.receive(ServerMsg::Entry { seq: 2, tx: second }).expect("ack");
+        assert_ne!(
+            r.view(),
+            r.confirmed(),
+            "the second edit is still only pending"
+        );
+        r.receive(ServerMsg::Entry { seq: 2, tx: second })
+            .expect("ack");
         assert_eq!(r.view(), &view);
         assert_eq!(r.view(), r.confirmed());
         assert_eq!(r.status(), SaveStatus::Saved);
@@ -734,34 +909,72 @@ mod view_tests {
         tx.ops = vec![note(100, "the server's")];
         r.receive(ServerMsg::Entry { seq: 1, tx }).expect("ack");
         assert_eq!(r.view(), r.confirmed());
-        assert!(matches!(r.view().live(RecordId(100)), Some(Record::Callout(c)) if c.text == "the server's"));
+        assert!(
+            matches!(r.view().live(RecordId(100)), Some(Record::Callout(c)) if c.text == "the server's")
+        );
     }
 
     #[test]
     fn a_peers_entry_reaches_the_view_with_and_without_pending_work() {
-        let peer = |cseq: u64, ops: Vec<Op>| Tx { client: ClientId(9), cseq, kind: TxKind::Edit, ops };
+        let peer = |cseq: u64, ops: Vec<Op>| Tx {
+            client: ClientId(9),
+            cseq,
+            kind: TxKind::Edit,
+            ops,
+        };
         let mut r = replica(7);
         r.connect();
         // Nothing pending: the view is the confirmed state.
-        r.receive(ServerMsg::Entry { seq: 1, tx: peer(0, vec![note(200, "theirs")]) }).expect("entry");
+        r.receive(ServerMsg::Entry {
+            seq: 1,
+            tx: peer(0, vec![note(200, "theirs")]),
+        })
+        .expect("entry");
         assert_eq!(r.view(), r.confirmed());
         assert!(r.view().live(RecordId(200)).is_some());
         // Pending work on top: the peer's write is under it, and the pending edit wins the view.
         r.edit(vec![text(200, "mine, pending")]).expect("edit");
-        r.receive(ServerMsg::Entry { seq: 2, tx: peer(1, vec![text(200, "theirs again"), note(201, "new")]) }).expect("entry");
+        r.receive(ServerMsg::Entry {
+            seq: 2,
+            tx: peer(1, vec![text(200, "theirs again"), note(201, "new")]),
+        })
+        .expect("entry");
         assert_eq!(r.view(), &rebuilt(&r));
-        assert!(matches!(r.view().live(RecordId(200)), Some(Record::Callout(c)) if c.text == "mine, pending"));
+        assert!(
+            matches!(r.view().live(RecordId(200)), Some(Record::Callout(c)) if c.text == "mine, pending")
+        );
         assert!(r.view().live(RecordId(201)).is_some());
-        assert!(matches!(r.confirmed().live(RecordId(200)), Some(Record::Callout(c)) if c.text == "theirs again"));
+        assert!(
+            matches!(r.confirmed().live(RecordId(200)), Some(Record::Callout(c)) if c.text == "theirs again")
+        );
     }
 
     #[test]
     fn a_peers_delete_under_a_pending_edit_drops_that_edit_from_the_view() {
         let mut r = replica(7);
         r.connect();
-        r.receive(ServerMsg::Entry { seq: 1, tx: Tx { client: ClientId(9), cseq: 0, kind: TxKind::Edit, ops: vec![note(200, "theirs")] } }).expect("entry");
-        r.edit(vec![note(300, "mine"), text(200, "mine")]).expect("edit");
-        r.receive(ServerMsg::Entry { seq: 2, tx: Tx { client: ClientId(9), cseq: 1, kind: TxKind::Edit, ops: vec![Op::Delete { id: RecordId(200) }] } }).expect("entry");
+        r.receive(ServerMsg::Entry {
+            seq: 1,
+            tx: Tx {
+                client: ClientId(9),
+                cseq: 0,
+                kind: TxKind::Edit,
+                ops: vec![note(200, "theirs")],
+            },
+        })
+        .expect("entry");
+        r.edit(vec![note(300, "mine"), text(200, "mine")])
+            .expect("edit");
+        r.receive(ServerMsg::Entry {
+            seq: 2,
+            tx: Tx {
+                client: ClientId(9),
+                cseq: 1,
+                kind: TxKind::Edit,
+                ops: vec![Op::Delete { id: RecordId(200) }],
+            },
+        })
+        .expect("entry");
         assert_eq!(r.view(), &rebuilt(&r));
         assert!(r.view().live(RecordId(200)).is_none());
         assert!(r.view_is_rebuilt());
@@ -823,7 +1036,11 @@ mod drop_history_tests {
             }),
         }];
         for (i, slot) in slots.into_iter().enumerate() {
-            let pid = if i == 0 { LIVE_PLAYER } else { RecordId(600 + i as u128) };
+            let pid = if i == 0 {
+                LIVE_PLAYER
+            } else {
+                RecordId(600 + i as u128)
+            };
             init.push(Op::Create {
                 id: pid,
                 record: Record::PlayerState(PlayerState {
@@ -861,19 +1078,33 @@ mod drop_history_tests {
     fn drops_undo_and_redo_for_target_live_entities_while_keeping_ink_and_real_scene() {
         let mut r = replica_with_live();
         // 1. Real scene edit (must survive)
-        r.edit(vec![callout(REAL_INK, REAL_SCENE, "plan")]).expect("real ink");
+        r.edit(vec![callout(REAL_INK, REAL_SCENE, "plan")])
+            .expect("real ink");
         // 2. Live ink edit (must survive per D1)
-        r.edit(vec![callout(LIVE_INK, LIVE_SCENE, "live note")]).expect("live ink");
+        r.edit(vec![callout(LIVE_INK, LIVE_SCENE, "live note")])
+            .expect("live ink");
         // 3. Pause entity edits: SceneClock + PlayerState + SceneState + Wave + ObjectiveState
         r.edit(vec![
-            Op::Set { id: LIVE_SCENE, value: FieldValue::SceneClock(Some(600)) },
-            Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPlaced(true) },
-            Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPos(WorldPos { x: 100, y: 200 }) },
+            Op::Set {
+                id: LIVE_SCENE,
+                value: FieldValue::SceneClock(Some(600)),
+            },
+            Op::Set {
+                id: LIVE_PLAYER,
+                value: FieldValue::PlayerPlaced(true),
+            },
+            Op::Set {
+                id: LIVE_PLAYER,
+                value: FieldValue::PlayerPos(WorldPos { x: 100, y: 200 }),
+            },
         ])
         .expect("move hero");
         r.edit(vec![Op::Create {
             id: LIVE_STATE,
-            record: Record::SceneState(SceneState { scene: LIVE_SCENE, more: Default::default() }),
+            record: Record::SceneState(SceneState {
+                scene: LIVE_SCENE,
+                more: Default::default(),
+            }),
         }])
         .expect("scene state");
         r.edit(vec![Op::Create {
@@ -905,9 +1136,18 @@ mod drop_history_tests {
 
         // Silent clear + drop_history_for live entity ids (not LIVE_INK, not REAL_INK).
         r.edit_silent(vec![
-            Op::Set { id: LIVE_SCENE, value: FieldValue::SceneClock(None) },
-            Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPlaced(false) },
-            Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPos(WorldPos { x: 0, y: 0 }) },
+            Op::Set {
+                id: LIVE_SCENE,
+                value: FieldValue::SceneClock(None),
+            },
+            Op::Set {
+                id: LIVE_PLAYER,
+                value: FieldValue::PlayerPlaced(false),
+            },
+            Op::Set {
+                id: LIVE_PLAYER,
+                value: FieldValue::PlayerPos(WorldPos { x: 0, y: 0 }),
+            },
             Op::Delete { id: LIVE_STATE },
         ])
         .expect("clear");
@@ -920,7 +1160,13 @@ mod drop_history_tests {
         r.undo().expect("undo live ink");
         assert!(r.view().live(LIVE_INK).is_none());
         assert!(r.view().live(REAL_INK).is_some());
-        assert_eq!(r.view().live(LIVE_SCENE).map(|rec| match rec { Record::Scene(s) => s.clock, _ => unreachable!() }), Some(None));
+        assert_eq!(
+            r.view().live(LIVE_SCENE).map(|rec| match rec {
+                Record::Scene(s) => s.clock,
+                _ => unreachable!(),
+            }),
+            Some(None)
+        );
 
         // Second undo removes REAL_INK; nothing left after.
         r.undo().expect("undo real ink");
@@ -931,7 +1177,11 @@ mod drop_history_tests {
     #[test]
     fn empty_targets_is_a_noop_and_pruned_stacks_persist_through_state_roundtrip() {
         let mut r = replica_with_live();
-        r.edit(vec![Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerSouls(Some(5000)) }]).expect("souls");
+        r.edit(vec![Op::Set {
+            id: LIVE_PLAYER,
+            value: FieldValue::PlayerSouls(Some(5000)),
+        }])
+        .expect("souls");
         r.drop_history_for(&[]);
         assert!(r.can_undo());
         r.drop_history_for(&[LIVE_PLAYER]);
@@ -945,13 +1195,28 @@ mod drop_history_tests {
     fn take_undo_for_removes_matching_entry_and_returns_inverse() {
         let mut r = replica_with_live();
         let c_silent = r.next_cseq();
-        r.edit_silent(vec![Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerSouls(Some(1000)) }]).expect("silent");
-        assert!(r.take_undo_for(c_silent).is_none(), "edit_silent never creates an undo entry");
+        r.edit_silent(vec![Op::Set {
+            id: LIVE_PLAYER,
+            value: FieldValue::PlayerSouls(Some(1000)),
+        }])
+        .expect("silent");
+        assert!(
+            r.take_undo_for(c_silent).is_none(),
+            "edit_silent never creates an undo entry"
+        );
 
         let c0 = r.next_cseq();
-        r.edit(vec![Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerSouls(Some(5000)) }]).expect("c0");
+        r.edit(vec![Op::Set {
+            id: LIVE_PLAYER,
+            value: FieldValue::PlayerSouls(Some(5000)),
+        }])
+        .expect("c0");
         let c1 = r.next_cseq();
-        r.edit(vec![Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerSouls(Some(9000)) }]).expect("c1");
+        r.edit(vec![Op::Set {
+            id: LIVE_PLAYER,
+            value: FieldValue::PlayerSouls(Some(9000)),
+        }])
+        .expect("c1");
 
         // Taking the older entry returns its inverse and leaves the newer entry on the undo stack.
         let inv0 = r.take_undo_for(c0).expect("c0 inverse");
@@ -983,7 +1248,11 @@ mod drop_history_tests {
         let mut r = replica_with_live();
         // Confirm the live layer init tx so LIVE_SCENE & LIVE_PLAYER exist in `confirmed`.
         let init_tx = r.pending().next().expect("init pending").clone();
-        r.receive(ServerMsg::Entry { seq: 1, tx: init_tx }).expect("confirm init");
+        r.receive(ServerMsg::Entry {
+            seq: 1,
+            tx: init_tx,
+        })
+        .expect("confirm init");
         r.connect();
         // Peer A (client 99) moves LIVE_PLAYER to (200, 200) and stamps clock = 20 first.
         let peer_tx = Tx {
@@ -996,8 +1265,14 @@ mod drop_history_tests {
                     expect: FieldValue::SceneClock(None),
                     value: FieldValue::SceneClock(Some(20)),
                 },
-                Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPlaced(true) },
-                Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPos(WorldPos { x: 200, y: 200 }) },
+                Op::Set {
+                    id: LIVE_PLAYER,
+                    value: FieldValue::PlayerPlaced(true),
+                },
+                Op::Set {
+                    id: LIVE_PLAYER,
+                    value: FieldValue::PlayerPos(WorldPos { x: 200, y: 200 }),
+                },
             ],
         };
         // Local client B concurrently tries clock = 60 and moves LIVE_PLAYER to (600, 600).
@@ -1009,20 +1284,36 @@ mod drop_history_tests {
                     expect: FieldValue::SceneClock(None),
                     value: FieldValue::SceneClock(Some(60)),
                 },
-                Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPlaced(true) },
-                Op::Set { id: LIVE_PLAYER, value: FieldValue::PlayerPos(WorldPos { x: 600, y: 600 }) },
+                Op::Set {
+                    id: LIVE_PLAYER,
+                    value: FieldValue::PlayerPlaced(true),
+                },
+                Op::Set {
+                    id: LIVE_PLAYER,
+                    value: FieldValue::PlayerPos(WorldPos { x: 600, y: 600 }),
+                },
             ])
             .expect("own edit")
             .expect("submit");
-        let ClientMsg::Submit(own_tx) = own_msg else { panic!("expected Submit") };
+        let ClientMsg::Submit(own_tx) = own_msg else {
+            panic!("expected Submit")
+        };
 
-        r.receive(ServerMsg::Entry { seq: 2, tx: peer_tx }).expect("peer entry");
-        r.receive(ServerMsg::Entry { seq: 3, tx: own_tx }).expect("own entry");
+        r.receive(ServerMsg::Entry {
+            seq: 2,
+            tx: peer_tx,
+        })
+        .expect("peer entry");
+        r.receive(ServerMsg::Entry { seq: 3, tx: own_tx })
+            .expect("own entry");
 
         // Confirmed clock is 20 (peer won). Server-applied inverse restores ONLY pos (600->200),
         // NOT placed (already true) and NOT SceneClock (SetIf skipped).
         assert_eq!(
-            r.confirmed().live(LIVE_SCENE).map(|rec| match rec { Record::Scene(s) => s.clock, _ => unreachable!() }),
+            r.confirmed().live(LIVE_SCENE).map(|rec| match rec {
+                Record::Scene(s) => s.clock,
+                _ => unreachable!(),
+            }),
             Some(Some(20))
         );
         let confirmed_inv = r.take_confirmed_inverse(cseq).expect("confirmed inverse");

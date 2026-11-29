@@ -33,7 +33,11 @@ impl NoFolder {
 }
 
 /// The folder to list: `chosen` while it's a folder, else what `locate` finds, if it's made.
-pub fn resolve<E>(chosen: Option<&Path>, locate: impl FnOnce() -> Result<PathBuf, E>, code: impl FnOnce(E) -> &'static str) -> Result<PathBuf, NoFolder> {
+pub fn resolve<E>(
+    chosen: Option<&Path>,
+    locate: impl FnOnce() -> Result<PathBuf, E>,
+    code: impl FnOnce(E) -> &'static str,
+) -> Result<PathBuf, NoFolder> {
     if let Some(c) = chosen.filter(|c| c.is_dir()) {
         return Ok(c.to_owned());
     }
@@ -53,7 +57,9 @@ pub fn load(config: &Path) -> Option<PathBuf> {
 
 /// Keep `dir` as the chosen folder (written whole, then renamed in).
 pub fn save(config: &Path, dir: &Path) -> std::io::Result<()> {
-    let s = dir.to_str().ok_or_else(|| std::io::Error::other("not unicode"))?;
+    let s = dir
+        .to_str()
+        .ok_or_else(|| std::io::Error::other("not unicode"))?;
     std::fs::create_dir_all(config)?;
     let tmp = config.join(format!("{CHOSEN_FILE}.tmp"));
     std::fs::write(&tmp, s)?;
@@ -77,15 +83,31 @@ mod tests {
         // Gone (an unplugged drive): back to Deadlock's own.
         let steam = t.path().join("replays");
         std::fs::create_dir(&steam).expect("mkdir");
-        assert_eq!(resolve(Some(&t.path().join("gone")), || Ok::<_, &str>(steam.clone()), |e| e), Ok(steam.clone()));
-        assert_eq!(resolve(None, || Ok::<_, &str>(steam.clone()), |e| e), Ok(steam));
+        assert_eq!(
+            resolve(
+                Some(&t.path().join("gone")),
+                || Ok::<_, &str>(steam.clone()),
+                |e| e
+            ),
+            Ok(steam.clone())
+        );
+        assert_eq!(
+            resolve(None, || Ok::<_, &str>(steam.clone()), |e| e),
+            Ok(steam)
+        );
     }
 
     #[test]
     fn no_folder_says_why_without_a_path() {
         let t = tempfile::tempdir().expect("tempdir");
-        assert_eq!(resolve(None, || Ok::<_, &str>(t.path().join("not-made")), |e| e), Err(NoFolder::NotYet));
-        assert_eq!(resolve(None, || Err::<PathBuf, _>("no_steam"), |e| e), Err(NoFolder::Missing("no_steam")));
+        assert_eq!(
+            resolve(None, || Ok::<_, &str>(t.path().join("not-made")), |e| e),
+            Err(NoFolder::NotYet)
+        );
+        assert_eq!(
+            resolve(None, || Err::<PathBuf, _>("no_steam"), |e| e),
+            Err(NoFolder::Missing("no_steam"))
+        );
         assert_eq!(NoFolder::Missing("no_steam").code(), "not_found");
         assert_eq!(NoFolder::NotYet.reason(), "no_folder_yet");
     }

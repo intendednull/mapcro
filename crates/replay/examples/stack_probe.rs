@@ -32,10 +32,15 @@ fn main() {
         .run_to_end_filtered(&classes, |ctx| {
             let tick = ctx.tick();
             let ents = ctx.entities();
-            let Some(ps) = ctx.serializers().get(PAWN) else { return };
+            let Some(ps) = ctx.serializers().get(PAWN) else {
+                return;
+            };
             let hk = ps.resolve_field_key("m_CCitadelHeroComponent.m_spawnedHero.m_nHeroID");
             let hero = |h: Option<u32>| {
-                h.and_then(|h| ents.get_by_handle(h)).filter(|e| e.class_name.as_ref() == PAWN).map(|e| e.get_i64(hk) as u32).filter(|id| *id != 0)
+                h.and_then(|h| ents.get_by_handle(h))
+                    .filter(|e| e.class_name.as_ref() == PAWN)
+                    .map(|e| e.get_i64(hk) as u32)
+                    .filter(|id| *id != 0)
             };
             for ch in mods.update(ctx) {
                 let serial = ch.entry.serial_number.unwrap_or(0);
@@ -85,6 +90,9 @@ fn main() {
             continue;
         }
         let minutes: Vec<(i32, i32)> = g.minutes.into_iter().filter(|(_, s)| *s > 0).collect();
-        println!("{}", serde_json::json!({"side": side, "hero": hero, "id": id, "ability": g.ability, "applied": g.applied, "max_stack": g.max_stack, "max_max": g.max_max, "minutes": minutes}));
+        println!(
+            "{}",
+            serde_json::json!({"side": side, "hero": hero, "id": id, "ability": g.ability, "applied": g.applied, "max_stack": g.max_stack, "max_max": g.max_max, "minutes": minutes})
+        );
     }
 }

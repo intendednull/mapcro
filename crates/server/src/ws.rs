@@ -4,12 +4,12 @@
 use crate::AppState;
 use crate::auth::{self, Credential, Denied, RoomKind};
 use crate::links;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use crate::room::{Out, RoomCmd};
 use axum::extract::State;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
-use crate::room::{Out, RoomCmd};
 use mapcro_engine::wire::{CloseReason, WireIn, WireOut};
 use std::time::Duration;
 
@@ -59,7 +59,10 @@ pub async fn upgrade(
     ws: WebSocketUpgrade,
 ) -> Response {
     // Cross-site WebSocket hijacking: browsers always send Origin on upgrades; refuse others.
-    let origin = headers.get("origin").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let origin = headers
+        .get("origin")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     if !app.config.allowed_origins.iter().any(|o| o == origin) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
     }
@@ -68,25 +71,29 @@ pub async fn upgrade(
         let mut m = app.sockets.lock().unwrap_or_else(|e| e.into_inner());
         let n = m.entry(ip).or_insert(0);
         if *n >= MAX_SOCKETS_PER_IP {
-            crate::metrics::get().ws_closes.inc((crate::metrics::WsEnd::TooMany,));
+            crate::metrics::get()
+                .ws_closes
+                .inc((crate::metrics::WsEnd::TooMany,));
             return (StatusCode::TOO_MANY_REQUESTS, "too many connections").into_response();
         }
         *n += 1;
     }
     let slot = IpSlot(app.clone(), ip);
     crate::metrics::users::saw(ip);
-    ws.max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME).on_upgrade(move |socket| async move {
-        let m = crate::metrics::get();
-        m.ws_opens.inc(());
-        m.connections_open.add((), 1.0);
-        let end = session(app, socket).await;
-        m.connections_open.add((), -1.0);
-        m.ws_closes.inc((end.into(),));
-        if end == Some(CloseReason::Outdated) {
-            m.outdated_reloads.inc(());
-        }
-        drop(slot);
-    })
+    ws.max_message_size(MAX_FRAME)
+        .max_frame_size(MAX_FRAME)
+        .on_upgrade(move |socket| async move {
+            let m = crate::metrics::get();
+            m.ws_opens.inc(());
+            m.connections_open.add((), 1.0);
+            let end = session(app, socket).await;
+            m.connections_open.add((), -1.0);
+            m.ws_closes.inc((end.into(),));
+            if end == Some(CloseReason::Outdated) {
+                m.outdated_reloads.inc(());
+            }
+            drop(slot);
+        })
 }
 
 /// Stream log entries `from..=to` page by page from storage, each sent before the next is
@@ -105,17 +112,24 @@ async fn catch_up(
     let mut next = from;
     while next <= to {
         crate::room::pause("catchup").await;
-        let page = store.entry_frames(board.to_owned(), next, to, CATCH_UP_PAGE_BYTES).await.map_err(|e| match e {
-            // Compacted since the range was queued: the client reconnects and is rebased.
-            crate::store::StoreError::Compacted => {
-                tracing::info!(board, from = next, "catch-up overtaken by compaction; client will be rebased");
-                Some(CloseReason::TooSlow)
-            }
-            e => {
-                tracing::error!(board, error = %e, "catch-up read failed");
-                Some(CloseReason::StorageFailure)
-            }
-        })?;
+        let page = store
+            .entry_frames(board.to_owned(), next, to, CATCH_UP_PAGE_BYTES)
+            .await
+            .map_err(|e| match e {
+                // Compacted since the range was queued: the client reconnects and is rebased.
+                crate::store::StoreError::Compacted => {
+                    tracing::info!(
+                        board,
+                        from = next,
+                        "catch-up overtaken by compaction; client will be rebased"
+                    );
+                    Some(CloseReason::TooSlow)
+                }
+                e => {
+                    tracing::error!(board, error = %e, "catch-up read failed");
+                    Some(CloseReason::StorageFailure)
+                }
+            })?;
         if page.is_empty() {
             return Err(Some(CloseReason::StorageFailure)); // the log is shorter than the hello said
         }
@@ -152,21 +166,36 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
         Ok(None | Some(Err(_))) => return None,
         Ok(Some(Ok(_))) => return send_closed(&mut socket, CloseReason::Unauthorized).await,
     };
-    let Ok(WireIn::Auth { board, token, known_seq, build, via }) = serde_json::from_str::<WireIn>(&first) else {
+    let Ok(WireIn::Auth {
+        board,
+        token,
+        known_seq,
+        build,
+        via,
+    }) = serde_json::from_str::<WireIn>(&first)
+    else {
         return send_closed(&mut socket, CloseReason::Unauthorized).await;
     };
     // A tab from before a deploy reads this build's messages wrong: tell it to reload.
-    if build.as_deref().is_some_and(|b| b != mapcro_schema::BUILD_ID) {
+    if build
+        .as_deref()
+        .is_some_and(|b| b != mapcro_schema::BUILD_ID)
+    {
         return send_closed(&mut socket, CloseReason::Outdated).await;
     }
     // Through a session only a board opens (sessions spec §3.6); a link alone opens its own room.
     let kind = via.is_some().then_some(RoomKind::Board);
-    let Some(cred) = links::plausible_board_id(&board).then(|| Credential::from_auth(token, via)).flatten() else {
+    let Some(cred) = links::plausible_board_id(&board)
+        .then(|| Credential::from_auth(token, via))
+        .flatten()
+    else {
         return send_closed(&mut socket, CloseReason::Unauthorized).await;
     };
     let access = match auth::resolve(&app, &board, kind, &cred).await {
         Ok(a) => a,
-        Err(Denied::Missing | Denied::Refused) => return send_closed(&mut socket, CloseReason::Unauthorized).await,
+        Err(Denied::Missing | Denied::Refused) => {
+            return send_closed(&mut socket, CloseReason::Unauthorized).await;
+        }
         Err(Denied::Unavailable) => return send_closed(&mut socket, CloseReason::Busy).await,
         Err(Denied::Storage(e)) => {
             tracing::error!(error = %e, "link lookup failed");
@@ -176,9 +205,21 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
     let role = access.role;
 
     // 2. Join the room.
-    let (room, joined) = match app.rooms.join(&board, access.link_hash.clone(), access.via.clone(), role, known_seq.is_none()).await {
+    let (room, joined) = match app
+        .rooms
+        .join(
+            &board,
+            access.link_hash.clone(),
+            access.via.clone(),
+            role,
+            known_seq.is_none(),
+        )
+        .await
+    {
         Ok(j) => j,
-        Err(crate::room::RoomError::Busy) => return send_closed(&mut socket, CloseReason::Busy).await,
+        Err(crate::room::RoomError::Busy) => {
+            return send_closed(&mut socket, CloseReason::Busy).await;
+        }
         Err(e) => {
             tracing::error!(board, error = %e, "room failed to open");
             return send_closed(&mut socket, CloseReason::StorageFailure).await;
@@ -217,11 +258,19 @@ async fn session(app: AppState, mut socket: WebSocket) -> Option<CloseReason> {
         Some((doc, seq)) => {
             let kib = (2 * doc.len() / 1024 + 1).min(BASE_SENDS_KIB) as u32;
             permit = app.base_sends.clone().acquire_many_owned(kib).await.ok();
-            Message::Text(crate::store::ready_frame(role, &doc, seq, conn.0, head, access.kind).into())
+            Message::Text(
+                crate::store::ready_frame(role, &doc, seq, conn.0, head, access.kind).into(),
+            )
         }
         None => {
             permit = None;
-            frame(&WireOut::Ready { role, base: None, peer: conn.0, head: Some(head), kind: Some(access.kind) })
+            frame(&WireOut::Ready {
+                role,
+                base: None,
+                peer: conn.0,
+                head: Some(head),
+                kind: Some(access.kind),
+            })
         }
     };
     let sent = socket.send(ready).await;

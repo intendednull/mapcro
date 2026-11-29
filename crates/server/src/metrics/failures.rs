@@ -77,7 +77,12 @@ fn push(kind: FailureKind, code: &'static str, message: String) {
         crate::metrics::get().failures_dropped.inc(());
         return;
     }
-    p.push(Failure { t: crate::metrics::snapshot::unix_now(), kind: kind.as_str(), code, message });
+    p.push(Failure {
+        t: crate::metrics::snapshot::unix_now(),
+        kind: kind.as_str(),
+        code,
+        message,
+    });
 }
 
 /// The rows waiting to be written.
@@ -106,7 +111,11 @@ fn scrub_runs(w: &str) -> String {
     let flush = |run: &mut String, out: &mut String| {
         let n = run.chars().count();
         if n >= 8 {
-            out.push_str(if run.chars().all(|c| c.is_ascii_digit()) { "<n>" } else { "<id>" });
+            out.push_str(if run.chars().all(|c| c.is_ascii_digit()) {
+                "<n>"
+            } else {
+                "<id>"
+            });
         } else {
             let mut digits = String::new();
             for c in run.chars().chain(std::iter::once(' ')) {
@@ -114,7 +123,11 @@ fn scrub_runs(w: &str) -> String {
                     digits.push(c);
                     continue;
                 }
-                out.push_str(if digits.len() >= 6 { "<n>" } else { digits.as_str() });
+                out.push_str(if digits.len() >= 6 {
+                    "<n>"
+                } else {
+                    digits.as_str()
+                });
                 digits.clear();
                 if c != ' ' {
                     out.push(c);
@@ -146,10 +159,13 @@ pub fn sanitise(message: &str) -> String {
         .split_whitespace()
         .map(|w| {
             let w: String = w.chars().filter(|c| !c.is_control()).collect();
-            let dotted = w.split('.').filter(|p| !p.is_empty()).count() >= 3 && w.chars().any(|c| c.is_ascii_digit());
+            let dotted = w.split('.').filter(|p| !p.is_empty()).count() >= 3
+                && w.chars().any(|c| c.is_ascii_digit());
             let address = dotted || w.matches(':').count() >= 2;
             let lower = w.to_ascii_lowercase();
-            let locator = ['/', '\\', '@', '?', '=', '&', '%', '~'].iter().any(|c| w.contains(*c))
+            let locator = ['/', '\\', '@', '?', '=', '&', '%', '~']
+                .iter()
+                .any(|c| w.contains(*c))
                 || lower.contains("://")
                 || lower.starts_with("www.")
                 || lower.contains("http")
@@ -173,12 +189,24 @@ mod tests {
 
     #[test]
     fn ids_tokens_and_addresses_are_scrubbed() {
-        assert_eq!(sanitise("replay upload timeout after 4.1 s"), "replay upload timeout after 4.1 s");
+        assert_eq!(
+            sanitise("replay upload timeout after 4.1 s"),
+            "replay upload timeout after 4.1 s"
+        );
         assert_eq!(sanitise("match 61234567 not found"), "match <n> not found");
         assert_eq!(sanitise("match 612345 and 12345"), "match <n> and 12345");
-        assert_eq!(sanitise("board Xk3_9aQ-p0Lm2vB7tZ failed"), "board <id> failed");
-        assert_eq!(sanitise("from 203.0.113.7 and 2001:db8::1"), "from <addr> and <addr>");
-        assert_eq!(sanitise("GET /api/boards/abc/links answered 500"), "GET <path> <id> 500");
+        assert_eq!(
+            sanitise("board Xk3_9aQ-p0Lm2vB7tZ failed"),
+            "board <id> failed"
+        );
+        assert_eq!(
+            sanitise("from 203.0.113.7 and 2001:db8::1"),
+            "from <addr> and <addr>"
+        );
+        assert_eq!(
+            sanitise("GET /api/boards/abc/links answered 500"),
+            "GET <path> <id> 500"
+        );
         assert_eq!(sanitise("x\u{7}y\nz"), "xy z");
         assert_eq!(sanitise(&"a ".repeat(200)).chars().count(), MESSAGE_CHARS);
     }
@@ -190,7 +218,10 @@ mod tests {
         assert_eq!(sanitise("token:abc123def456"), "token:<id>");
         assert_eq!(sanitise("(secret=hunter22)"), "<path>");
         assert_eq!(sanitise("[sk-live_0123]"), "[<id>]");
-        assert_eq!(sanitise("'Bearer' 'eyJhbGciOiJIUzI1NiJ9.e30.abc'"), "'Bearer' <addr>");
+        assert_eq!(
+            sanitise("'Bearer' 'eyJhbGciOiJIUzI1NiJ9.e30.abc'"),
+            "'Bearer' <addr>"
+        );
         // Names: long ones go, short ones can't be told from words.
         assert_eq!(sanitise("player intendednull left"), "player <id> left");
         assert_eq!(sanitise("player Zoë_Player9 left"), "player <id> left");
@@ -212,9 +243,25 @@ mod tests {
     #[test]
     fn parts_keep_our_words_and_scrub_numbers() {
         use Part::*;
-        assert_eq!(compose(&[Word("replay"), Word("upload"), Word("parse_failed"), Word("after"), Dec(4.06), Word("s")]), "replay upload parse_failed after 4.1 s");
-        assert_eq!(compose(&[Word("GET"), Word("/api/boards"), Word("answered"), Int(503)]), "GET /api/boards answered 503");
-        assert_eq!(compose(&[Word("match"), Int(61234567), Dec(1234567.0)]), "match <n> <n>.0");
+        assert_eq!(
+            compose(&[
+                Word("replay"),
+                Word("upload"),
+                Word("parse_failed"),
+                Word("after"),
+                Dec(4.06),
+                Word("s")
+            ]),
+            "replay upload parse_failed after 4.1 s"
+        );
+        assert_eq!(
+            compose(&[Word("GET"), Word("/api/boards"), Word("answered"), Int(503)]),
+            "GET /api/boards answered 503"
+        );
+        assert_eq!(
+            compose(&[Word("match"), Int(61234567), Dec(1234567.0)]),
+            "match <n> <n>.0"
+        );
         assert_eq!(compose(&[Word("x\ny")]), "xy");
     }
 }

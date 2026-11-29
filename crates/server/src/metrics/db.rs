@@ -54,7 +54,8 @@ fn kind_of(s: &str) -> Kind {
 }
 
 fn buckets_json(b: &Option<Buckets>) -> Option<String> {
-    b.as_ref().map(|b| serde_json::to_string(b).unwrap_or_else(|_| "[]".into()))
+    b.as_ref()
+        .map(|b| serde_json::to_string(b).unwrap_or_else(|_| "[]".into()))
 }
 
 fn row_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
@@ -102,13 +103,23 @@ fn upsert(c: &Connection, row: &Row) -> rusqlite::Result<()> {
 
 /// One minute's snapshot: its rows, the failures since the last, the user counts; then the
 /// rollup and retention. One transaction.
-pub fn write(c: &mut Connection, rows: &[Row], failures: &[Failure], users: &[(i64, u64)], build: &str, now: i64) -> rusqlite::Result<()> {
+pub fn write(
+    c: &mut Connection,
+    rows: &[Row],
+    failures: &[Failure],
+    users: &[(i64, u64)],
+    build: &str,
+    now: i64,
+) -> rusqlite::Result<()> {
     let t = c.transaction()?;
     for r in rows {
         upsert(&t, r)?;
     }
     for f in failures {
-        t.execute("INSERT INTO failures (t, kind, code, build, message) VALUES (?1, ?2, ?3, ?4, ?5)", params![f.t, f.kind, f.code, build, f.message])?;
+        t.execute(
+            "INSERT INTO failures (t, kind, code, build, message) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![f.t, f.kind, f.code, build, f.message],
+        )?;
     }
     for (day, n) in users {
         t.execute(
@@ -126,7 +137,9 @@ pub fn write(c: &mut Connection, rows: &[Row], failures: &[Failure], users: &[(i
 pub fn rollup(c: &Connection, now: i64) -> rusqlite::Result<usize> {
     let cutoff = (now - MINUTES_KEPT_S).div_euclid(HOUR) * HOUR;
     let old: Vec<Row> = c
-        .prepare(&format!("SELECT {COLUMNS} FROM metric_rows WHERE res = ?1 AND t < ?2 ORDER BY t"))?
+        .prepare(&format!(
+            "SELECT {COLUMNS} FROM metric_rows WHERE res = ?1 AND t < ?2 ORDER BY t"
+        ))?
         .query_map(params![MINUTE, cutoff], row_from)?
         .collect::<Result<_, _>>()?;
     let mut hours: std::collections::BTreeMap<(i64, String, String), Row> = Default::default();
@@ -135,25 +148,41 @@ pub fn rollup(c: &Connection, now: i64) -> rusqlite::Result<usize> {
         hours
             .entry((hour, r.name.clone(), r.labels.clone()))
             .and_modify(|h| h.merge(r))
-            .or_insert_with(|| Row { res: HOUR, t: hour, ..r.clone() });
+            .or_insert_with(|| Row {
+                res: HOUR,
+                t: hour,
+                ..r.clone()
+            });
     }
     for h in hours.values() {
         upsert(c, h)?;
     }
-    c.execute("DELETE FROM metric_rows WHERE res = ?1 AND t < ?2", params![MINUTE, cutoff])?;
+    c.execute(
+        "DELETE FROM metric_rows WHERE res = ?1 AND t < ?2",
+        params![MINUTE, cutoff],
+    )?;
     Ok(old.len())
 }
 
 /// Hourly rows past 400 days, failures past 30 days or the newest 1,000, and user counts past
 /// 400 days go.
 pub fn retain(c: &Connection, now: i64) -> rusqlite::Result<()> {
-    c.execute("DELETE FROM metric_rows WHERE res = ?1 AND t < ?2", params![HOUR, now - HOURS_KEPT_S])?;
-    c.execute("DELETE FROM failures WHERE t < ?1", params![now - FAILURES_KEPT_S])?;
+    c.execute(
+        "DELETE FROM metric_rows WHERE res = ?1 AND t < ?2",
+        params![HOUR, now - HOURS_KEPT_S],
+    )?;
+    c.execute(
+        "DELETE FROM failures WHERE t < ?1",
+        params![now - FAILURES_KEPT_S],
+    )?;
     c.execute(
         "DELETE FROM failures WHERE id <= (SELECT id FROM failures ORDER BY id DESC LIMIT 1 OFFSET ?1)",
         params![FAILURES_KEPT],
     )?;
-    c.execute("DELETE FROM daily_users WHERE day < ?1", params![(now - HOURS_KEPT_S).div_euclid(86_400)])?;
+    c.execute(
+        "DELETE FROM daily_users WHERE day < ?1",
+        params![(now - HOURS_KEPT_S).div_euclid(86_400)],
+    )?;
     Ok(())
 }
 
@@ -161,14 +190,18 @@ pub fn retain(c: &Connection, now: i64) -> rusqlite::Result<()> {
 
 /// Rows of `name` in `[since, until)`, minutes where there are any and hours before them.
 pub fn rows(c: &Connection, name: &str, since: i64, until: i64) -> rusqlite::Result<Vec<Row>> {
-    c.prepare(&format!("SELECT {COLUMNS} FROM metric_rows WHERE name = ?1 AND t >= ?2 AND t < ?3 ORDER BY t, res"))?
-        .query_map(params![name, since, until], row_from)?
-        .collect()
+    c.prepare(&format!(
+        "SELECT {COLUMNS} FROM metric_rows WHERE name = ?1 AND t >= ?2 AND t < ?3 ORDER BY t, res"
+    ))?
+    .query_map(params![name, since, until], row_from)?
+    .collect()
 }
 
 /// Every metric name with rows.
 pub fn names(c: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
-    c.prepare("SELECT DISTINCT name, kind FROM metric_rows ORDER BY name")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+    c.prepare("SELECT DISTINCT name, kind FROM metric_rows ORDER BY name")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
 }
 
 pub struct FailureRow {
@@ -180,14 +213,30 @@ pub struct FailureRow {
 }
 
 pub fn failures(c: &Connection, since: i64, until: i64) -> rusqlite::Result<Vec<FailureRow>> {
-    c.prepare("SELECT t, kind, code, build, message FROM failures WHERE t >= ?1 AND t < ?2 ORDER BY t")?
-        .query_map(params![since, until], |r| Ok(FailureRow { t: r.get(0)?, kind: r.get(1)?, code: r.get(2)?, build: r.get(3)?, message: r.get(4)? }))?
-        .collect()
+    c.prepare(
+        "SELECT t, kind, code, build, message FROM failures WHERE t >= ?1 AND t < ?2 ORDER BY t",
+    )?
+    .query_map(params![since, until], |r| {
+        Ok(FailureRow {
+            t: r.get(0)?,
+            kind: r.get(1)?,
+            code: r.get(2)?,
+            build: r.get(3)?,
+            message: r.get(4)?,
+        })
+    })?
+    .collect()
 }
 
-pub fn daily_users(c: &Connection, since_day: i64, until_day: i64) -> rusqlite::Result<Vec<(i64, i64)>> {
+pub fn daily_users(
+    c: &Connection,
+    since_day: i64,
+    until_day: i64,
+) -> rusqlite::Result<Vec<(i64, i64)>> {
     c.prepare("SELECT day, users FROM daily_users WHERE day >= ?1 AND day < ?2 ORDER BY day")?
-        .query_map(params![since_day, until_day], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(params![since_day, until_day], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
         .collect()
 }
 
@@ -202,11 +251,29 @@ mod tests {
     }
 
     fn counter(t: i64, v: f64) -> Row {
-        Row { res: MINUTE, t, name: "c".into(), labels: "k=a".into(), kind: Kind::Counter, value: v, sum: None, n: None, max: None, buckets: None }
+        Row {
+            res: MINUTE,
+            t,
+            name: "c".into(),
+            labels: "k=a".into(),
+            kind: Kind::Counter,
+            value: v,
+            sum: None,
+            n: None,
+            max: None,
+            buckets: None,
+        }
     }
 
     fn all(c: &Connection) -> Vec<Row> {
-        c.prepare(&format!("SELECT {COLUMNS} FROM metric_rows ORDER BY res, t")).expect("q").query_map([], row_from).expect("q").collect::<Result<_, _>>().expect("rows")
+        c.prepare(&format!(
+            "SELECT {COLUMNS} FROM metric_rows ORDER BY res, t"
+        ))
+        .expect("q")
+        .query_map([], row_from)
+        .expect("q")
+        .collect::<Result<_, _>>()
+        .expect("rows")
     }
 
     #[test]
@@ -225,30 +292,71 @@ mod tests {
         let day = 86_400;
         let now = 500 * day;
         let old_hour = now - 8 * day; // on an hour boundary
-        let mut rows = vec![counter(old_hour, 1.0), counter(old_hour + 60, 2.0), counter(old_hour + 3540, 4.0), counter(old_hour + 3600, 8.0)];
-        let g = |t, v: f64, max| Row { name: "g".into(), labels: String::new(), kind: Kind::Gauge, value: v, sum: Some(v), n: Some(1), max: Some(max), ..counter(t, 0.0) };
+        let mut rows = vec![
+            counter(old_hour, 1.0),
+            counter(old_hour + 60, 2.0),
+            counter(old_hour + 3540, 4.0),
+            counter(old_hour + 3600, 8.0),
+        ];
+        let g = |t, v: f64, max| Row {
+            name: "g".into(),
+            labels: String::new(),
+            kind: Kind::Gauge,
+            value: v,
+            sum: Some(v),
+            n: Some(1),
+            max: Some(max),
+            ..counter(t, 0.0)
+        };
         rows.push(g(old_hour, 2.0, 2.0));
         rows.push(g(old_hour + 60, 4.0, 10.0));
         rows.push(counter(now - 60, 16.0)); // recent: stays a minute
-        rows.push(Row { res: HOUR, ..counter(now - 401 * day, 1.0) }); // past 400 days
-        rows.push(Row { res: HOUR, ..counter(now - 399 * day, 1.0) });
+        rows.push(Row {
+            res: HOUR,
+            ..counter(now - 401 * day, 1.0)
+        }); // past 400 days
+        rows.push(Row {
+            res: HOUR,
+            ..counter(now - 399 * day, 1.0)
+        });
         write(&mut c, &rows, &[], &[], "b", now).expect("write");
         let rows = all(&c);
         let minutes: Vec<_> = rows.iter().filter(|r| r.res == MINUTE).collect();
         assert_eq!(minutes.len(), 1, "only the recent minute is left");
         assert_eq!(minutes[0].t, now - 60);
         let hours: Vec<_> = rows.iter().filter(|r| r.res == HOUR).collect();
-        let c_hours: Vec<(i64, f64)> = hours.iter().filter(|r| r.name == "c").map(|r| (r.t, r.value)).collect();
-        assert_eq!(c_hours, vec![(now - 399 * day, 1.0), (old_hour, 7.0), (old_hour + 3600, 8.0)], "each hour sums its minutes; the 401-day hour is gone");
+        let c_hours: Vec<(i64, f64)> = hours
+            .iter()
+            .filter(|r| r.name == "c")
+            .map(|r| (r.t, r.value))
+            .collect();
+        assert_eq!(
+            c_hours,
+            vec![
+                (now - 399 * day, 1.0),
+                (old_hour, 7.0),
+                (old_hour + 3600, 8.0)
+            ],
+            "each hour sums its minutes; the 401-day hour is gone"
+        );
         let g_hour = hours.iter().find(|r| r.name == "g").expect("gauge hour");
-        assert_eq!((g_hour.value, g_hour.n, g_hour.max), (3.0, Some(2), Some(10.0)), "a gauge's hour: its mean and its peak");
+        assert_eq!(
+            (g_hour.value, g_hour.n, g_hour.max),
+            (3.0, Some(2), Some(10.0)),
+            "a gauge's hour: its mean and its peak"
+        );
     }
 
     #[test]
     fn failures_keep_the_newest_thousand_within_thirty_days() {
         let mut c = db();
         let now = 100 * 86_400;
-        let f = |t| Failure { t, kind: "http", code: "match", message: "x".into() };
+        let f = |t| Failure {
+            t,
+            kind: "http",
+            code: "match",
+            message: "x".into(),
+        };
         let mut fs: Vec<Failure> = vec![f(now - 31 * 86_400)];
         fs.extend((0..1100).map(|i| f(now - 1000 + i)));
         write(&mut c, &[], &fs, &[], "b", now).expect("write");
@@ -265,6 +373,9 @@ mod tests {
         write(&mut c, &[], &[], &[(10, 5), (11, 1)], "b", 0).expect("write");
         // A restart starts the in-memory set again: a lower count doesn't overwrite the day.
         write(&mut c, &[], &[], &[(11, 0)], "b", 0).expect("write");
-        assert_eq!(daily_users(&c, 0, 100).expect("read"), vec![(10, 5), (11, 1)]);
+        assert_eq!(
+            daily_users(&c, 0, 100).expect("read"),
+            vec![(10, 5), (11, 1)]
+        );
     }
 }

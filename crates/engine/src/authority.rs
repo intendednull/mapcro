@@ -57,7 +57,12 @@ impl Default for Quota {
     /// The server raises the history caps (config.rs) because it stores history compressed and
     /// keeps none of it in memory.
     fn default() -> Quota {
-        Quota { max_log_ops: 20_000, max_log_bytes: 4 * 1024 * 1024, max_clients: 1024, max_rejections: 4096 }
+        Quota {
+            max_log_ops: 20_000,
+            max_log_bytes: 4 * 1024 * 1024,
+            max_clients: 1024,
+            max_rejections: 4096,
+        }
     }
 }
 
@@ -98,7 +103,10 @@ pub enum Outgoing {
     /// host streams it from its log at the client's pace instead of queueing the whole history at
     /// once (security review 2026-11-07, H-A). Every entry in it has already been reported as
     /// `Effect::Logged`, so a durable host has it on disk.
-    CatchUp { from: u64, to: u64 },
+    CatchUp {
+        from: u64,
+        to: u64,
+    },
 }
 
 pub type Outbox = Vec<(ConnId, Outgoing)>;
@@ -109,9 +117,16 @@ pub type Outbox = Vec<(ConnId, Outgoing)>;
 pub enum Effect {
     /// `tx` is log entry `seq`, new. The host appends it to its log.
     Logged { seq: u64, tx: Tx },
-    Rejected { client: ClientId, cseq: u64, reason: Reject },
+    Rejected {
+        client: ClientId,
+        cseq: u64,
+        reason: Reject,
+    },
     /// A client id was claimed for the first time, with this secret hash.
-    ClientRegistered { client: ClientId, secret_hash: [u8; 32] },
+    ClientRegistered {
+        client: ClientId,
+        secret_hash: [u8; 32],
+    },
     /// The client has heard about every rejection below `below`; storage may forget them.
     RejectionsResolved { client: ClientId, below: u64 },
 }
@@ -122,7 +137,9 @@ pub const MAX_REJECTIONS_PER_CLIENT: usize = 256;
 
 /// A transaction's size as stored and sent: its JSON encoding.
 pub fn encoded_len(tx: &Tx) -> usize {
-    serde_json::to_vec(tx).map(|v| v.len()).unwrap_or(usize::MAX)
+    serde_json::to_vec(tx)
+        .map(|v| v.len())
+        .unwrap_or(usize::MAX)
 }
 
 pub fn secret_hash(secret: &str) -> [u8; 32] {
@@ -275,19 +292,35 @@ impl Authority {
     /// Like [`handle`](Self::handle), for a host that stores transactions in another encoding: a
     /// `Submit`'s transaction will take `stored_len` bytes in storage, and that's what counts
     /// against the byte quota. Ignored for other messages.
-    pub fn handle_stored(&mut self, conn: ConnId, msg: ClientMsg, stored_len: usize) -> (Outbox, Vec<Effect>) {
+    pub fn handle_stored(
+        &mut self,
+        conn: ConnId,
+        msg: ClientMsg,
+        stored_len: usize,
+    ) -> (Outbox, Vec<Effect>) {
         self.handle_inner(conn, msg, Some(stored_len))
     }
 
-    fn handle_inner(&mut self, conn: ConnId, msg: ClientMsg, stored_len: Option<usize>) -> (Outbox, Vec<Effect>) {
+    fn handle_inner(
+        &mut self,
+        conn: ConnId,
+        msg: ClientMsg,
+        stored_len: Option<usize>,
+    ) -> (Outbox, Vec<Effect>) {
         let Some(state) = self.conns.get(&conn).copied() else {
             return (Vec::new(), Vec::new()); // message raced a disconnect
         };
         match (state, msg) {
             (Conn::Connecting { role }, ClientMsg::Hello(hello)) => self.hello(conn, role, hello),
-            (Conn::Live { role, client }, ClientMsg::Submit(tx)) => self.submit(conn, role, client, tx, stored_len),
-            (Conn::Connecting { .. }, ClientMsg::Submit(_)) => (self.fatal(conn, "submit before hello"), Vec::new()),
-            (Conn::Live { .. }, ClientMsg::Hello(_)) => (self.fatal(conn, "second hello"), Vec::new()),
+            (Conn::Live { role, client }, ClientMsg::Submit(tx)) => {
+                self.submit(conn, role, client, tx, stored_len)
+            }
+            (Conn::Connecting { .. }, ClientMsg::Submit(_)) => {
+                (self.fatal(conn, "submit before hello"), Vec::new())
+            }
+            (Conn::Live { .. }, ClientMsg::Hello(_)) => {
+                (self.fatal(conn, "second hello"), Vec::new())
+            }
         }
     }
 
@@ -299,7 +332,10 @@ impl Authority {
     fn hello(&mut self, conn: ConnId, role: Role, hello: Hello) -> (Outbox, Vec<Effect>) {
         let len = self.log_len;
         if hello.last_seq > len {
-            return (self.fatal(conn, "client is ahead of the server's log"), Vec::new());
+            return (
+                self.fatal(conn, "client is ahead of the server's log"),
+                Vec::new(),
+            );
         }
         if hello.secret.is_empty() || hello.secret.len() > 128 {
             return (self.fatal(conn, "bad client secret"), Vec::new());
@@ -309,7 +345,10 @@ impl Authority {
         match self.clients.get(&hello.client).and_then(|r| r.secret_hash) {
             Some(known) if known != presented => {
                 // Someone else's id. Refuse; never supersede the real owner's connection.
-                return (self.fatal(conn, "client id belongs to another client"), Vec::new());
+                return (
+                    self.fatal(conn, "client id belongs to another client"),
+                    Vec::new(),
+                );
             }
             Some(_) => {}
             // A view link never edits, so there is nothing to bind its id to: registering it
@@ -317,11 +356,16 @@ impl Authority {
             // review 2026-11-07, H-B). An id someone has registered is still checked above.
             None if role == Role::View => {}
             None => {
-                if !self.clients.contains_key(&hello.client) && self.clients.len() >= self.quota.max_clients {
+                if !self.clients.contains_key(&hello.client)
+                    && self.clients.len() >= self.quota.max_clients
+                {
                     return (self.fatal(conn, "board has too many clients"), Vec::new());
                 }
                 self.clients.entry(hello.client).or_default().secret_hash = Some(presented);
-                effects.push(Effect::ClientRegistered { client: hello.client, secret_hash: presented });
+                effects.push(Effect::ClientRegistered {
+                    client: hello.client,
+                    secret_hash: presented,
+                });
             }
         }
         let mut out: Outbox = Vec::new();
@@ -331,42 +375,83 @@ impl Authority {
             rec.rejected = rec.rejected.split_off(&hello.pending_from);
             if rec.rejected.len() != before {
                 self.rejections -= before - rec.rejected.len();
-                effects.push(Effect::RejectionsResolved { client: hello.client, below: hello.pending_from });
+                effects.push(Effect::RejectionsResolved {
+                    client: hello.client,
+                    below: hello.pending_from,
+                });
             }
-            out.extend(
-                rec.rejected
-                    .iter()
-                    .map(|(cseq, reason)| (conn, Outgoing::Msg(ServerMsg::Rejected { cseq: *cseq, reason: reason.clone() }))),
-            );
+            out.extend(rec.rejected.iter().map(|(cseq, reason)| {
+                (
+                    conn,
+                    Outgoing::Msg(ServerMsg::Rejected {
+                        cseq: *cseq,
+                        reason: reason.clone(),
+                    }),
+                )
+            }));
         }
 
         // One live connection per client: a newer one supersedes the old.
         let stale: Vec<ConnId> = self
             .conns
             .iter()
-            .filter(|(c, s)| **c != conn && matches!(s, Conn::Live { client, .. } if *client == hello.client))
+            .filter(|(c, s)| {
+                **c != conn && matches!(s, Conn::Live { client, .. } if *client == hello.client)
+            })
             .map(|(c, _)| *c)
             .collect();
         for c in stale {
             self.conns.remove(&c);
-            out.push((c, Outgoing::Msg(ServerMsg::Fatal("superseded by a newer connection".into()))));
+            out.push((
+                c,
+                Outgoing::Msg(ServerMsg::Fatal("superseded by a newer connection".into())),
+            ));
         }
 
         if hello.last_seq < self.floor {
             // Its copy is older than what's kept: the board as it is now, and which of its
             // transactions that already holds (spec §9; `freshReload`/rebase in model/sync.qnt).
             let decided_below = self.clients.get(&hello.client).map_or(0, |r| r.next_cseq);
-            out.push((conn, Outgoing::Msg(ServerMsg::Rebase { doc: self.doc.clone(), seq: len, decided_below })));
+            out.push((
+                conn,
+                Outgoing::Msg(ServerMsg::Rebase {
+                    doc: self.doc.clone(),
+                    seq: len,
+                    decided_below,
+                }),
+            ));
         } else if hello.last_seq < len {
-            out.push((conn, Outgoing::CatchUp { from: hello.last_seq + 1, to: len }));
+            out.push((
+                conn,
+                Outgoing::CatchUp {
+                    from: hello.last_seq + 1,
+                    to: len,
+                },
+            ));
         }
-        self.conns.insert(conn, Conn::Live { role, client: hello.client });
+        self.conns.insert(
+            conn,
+            Conn::Live {
+                role,
+                client: hello.client,
+            },
+        );
         (out, effects)
     }
 
-    fn submit(&mut self, conn: ConnId, role: Role, client: ClientId, tx: Tx, stored_len: Option<usize>) -> (Outbox, Vec<Effect>) {
+    fn submit(
+        &mut self,
+        conn: ConnId,
+        role: Role,
+        client: ClientId,
+        tx: Tx,
+        stored_len: Option<usize>,
+    ) -> (Outbox, Vec<Effect>) {
         if tx.client != client {
-            return (self.fatal(conn, "transaction from another client"), Vec::new());
+            return (
+                self.fatal(conn, "transaction from another client"),
+                Vec::new(),
+            );
         }
         // A view link never edits: an honest UI doesn't offer it, so this is abuse. Closing
         // costs nothing durable, where storing a rejection would (security review, H2).
@@ -389,15 +474,23 @@ impl Authority {
             Err(Reject::TxTooLarge)
         } else if let Err(ahead) = self.admit.tx(&tx) {
             Err(ahead)
-        } else if self.log_len - self.floor >= self.quota.max_log_ops as u64 || self.log_bytes.saturating_add(size) > self.quota.max_log_bytes {
+        } else if self.log_len - self.floor >= self.quota.max_log_ops as u64
+            || self.log_bytes.saturating_add(size) > self.quota.max_log_bytes
+        {
             Err(Reject::BoardFull)
         } else if self.storage_full {
             Err(Reject::ServerFull)
         } else {
             apply_tx_admitted(&mut self.doc, &tx, &self.admit).map(|_| ())
         };
-        if result.is_err() && (rec.rejected.len() >= MAX_REJECTIONS_PER_CLIENT || self.rejections >= self.quota.max_rejections) {
-            return (self.fatal(conn, "too many rejected transactions"), Vec::new());
+        if result.is_err()
+            && (rec.rejected.len() >= MAX_REJECTIONS_PER_CLIENT
+                || self.rejections >= self.quota.max_rejections)
+        {
+            return (
+                self.fatal(conn, "too many rejected transactions"),
+                Vec::new(),
+            );
         }
         rec.next_cseq += 1;
         match result {
@@ -409,15 +502,36 @@ impl Authority {
                     .conns
                     .iter()
                     .filter(|(_, s)| matches!(s, Conn::Live { .. }))
-                    .map(|(c, _)| (*c, Outgoing::Msg(ServerMsg::Entry { seq, tx: tx.clone() })))
+                    .map(|(c, _)| {
+                        (
+                            *c,
+                            Outgoing::Msg(ServerMsg::Entry {
+                                seq,
+                                tx: tx.clone(),
+                            }),
+                        )
+                    })
                     .collect();
                 (out, vec![Effect::Logged { seq, tx }])
             }
             Err(reason) => {
                 rec.rejected.insert(tx.cseq, reason.clone());
                 self.rejections += 1;
-                let effect = Effect::Rejected { client, cseq: tx.cseq, reason: reason.clone() };
-                (vec![(conn, Outgoing::Msg(ServerMsg::Rejected { cseq: tx.cseq, reason }))], vec![effect])
+                let effect = Effect::Rejected {
+                    client,
+                    cseq: tx.cseq,
+                    reason: reason.clone(),
+                };
+                (
+                    vec![(
+                        conn,
+                        Outgoing::Msg(ServerMsg::Rejected {
+                            cseq: tx.cseq,
+                            reason,
+                        }),
+                    )],
+                    vec![effect],
+                )
             }
         }
     }
@@ -428,12 +542,20 @@ mod admission_tests {
     //! What a client may submit while a map-state row or record kind is `Ahead` (map-state spec
     //! §4.3). The rest of the authority is covered by the simulation and the server's tests.
     use super::*;
-    use mapcro_schema::{FieldValue, LaneKey, More, MoreValue, Op, Record, RecordId, RowId, SceneState, Status, TxKind, Wave, WorldPos, genesis};
+    use mapcro_schema::{
+        FieldValue, LaneKey, More, MoreValue, Op, Record, RecordId, RowId, SceneState, Status,
+        TxKind, Wave, WorldPos, genesis,
+    };
 
     const CLIENT: ClientId = ClientId(7);
     const CONN: ConnId = ConnId(1);
     /// The reader release: every row and `SceneState` ahead.
-    const AHEAD: Admit = Admit { row: |_| Status::Ahead, scene_state: Status::Ahead, unfit_undo: Status::Ahead, ..Admit::AHEAD };
+    const AHEAD: Admit = Admit {
+        row: |_| Status::Ahead,
+        scene_state: Status::Ahead,
+        unfit_undo: Status::Ahead,
+        ..Admit::AHEAD
+    };
 
     fn board() -> Doc {
         let mut n = 0u128;
@@ -447,11 +569,17 @@ mod admission_tests {
     }
 
     fn player(doc: &Doc) -> RecordId {
-        doc.iter_live().find(|(_, r)| matches!(r, Record::PlayerState(_))).map(|(id, _)| id).expect("player")
+        doc.iter_live()
+            .find(|(_, r)| matches!(r, Record::PlayerState(_)))
+            .map(|(id, _)| id)
+            .expect("player")
     }
 
     fn scene(doc: &Doc) -> RecordId {
-        doc.iter_live().find(|(_, r)| matches!(r, Record::Scene(_))).map(|(id, _)| id).expect("scene")
+        doc.iter_live()
+            .find(|(_, r)| matches!(r, Record::Scene(_)))
+            .map(|(id, _)| id)
+            .expect("scene")
     }
 
     fn row(key: &str) -> RowId {
@@ -459,19 +587,36 @@ mod admission_tests {
     }
 
     fn hero(n: i64) -> FieldValue {
-        FieldValue::More { key: row("hero"), value: Some(MoreValue::Int(n)) }
+        FieldValue::More {
+            key: row("hero"),
+            value: Some(MoreValue::Int(n)),
+        }
     }
 
     fn tx(cseq: u64, ops: Vec<Op>) -> Tx {
-        Tx { client: CLIENT, cseq, kind: TxKind::Edit, ops }
+        Tx {
+            client: CLIENT,
+            cseq,
+            kind: TxKind::Edit,
+            ops,
+        }
     }
 
     /// An authority on `doc` with one editor connected and greeted.
     fn serving(mut a: Authority) -> Authority {
         a.connect(CONN, Role::Edit);
-        let hello = Hello { client: CLIENT, secret: "s".into(), last_seq: a.log_len(), pending_from: a.next_cseq(CLIENT) };
+        let hello = Hello {
+            client: CLIENT,
+            secret: "s".into(),
+            last_seq: a.log_len(),
+            pending_from: a.next_cseq(CLIENT),
+        };
         let (out, _) = a.handle(CONN, ClientMsg::Hello(hello));
-        assert!(!out.iter().any(|(_, m)| matches!(m, Outgoing::Msg(ServerMsg::Fatal(_)))), "{out:?}");
+        assert!(
+            !out.iter()
+                .any(|(_, m)| matches!(m, Outgoing::Msg(ServerMsg::Fatal(_)))),
+            "{out:?}"
+        );
         a
     }
 
@@ -479,17 +624,45 @@ mod admission_tests {
     fn refused(a: &mut Authority, tx: Tx) -> Reject {
         let (doc, len, cseq) = (a.doc().clone(), a.log_len(), tx.cseq);
         let (out, effects) = a.handle(CONN, ClientMsg::Submit(tx));
-        assert_eq!((a.doc(), a.log_len()), (&doc, len), "a refused transaction changes nothing");
-        let [Effect::Rejected { client: CLIENT, cseq: stored, reason }] = effects.as_slice() else { panic!("{effects:?}") };
+        assert_eq!(
+            (a.doc(), a.log_len()),
+            (&doc, len),
+            "a refused transaction changes nothing"
+        );
+        let [
+            Effect::Rejected {
+                client: CLIENT,
+                cseq: stored,
+                reason,
+            },
+        ] = effects.as_slice()
+        else {
+            panic!("{effects:?}")
+        };
         assert_eq!(*stored, cseq);
-        assert_eq!(out, vec![(CONN, Outgoing::Msg(ServerMsg::Rejected { cseq, reason: reason.clone() }))]);
+        assert_eq!(
+            out,
+            vec![(
+                CONN,
+                Outgoing::Msg(ServerMsg::Rejected {
+                    cseq,
+                    reason: reason.clone()
+                })
+            )]
+        );
         reason.clone()
     }
 
     /// Submit, expecting it logged.
     fn logged(a: &mut Authority, tx: Tx) {
         let (_, effects) = a.handle(CONN, ClientMsg::Submit(tx.clone()));
-        assert_eq!(effects, vec![Effect::Logged { seq: a.log_len(), tx }]);
+        assert_eq!(
+            effects,
+            vec![Effect::Logged {
+                seq: a.log_len(),
+                tx
+            }]
+        );
     }
 
     #[test]
@@ -499,14 +672,66 @@ mod admission_tests {
         let mut a = Authority::new(doc);
         a.set_admit(AHEAD);
         let mut a = serving(a);
-        assert_eq!(refused(&mut a, tx(0, vec![Op::Set { id: p, value: hero(13) }])), Reject::WrongField);
-        let clear = FieldValue::More { key: row("hero"), value: None };
-        assert_eq!(refused(&mut a, tx(1, vec![Op::SetIf { id: p, expect: clear.clone(), value: hero(13) }])), Reject::WrongField);
-        let state = |more: More| Op::Create { id: RecordId(900), record: Record::SceneState(SceneState { scene: s, more }) };
-        assert_eq!(refused(&mut a, tx(2, vec![state(More::default())])), Reject::Immutable);
+        assert_eq!(
+            refused(
+                &mut a,
+                tx(
+                    0,
+                    vec![Op::Set {
+                        id: p,
+                        value: hero(13)
+                    }]
+                )
+            ),
+            Reject::WrongField
+        );
+        let clear = FieldValue::More {
+            key: row("hero"),
+            value: None,
+        };
+        assert_eq!(
+            refused(
+                &mut a,
+                tx(
+                    1,
+                    vec![Op::SetIf {
+                        id: p,
+                        expect: clear.clone(),
+                        value: hero(13)
+                    }]
+                )
+            ),
+            Reject::WrongField
+        );
+        let state = |more: More| Op::Create {
+            id: RecordId(900),
+            record: Record::SceneState(SceneState { scene: s, more }),
+        };
+        assert_eq!(
+            refused(&mut a, tx(2, vec![state(More::default())])),
+            Reject::Immutable
+        );
         // Beside a valid edit, the whole transaction is refused.
-        let moved = Op::Set { id: p, value: FieldValue::PlayerPos(WorldPos { x: 5, y: 5 }) };
-        assert_eq!(refused(&mut a, tx(3, vec![moved.clone(), Op::Set { id: p, value: clear }])), Reject::WrongField);
+        let moved = Op::Set {
+            id: p,
+            value: FieldValue::PlayerPos(WorldPos { x: 5, y: 5 }),
+        };
+        assert_eq!(
+            refused(
+                &mut a,
+                tx(
+                    3,
+                    vec![
+                        moved.clone(),
+                        Op::Set {
+                            id: p,
+                            value: clear
+                        }
+                    ]
+                )
+            ),
+            Reject::WrongField
+        );
         // The client's sequence moved on, and what a board holds today still goes in.
         logged(&mut a, tx(4, vec![moved]));
         assert_eq!(a.rejections_len(), 4);
@@ -521,7 +746,16 @@ mod admission_tests {
         let mut a = serving(Authority::new(doc));
         // The scene's rows live on its `SceneState`: made first, when this build admits it.
         let state_id = RecordId(900);
-        let state = tx(0, vec![Op::Create { id: state_id, record: Record::SceneState(SceneState { scene: s, more: More::default() }) }]);
+        let state = tx(
+            0,
+            vec![Op::Create {
+                id: state_id,
+                record: Record::SceneState(SceneState {
+                    scene: s,
+                    more: More::default(),
+                }),
+            }],
+        );
         let state_live = mapcro_schema::SCENE_STATE != Status::Ahead;
         if state_live {
             logged(&mut a, state);
@@ -530,7 +764,21 @@ mod admission_tests {
         }
         // A lane's rows live on a `Wave`: create one so `Entity::Lane` rows can be tested too.
         let wave_id = RecordId(901);
-        logged(&mut a, tx(1, vec![Op::Create { id: wave_id, record: Record::Wave(Wave { scene: s, lane: LaneKey("mid".into()), t: 500, more: More::default() }) }]));
+        logged(
+            &mut a,
+            tx(
+                1,
+                vec![Op::Create {
+                    id: wave_id,
+                    record: Record::Wave(Wave {
+                        scene: s,
+                        lane: LaneKey("mid".into()),
+                        t: 500,
+                        more: More::default(),
+                    }),
+                }],
+            ),
+        );
         let (mut cseq, mut visited) = (2, Vec::new());
         // Every row, on a record of its own entity: the scene's (`has_heroes`) and lanes'
         // (`edges`) as much as a hero's.
@@ -541,7 +789,16 @@ mod admission_tests {
                 mapcro_schema::Entity::Lane => wave_id,
                 other => panic!("a row of {other:?}: give this test a record of that entity"),
             };
-            let write = tx(cseq, vec![Op::Set { id, value: FieldValue::More { key: r, value: None } }]);
+            let write = tx(
+                cseq,
+                vec![Op::Set {
+                    id,
+                    value: FieldValue::More {
+                        key: r,
+                        value: None,
+                    },
+                }],
+            );
             cseq += 1;
             visited.push(r.key());
             if r.row().status == Status::Ahead {
@@ -550,7 +807,10 @@ mod admission_tests {
                 logged(&mut a, write);
             }
         }
-        assert!(visited.contains(&"has_heroes"), "the scene's rows are asked too");
+        assert!(
+            visited.contains(&"has_heroes"),
+            "the scene's rows are asked too"
+        );
         assert!(visited.contains(&"edges"), "the lanes' rows are asked too");
     }
 
@@ -560,25 +820,85 @@ mod admission_tests {
     fn a_base_and_a_log_already_holding_them_still_load() {
         let mut base = board();
         let (p, s) = (player(&base), scene(&base));
-        let state = Op::Create { id: RecordId(900), record: Record::SceneState(SceneState { scene: s, more: [(row("rows"), MoreValue::Int(11))].into_iter().collect() }) };
-        apply_tx(&mut base, &tx(0, vec![Op::Set { id: p, value: hero(13) }, state])).expect("valid");
+        let state = Op::Create {
+            id: RecordId(900),
+            record: Record::SceneState(SceneState {
+                scene: s,
+                more: [(row("rows"), MoreValue::Int(11))].into_iter().collect(),
+            }),
+        };
+        apply_tx(
+            &mut base,
+            &tx(
+                0,
+                vec![
+                    Op::Set {
+                        id: p,
+                        value: hero(13),
+                    },
+                    state,
+                ],
+            ),
+        )
+        .expect("valid");
         let mut a = Authority::from_snapshot(base, 1, Quota::default());
         a.set_admit(AHEAD);
         let logged_before = [
-            tx(1, vec![Op::Set { id: p, value: hero(14) }]),
+            tx(
+                1,
+                vec![Op::Set {
+                    id: p,
+                    value: hero(14),
+                }],
+            ),
             tx(2, vec![Op::Delete { id: RecordId(900) }]),
-            tx(3, vec![Op::Create { id: RecordId(901), record: Record::SceneState(SceneState { scene: s, more: More::default() }) }]),
+            tx(
+                3,
+                vec![Op::Create {
+                    id: RecordId(901),
+                    record: Record::SceneState(SceneState {
+                        scene: s,
+                        more: More::default(),
+                    }),
+                }],
+            ),
         ];
         for t in &logged_before {
-            a.replay(t, encoded_len(t)).expect("a logged transaction replays");
+            a.replay(t, encoded_len(t))
+                .expect("a logged transaction replays");
         }
         assert_eq!(a.log_len(), 4);
-        let held = |a: &Authority| a.doc().live(p).and_then(|r| r.get(mapcro_schema::Field::More(row("hero"))));
+        let held = |a: &Authority| {
+            a.doc()
+                .live(p)
+                .and_then(|r| r.get(mapcro_schema::Field::More(row("hero"))))
+        };
         assert_eq!(held(&a), Some(hero(14)));
         assert!(a.doc().live(RecordId(901)).is_some());
         let mut a = serving(a);
-        assert_eq!(refused(&mut a, tx(4, vec![Op::Set { id: p, value: hero(15) }])), Reject::WrongField);
-        logged(&mut a, tx(5, vec![Op::Set { id: p, value: FieldValue::PlayerPos(WorldPos { x: 1, y: 2 }) }]));
+        assert_eq!(
+            refused(
+                &mut a,
+                tx(
+                    4,
+                    vec![Op::Set {
+                        id: p,
+                        value: hero(15)
+                    }]
+                )
+            ),
+            Reject::WrongField
+        );
+        logged(
+            &mut a,
+            tx(
+                5,
+                vec![Op::Set {
+                    id: p,
+                    value: FieldValue::PlayerPos(WorldPos { x: 1, y: 2 }),
+                }],
+            ),
+        );
         assert_eq!(held(&a), Some(hero(14)));
     }
 
@@ -590,12 +910,48 @@ mod admission_tests {
     fn an_undo_that_no_longer_fits_is_refused_at_the_door_until_admitted_and_always_replays() {
         let doc = board();
         let p = player(&doc);
-        let list = |k: &str, n: usize| FieldValue::More { key: row(k), value: Some(MoreValue::ints(vec![4_294_967_295; n])) };
-        let clear = FieldValue::More { key: row("build_order"), value: None };
+        let list = |k: &str, n: usize| FieldValue::More {
+            key: row(k),
+            value: Some(MoreValue::ints(vec![4_294_967_295; n])),
+        };
+        let clear = FieldValue::More {
+            key: row("build_order"),
+            value: None,
+        };
         // The order is cleared (A), the room filled (B); A's undo puts the order back if it is still clear.
-        let fill = tx(0, vec![Op::Set { id: p, value: list("items", 128) }, Op::Set { id: p, value: list("abilities", 48) }]);
-        let undo = |cseq| tx(cseq, vec![Op::Set { id: p, value: FieldValue::PlayerSouls(Some(7)) }, Op::SetIf { id: p, expect: clear.clone(), value: list("build_order", 600) }]);
-        let rows_live = Admit { unfit_undo: Status::Ahead, ..Admit::READS };
+        let fill = tx(
+            0,
+            vec![
+                Op::Set {
+                    id: p,
+                    value: list("items", 128),
+                },
+                Op::Set {
+                    id: p,
+                    value: list("abilities", 48),
+                },
+            ],
+        );
+        let undo = |cseq| {
+            tx(
+                cseq,
+                vec![
+                    Op::Set {
+                        id: p,
+                        value: FieldValue::PlayerSouls(Some(7)),
+                    },
+                    Op::SetIf {
+                        id: p,
+                        expect: clear.clone(),
+                        value: list("build_order", 600),
+                    },
+                ],
+            )
+        };
+        let rows_live = Admit {
+            unfit_undo: Status::Ahead,
+            ..Admit::READS
+        };
         let mut a = Authority::new(doc.clone());
         a.set_admit(rows_live);
         let mut a = serving(a);
@@ -604,13 +960,19 @@ mod admission_tests {
         // Admitted, it is logged, with the op that doesn't fit skipped and the rest applied.
         a.set_admit(Admit::READS);
         logged(&mut a, undo(2));
-        let Some(Record::PlayerState(state)) = a.doc().live(p) else { panic!("player") };
-        assert_eq!((state.souls, state.more.get(row("build_order"))), (Some(7), None));
+        let Some(Record::PlayerState(state)) = a.doc().live(p) else {
+            panic!("player")
+        };
+        assert_eq!(
+            (state.souls, state.more.get(row("build_order"))),
+            (Some(7), None)
+        );
         // A log holding it loads on a build that doesn't admit it yet.
         let mut cold = Authority::new(doc.clone());
         cold.set_admit(rows_live);
         cold.replay(&fill, 0).expect("fill");
-        cold.replay(&undo(2), 0).expect("a logged unfit undo replays");
+        cold.replay(&undo(2), 0)
+            .expect("a logged unfit undo replays");
         assert_eq!(cold.doc(), a.doc());
         // This build's own server admits it: the build that skips it on replay is deployed
         // (store v9), and this one's store step sets the floor there (`UNFIT_UNDO`'s doc).
@@ -626,13 +988,59 @@ mod admission_tests {
         let doc = board();
         let (p, s) = (player(&doc), scene(&doc));
         let mut a = Authority::new(doc);
-        a.set_admit(Admit { row: |r| if r.key() == "hero" { Status::Live } else { Status::Ahead }, scene_state: Status::Ahead, unfit_undo: Status::Ahead, ..Admit::AHEAD });
+        a.set_admit(Admit {
+            row: |r| {
+                if r.key() == "hero" {
+                    Status::Live
+                } else {
+                    Status::Ahead
+                }
+            },
+            scene_state: Status::Ahead,
+            unfit_undo: Status::Ahead,
+            ..Admit::AHEAD
+        });
         let mut a = serving(a);
-        logged(&mut a, tx(0, vec![Op::Set { id: p, value: hero(13) }]));
-        assert_eq!(a.doc().live(p).and_then(|r| r.get(mapcro_schema::Field::More(row("hero")))), Some(hero(13)));
-        let level = FieldValue::More { key: row("level"), value: Some(MoreValue::Int(3)) };
-        assert_eq!(refused(&mut a, tx(1, vec![Op::Set { id: p, value: level }])), Reject::WrongField);
-        let state = || Op::Create { id: RecordId(900), record: Record::SceneState(SceneState { scene: s, more: More::default() }) };
+        logged(
+            &mut a,
+            tx(
+                0,
+                vec![Op::Set {
+                    id: p,
+                    value: hero(13),
+                }],
+            ),
+        );
+        assert_eq!(
+            a.doc()
+                .live(p)
+                .and_then(|r| r.get(mapcro_schema::Field::More(row("hero")))),
+            Some(hero(13))
+        );
+        let level = FieldValue::More {
+            key: row("level"),
+            value: Some(MoreValue::Int(3)),
+        };
+        assert_eq!(
+            refused(
+                &mut a,
+                tx(
+                    1,
+                    vec![Op::Set {
+                        id: p,
+                        value: level
+                    }]
+                )
+            ),
+            Reject::WrongField
+        );
+        let state = || Op::Create {
+            id: RecordId(900),
+            record: Record::SceneState(SceneState {
+                scene: s,
+                more: More::default(),
+            }),
+        };
         assert_eq!(refused(&mut a, tx(2, vec![state()])), Reject::Immutable);
         a.set_admit(Admit::READS);
         logged(&mut a, tx(3, vec![state()]));

@@ -107,7 +107,16 @@ pub const LIFE_THRESHOLD: Rule = Rule {
     source: "boon-data ability properties; observed in 129738985 metadata vs replay health",
     checked: "6839: weapon exact 62.9% -> 72.7%",
 };
-pub const RULES: [Rule; 8] = [PASSIVE, BOONS, INVESTMENT, MAX_HEALTH, SPIRIT_POWER, WEAPON_DAMAGE, RESIST, LIFE_THRESHOLD];
+pub const RULES: [Rule; 8] = [
+    PASSIVE,
+    BOONS,
+    INVESTMENT,
+    MAX_HEALTH,
+    SPIRIT_POWER,
+    WEAPON_DAMAGE,
+    RESIST,
+    LIFE_THRESHOLD,
+];
 
 /// The stats a property can feed.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +150,11 @@ impl Stat {
 }
 
 /// Shop slots, in [`Calculated::invested`] and [`Hero::cost_bonuses`] order.
-pub const SLOTS: [&str; 3] = ["EItemSlotType_Armor", "EItemSlotType_Tech", "EItemSlotType_WeaponMod"];
+pub const SLOTS: [&str; 3] = [
+    "EItemSlotType_Armor",
+    "EItemSlotType_Tech",
+    "EItemSlotType_WeaponMod",
+];
 
 /// What one boon adds (`m_mapStandardLevelUpUpgrades`).
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -315,7 +328,9 @@ impl StatTable {
         let mut invested = [0.0; 3];
         let mut sources: Vec<(Stat, f64)> = Vec::new();
         for id in &b.items {
-            let Some(item) = self.items.get(id) else { continue };
+            let Some(item) = self.items.get(id) else {
+                continue;
+            };
             if let Some(slot) = item.slot.and_then(|s| invested.get_mut(usize::from(s))) {
                 *slot += item.price;
             }
@@ -331,23 +346,65 @@ impl StatTable {
                 sources.extend(a.upgrades.iter().take(usize::from(*tiers)).flatten());
             }
         }
-        let bonus = |slot: usize| hero.cost_bonuses[slot].iter().rev().find(|(t, _, _)| invested[slot] >= *t).map_or(0.0, |(_, b, _)| *b);
-        let sum = |s: Stat| sources.iter().filter(|(x, _)| *x == s).map(|(_, v)| v).sum::<f64>();
-        let prod = |s: Stat| sources.iter().filter(|(x, _)| *x == s).map(|(_, v)| 1.0 + v / 100.0).product::<f64>();
+        let bonus = |slot: usize| {
+            hero.cost_bonuses[slot]
+                .iter()
+                .rev()
+                .find(|(t, _, _)| invested[slot] >= *t)
+                .map_or(0.0, |(_, b, _)| *b)
+        };
+        let sum = |s: Stat| {
+            sources
+                .iter()
+                .filter(|(x, _)| *x == s)
+                .map(|(_, v)| v)
+                .sum::<f64>()
+        };
+        let prod = |s: Stat| {
+            sources
+                .iter()
+                .filter(|(x, _)| *x == s)
+                .map(|(_, v)| 1.0 + v / 100.0)
+                .product::<f64>()
+        };
         let g = &hero.per_boon;
 
         let base = hero.max_health + per_boon(g.max_health);
-        let max_health = (base * (1.0 + (bonus(0) + sum(Stat::BaseHealthPct)) / 100.0) + sum(Stat::MaxHealth) + b.pickups.max_health) * prod(Stat::MaxHealthPct);
-        let spirit_power = (per_boon(g.spirit_power) + bonus(1) + sum(Stat::SpiritPower) + b.pickups.spirit_power) * prod(Stat::SpiritPowerPct);
-        let weapon_damage = bonus(2) + per_boon(g.weapon_damage) + sum(Stat::WeaponDamage) + b.pickups.weapon_damage;
+        let max_health = (base * (1.0 + (bonus(0) + sum(Stat::BaseHealthPct)) / 100.0)
+            + sum(Stat::MaxHealth)
+            + b.pickups.max_health)
+            * prod(Stat::MaxHealthPct);
+        let spirit_power =
+            (per_boon(g.spirit_power) + bonus(1) + sum(Stat::SpiritPower) + b.pickups.spirit_power)
+                * prod(Stat::SpiritPowerPct);
+        let weapon_damage = bonus(2)
+            + per_boon(g.weapon_damage)
+            + sum(Stat::WeaponDamage)
+            + b.pickups.weapon_damage;
         let resist = |stat: Stat, innate: f64| {
-            let stack = |vals: &mut dyn Iterator<Item = f64>| 100.0 * (1.0 - vals.map(|v| 1.0 - v / 100.0).product::<f64>());
-            let mut pos = std::iter::once(innate).chain(sources.iter().filter(|(x, v)| *x == stat && *v > 0.0).map(|(_, v)| *v));
-            let mut neg = sources.iter().filter(|(x, v)| *x == stat && *v < 0.0).map(|(_, v)| -v);
+            let stack = |vals: &mut dyn Iterator<Item = f64>| {
+                100.0 * (1.0 - vals.map(|v| 1.0 - v / 100.0).product::<f64>())
+            };
+            let mut pos = std::iter::once(innate).chain(
+                sources
+                    .iter()
+                    .filter(|(x, v)| *x == stat && *v > 0.0)
+                    .map(|(_, v)| *v),
+            );
+            let mut neg = sources
+                .iter()
+                .filter(|(x, v)| *x == stat && *v < 0.0)
+                .map(|(_, v)| -v);
             stack(&mut pos) - stack(&mut neg)
         };
-        let bullet_innate = hero.bullet_resist + per_boon(g.bullet_resist) + hero.bullet_resist_per_spirit * spirit_power + b.pickups.bullet_resist;
-        let spirit_innate = hero.spirit_resist + per_boon(g.spirit_resist) + hero.spirit_resist_per_spirit * spirit_power + b.pickups.spirit_resist;
+        let bullet_innate = hero.bullet_resist
+            + per_boon(g.bullet_resist)
+            + hero.bullet_resist_per_spirit * spirit_power
+            + b.pickups.bullet_resist;
+        let spirit_innate = hero.spirit_resist
+            + per_boon(g.spirit_resist)
+            + hero.spirit_resist_per_spirit * spirit_power
+            + b.pickups.spirit_resist;
         Some(Calculated {
             max_health,
             spirit_power,
@@ -361,20 +418,35 @@ impl StatTable {
 
     /// A boon-data snapshot (`heroes.json`, `abilities.json`, `misc.json`).
     pub fn from_boon_data(heroes: &[u8], abilities: &[u8], misc: &[u8]) -> Result<Self, String> {
-        let parse = |b: &[u8], f: &str| serde_json::from_slice::<Value>(b).map_err(|e| format!("{f}: {e}"));
-        reduce::boon_data(&parse(heroes, "heroes")?, &parse(abilities, "abilities")?, &parse(misc, "misc")?)
+        let parse =
+            |b: &[u8], f: &str| serde_json::from_slice::<Value>(b).map_err(|e| format!("{f}: {e}"));
+        reduce::boon_data(
+            &parse(heroes, "heroes")?,
+            &parse(abilities, "abilities")?,
+            &parse(misc, "misc")?,
+        )
     }
 
     /// A boon-data snapshot directory.
     pub fn load_boon_data(dir: &std::path::Path) -> Result<Self, String> {
         let read = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{f}: {e}"));
-        Self::from_boon_data(&read("heroes.json")?, &read("abilities.json")?, &read("misc.json")?)
+        Self::from_boon_data(
+            &read("heroes.json")?,
+            &read("abilities.json")?,
+            &read("misc.json")?,
+        )
     }
 
     /// The game's own vdata decoded to JSON (the root objects of `scripts/heroes.vdata`,
     /// `abilities.vdata` and `generic_data.vdata`), for the install's `client_version`. `token`
     /// names an ability the way the timeline does (CUtlStringToken of its name).
-    pub fn from_vdata(client_version: u32, heroes: &Value, abilities: &Value, generic: &Value, token: impl Fn(&str) -> u32) -> Self {
+    pub fn from_vdata(
+        client_version: u32,
+        heroes: &Value,
+        abilities: &Value,
+        generic: &Value,
+        token: impl Fn(&str) -> u32,
+    ) -> Self {
         reduce::vdata(client_version, heroes, abilities, generic, token)
     }
 
@@ -382,12 +454,20 @@ impl StatTable {
     /// sources of one patch).
     pub fn differences(&self, other: &StatTable) -> (Vec<u32>, Vec<u32>) {
         fn diff<T: PartialEq>(a: &BTreeMap<u32, T>, b: &BTreeMap<u32, T>) -> Vec<u32> {
-            let mut ids: Vec<u32> = a.keys().chain(b.keys()).copied().filter(|id| a.get(id) != b.get(id)).collect();
+            let mut ids: Vec<u32> = a
+                .keys()
+                .chain(b.keys())
+                .copied()
+                .filter(|id| a.get(id) != b.get(id))
+                .collect();
             ids.sort_unstable();
             ids.dedup();
             ids
         }
-        (diff(&self.items, &other.items), diff(&self.heroes, &other.heroes))
+        (
+            diff(&self.items, &other.items),
+            diff(&self.heroes, &other.heroes),
+        )
     }
 }
 

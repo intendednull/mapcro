@@ -67,7 +67,11 @@ fn walk_fields(
     out: &mut Vec<(String, String)>,
 ) {
     for f in fields {
-        let p = if prefix.is_empty() { f.var_name.to_string() } else { format!("{prefix}.{}", f.var_name) };
+        let p = if prefix.is_empty() {
+            f.var_name.to_string()
+        } else {
+            format!("{prefix}.{}", f.var_name)
+        };
         out.push((p.clone(), f.var_type.to_string()));
         if depth < 6
             && let Some(s) = f.field_serializer.as_ref()
@@ -90,9 +94,15 @@ struct PosKeys {
 
 impl PosKeys {
     fn of(s: &boon::Serializer) -> Option<Self> {
-        let prefix = if s.resolve_field_key(&format!("{ORIGIN_SKEL}.m_cellX")).is_some() {
+        let prefix = if s
+            .resolve_field_key(&format!("{ORIGIN_SKEL}.m_cellX"))
+            .is_some()
+        {
             ORIGIN_SKEL
-        } else if s.resolve_field_key(&format!("{ORIGIN_BODY}.m_cellX")).is_some() {
+        } else if s
+            .resolve_field_key(&format!("{ORIGIN_BODY}.m_cellX"))
+            .is_some()
+        {
             ORIGIN_BODY
         } else {
             return None;
@@ -135,7 +145,13 @@ struct DoorSummary {
     fow_css_classes: BTreeSet<String>,
 }
 
-fn server_clock(server_tick: i64, paused_ticks: i64, game_paused: bool, pause_start: i64, interval: f64) -> f64 {
+fn server_clock(
+    server_tick: i64,
+    paused_ticks: i64,
+    game_paused: bool,
+    pause_start: i64,
+    interval: f64,
+) -> f64 {
     let paused = if game_paused && pause_start > 0 {
         paused_ticks + (server_tick - pause_start).max(0)
     } else {
@@ -154,7 +170,9 @@ fn main() {
         eprintln!("usage: doorman_door_probe <replay.dem> [out dir]");
         std::process::exit(2);
     };
-    let out_dir = args.get(2).map_or_else(|| PathBuf::from("/tmp/doorman-probe/out"), PathBuf::from);
+    let out_dir = args
+        .get(2)
+        .map_or_else(|| PathBuf::from("/tmp/doorman-probe/out"), PathBuf::from);
     std::fs::create_dir_all(&out_dir).expect("create out dir");
 
     let (build, server_start) = mapcro_replay::parse::header(&dem).expect("valid Deadlock replay");
@@ -163,13 +181,24 @@ fn main() {
     let class_info = parser.parse_class_info().expect("parse class info");
 
     // 1. Schema scan.
-    let mut schema_out = std::io::BufWriter::new(std::fs::File::create(out_dir.join("schema.txt")).expect("schema.txt"));
+    let mut schema_out = std::io::BufWriter::new(
+        std::fs::File::create(out_dir.join("schema.txt")).expect("schema.txt"),
+    );
     let mut door_classes: Vec<String> = Vec::new();
-    let mut all_class_names: Vec<String> = class_info.classes().iter().map(|c| c.network_name.to_string()).collect();
+    let mut all_class_names: Vec<String> = class_info
+        .classes()
+        .iter()
+        .map(|c| c.network_name.to_string())
+        .collect();
     all_class_names.sort();
     all_class_names.dedup();
 
-    writeln!(schema_out, "=== Build {build}, server_start={server_start}, total_serializers={} ===", send_tables.len()).ok();
+    writeln!(
+        schema_out,
+        "=== Build {build}, server_start={server_start}, total_serializers={} ===",
+        send_tables.len()
+    )
+    .ok();
     writeln!(schema_out, "\n=== Classes matching door/portal/doorman ===").ok();
     for name in &all_class_names {
         if matches_door_kw(name) {
@@ -185,7 +214,11 @@ fn main() {
         }
     }
 
-    writeln!(schema_out, "\n=== Other classes with fields matching door/portal/doorman ===").ok();
+    writeln!(
+        schema_out,
+        "\n=== Other classes with fields matching door/portal/doorman ==="
+    )
+    .ok();
     for name in &all_class_names {
         if matches_door_kw(name) {
             continue;
@@ -209,12 +242,22 @@ fn main() {
     for c in &door_classes {
         classes.insert(c.as_str());
     }
-    let event_types: HashSet<u32> = [ENTITY_PORTALLED, IMPORTANT_ABILITY_USED].into_iter().collect();
+    let event_types: HashSet<u32> = [ENTITY_PORTALLED, IMPORTANT_ABILITY_USED]
+        .into_iter()
+        .collect();
 
-    let mut events_file = std::io::BufWriter::new(std::fs::File::create(out_dir.join("door_events.jsonl")).expect("door_events.jsonl"));
-    let mut fow_file = std::io::BufWriter::new(std::fs::File::create(out_dir.join("fow_flips.jsonl")).expect("fow_flips.jsonl"));
-    let mut portalled_file = std::io::BufWriter::new(std::fs::File::create(out_dir.join("portalled.jsonl")).expect("portalled.jsonl"));
-    let mut mods_file = std::io::BufWriter::new(std::fs::File::create(out_dir.join("doorman_mods.jsonl")).expect("doorman_mods.jsonl"));
+    let mut events_file = std::io::BufWriter::new(
+        std::fs::File::create(out_dir.join("door_events.jsonl")).expect("door_events.jsonl"),
+    );
+    let mut fow_file = std::io::BufWriter::new(
+        std::fs::File::create(out_dir.join("fow_flips.jsonl")).expect("fow_flips.jsonl"),
+    );
+    let mut portalled_file = std::io::BufWriter::new(
+        std::fs::File::create(out_dir.join("portalled.jsonl")).expect("portalled.jsonl"),
+    );
+    let mut mods_file = std::io::BufWriter::new(
+        std::fs::File::create(out_dir.join("doorman_mods.jsonl")).expect("doorman_mods.jsonl"),
+    );
 
     let mut field_name_cache: HashMap<(String, u64), String> = HashMap::new();
     let mut pos_keys: HashMap<String, Option<PosKeys>> = HashMap::new();
@@ -296,7 +339,10 @@ fn main() {
                 [f("m_iTeamNum"), f("m_vecFOWEntities")]
             });
             let dk = *door_keys.get_or_insert_with(|| {
-                let f = |p: &str| sers.get(DOORWAY_PORTAL).and_then(|s| s.resolve_field_key(p));
+                let f = |p: &str| {
+                    sers.get(DOORWAY_PORTAL)
+                        .and_then(|s| s.resolve_field_key(p))
+                };
                 [
                     f("m_iTeamNum"),
                     f("m_hLinkedDoorway"),
@@ -331,12 +377,19 @@ fn main() {
                 rules.get_i64(rk[3]),
                 interval,
             );
-            let game_s = if start > 0.0 && now >= start { now - start } else { 0.0 };
+            let game_s = if start > 0.0 && now >= start {
+                now - start
+            } else {
+                0.0
+            };
             last_game_s = game_s;
 
             // Map pawns to (hero_id, team) and find Doorman.
             let mut pawn_info: HashMap<i32, (u32, i64)> = HashMap::new();
-            for (_, e) in ents.iter().filter(|(_, e)| e.class_name.as_ref() == CONTROLLER) {
+            for (_, e) in ents
+                .iter()
+                .filter(|(_, e)| e.class_name.as_ref() == CONTROLLER)
+            {
                 let team = e.get_i64(ck[0]);
                 let mut hero_id = e.get_i64(ck[2]) as u32;
                 let pawn = e
@@ -377,14 +430,19 @@ fn main() {
                 live_door_indices.insert(e.index, cls.to_owned());
 
                 let Some(ser) = sers.get(cls) else { continue };
-                let pkeys = *pos_keys.entry(cls.to_owned()).or_insert_with(|| PosKeys::of(ser));
+                let pkeys = *pos_keys
+                    .entry(cls.to_owned())
+                    .or_insert_with(|| PosKeys::of(ser));
                 let pos = pkeys.map(|k| k.pos(e));
 
                 let mut fields = BTreeMap::new();
                 for (k, v) in &e.fields {
                     let name = field_name_cache
                         .entry((cls.to_owned(), *k))
-                        .or_insert_with(|| ser.field_name_for_key(*k).unwrap_or_else(|| format!("?{k}")));
+                        .or_insert_with(|| {
+                            ser.field_name_for_key(*k)
+                                .unwrap_or_else(|| format!("?{k}"))
+                        });
                     fields.insert(name.clone(), val_json(v));
                 }
 
@@ -394,13 +452,21 @@ fn main() {
                 match live.get_mut(&e.index) {
                     None => {
                         *class_spawn_counts.entry(cls.to_owned()).or_default() += 1;
-                        class_unique_indices.entry(cls.to_owned()).or_default().insert(e.index);
-                        if !seen_indices_by_class.entry(cls.to_owned()).or_default().insert(e.index) {
+                        class_unique_indices
+                            .entry(cls.to_owned())
+                            .or_default()
+                            .insert(e.index);
+                        if !seen_indices_by_class
+                            .entry(cls.to_owned())
+                            .or_default()
+                            .insert(e.index)
+                        {
                             *class_index_reuses.entry(cls.to_owned()).or_default() += 1;
                         }
                         if is_portal {
                             let linked_raw = e.get_handle(dk[1]).unwrap_or(INVALID_HANDLE);
-                            let linked_idx = (linked_raw != INVALID_HANDLE).then_some((linked_raw & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
+                            let linked_idx = (linked_raw != INVALID_HANDLE)
+                                .then_some((linked_raw & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
                             let slot = door_summaries.len();
                             door_summaries.push(DoorSummary {
                                 index: e.index,
@@ -468,14 +534,15 @@ fn main() {
                                 t.active = e.active;
                                 t.active_transitions += 1;
                             }
-                            if is_portal
-                                && let Some(&slot) = active_door_slot.get(&e.index)
-                            {
+                            if is_portal && let Some(&slot) = active_door_slot.get(&e.index) {
                                 let linked_raw = e.get_handle(dk[1]).unwrap_or(INVALID_HANDLE);
-                                let linked_idx = (linked_raw != INVALID_HANDLE).then_some((linked_raw & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
+                                let linked_idx = (linked_raw != INVALID_HANDLE).then_some(
+                                    (linked_raw & boon::ENTITY_HANDLE_INDEX_MASK) as i32,
+                                );
                                 if door_summaries[slot].partner != linked_idx {
                                     door_summaries[slot].partner = linked_idx;
-                                    if door_summaries[slot].link_s.is_none() && linked_idx.is_some() {
+                                    if door_summaries[slot].link_s.is_none() && linked_idx.is_some()
+                                    {
                                         door_summaries[slot].link_s = Some(game_s);
                                     }
                                 }
@@ -565,12 +632,21 @@ fn main() {
 
             // Check CCitadelTeam.m_vecFOWEntities for door entries & every visibility flip.
             if let Some(tser) = sers.get(TEAM) {
-                for (_, t) in ents.iter().filter(|(_, e)| e.active && e.class_name.as_ref() == TEAM) {
-                    let Some(observer @ (2 | 3)) = int(t.field_value(tk[0])) else { continue };
-                    let n = int(t.field_value(tk[1])).unwrap_or(0).clamp(0, MAX_FOW as i64) as usize;
+                for (_, t) in ents
+                    .iter()
+                    .filter(|(_, e)| e.active && e.class_name.as_ref() == TEAM)
+                {
+                    let Some(observer @ (2 | 3)) = int(t.field_value(tk[0])) else {
+                        continue;
+                    };
+                    let n = int(t.field_value(tk[1]))
+                        .unwrap_or(0)
+                        .clamp(0, MAX_FOW as i64) as usize;
                     while fow_keys.len() < n {
                         let i = fow_keys.len();
-                        let f = |name: &str| tser.resolve_field_key(&format!("m_vecFOWEntities.{i}.{name}"));
+                        let f = |name: &str| {
+                            tser.resolve_field_key(&format!("m_vecFOWEntities.{i}.{name}"))
+                        };
                         fow_keys.push([
                             f("m_eClass"),
                             f("m_nEntIndex"),
@@ -586,13 +662,21 @@ fn main() {
                         ]);
                     }
                     for fk in &fow_keys[..n] {
-                        let Some(eclass) = int(t.field_value(fk[0])) else { continue };
-                        let ent_idx = int(t.field_value(fk[1])).and_then(|v| i32::try_from(v).ok()).unwrap_or(-1);
-                        let ent_cls = ents.get(ent_idx).map_or("(undecoded)", |e| e.class_name.as_ref());
+                        let Some(eclass) = int(t.field_value(fk[0])) else {
+                            continue;
+                        };
+                        let ent_idx = int(t.field_value(fk[1]))
+                            .and_then(|v| i32::try_from(v).ok())
+                            .unwrap_or(-1);
+                        let ent_cls = ents
+                            .get(ent_idx)
+                            .map_or("(undecoded)", |e| e.class_name.as_ref());
                         let css = str_val(t.field_value(fk[10])).unwrap_or_default();
 
                         if eclass == 88 {
-                            *fow_class88_css.entry((ent_cls.to_owned(), css.clone())).or_default() += 1;
+                            *fow_class88_css
+                                .entry((ent_cls.to_owned(), css.clone()))
+                                .or_default() += 1;
                         }
 
                         if let Some(&slot) = active_door_slot.get(&ent_idx) {
@@ -646,12 +730,21 @@ fn main() {
             for ev in events {
                 match ev.msg_type {
                     ENTITY_PORTALLED => {
-                        if let Ok(m) = boon_proto::proto::CCitadelUserMsgEntityPortalled::decode(&ev.payload[..]) {
+                        if let Ok(m) = boon_proto::proto::CCitadelUserMsgEntityPortalled::decode(
+                            &ev.payload[..],
+                        ) {
                             portalled_count += 1;
-                            let ent_idx = m.entity_portalled.map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
-                            let ent_cls = ent_idx.and_then(|i| ents.get(i)).map(|e| e.class_name.to_string());
+                            let ent_idx = m
+                                .entity_portalled
+                                .map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
+                            let ent_cls = ent_idx
+                                .and_then(|i| ents.get(i))
+                                .map(|e| e.class_name.to_string());
                             let hero = ent_idx.and_then(|i| pawn_info.get(&i)).copied();
-                            let pos = m.portal_transform.and_then(|t| t.position).map(|p| [p.x, p.y, p.z]);
+                            let pos = m
+                                .portal_transform
+                                .and_then(|t| t.position)
+                                .map(|p| [p.x, p.y, p.z]);
                             writeln!(
                                 portalled_file,
                                 "{}",
@@ -670,7 +763,10 @@ fn main() {
                         }
                     }
                     IMPORTANT_ABILITY_USED => {
-                        if let Ok(m) = boon_proto::proto::CCitadelUserMessageImportantAbilityUsed::decode(&ev.payload[..])
+                        if let Ok(m) =
+                            boon_proto::proto::CCitadelUserMessageImportantAbilityUsed::decode(
+                                &ev.payload[..],
+                            )
                             && m.ability_name.as_deref().is_some_and(matches_door_kw)
                             && m.ability_name.as_deref() == Some("ability_doorman_doorway")
                         {
@@ -684,10 +780,22 @@ fn main() {
             // Modifiers involving doorway ability or door entities.
             for ch in mod_changes {
                 let e = &ch.entry;
-                let parent_idx = e.parent.map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
-                let caster_idx = e.caster.map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
-                let parent_is_door = parent_idx.is_some_and(|i| live_door_indices.get(&i).is_some_and(|c| c == DOORWAY_PORTAL));
-                let caster_is_door = caster_idx.is_some_and(|i| live_door_indices.get(&i).is_some_and(|c| c == DOORWAY_PORTAL));
+                let parent_idx = e
+                    .parent
+                    .map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
+                let caster_idx = e
+                    .caster
+                    .map(|h| (h & boon::ENTITY_HANDLE_INDEX_MASK) as i32);
+                let parent_is_door = parent_idx.is_some_and(|i| {
+                    live_door_indices
+                        .get(&i)
+                        .is_some_and(|c| c == DOORWAY_PORTAL)
+                });
+                let caster_is_door = caster_idx.is_some_and(|i| {
+                    live_door_indices
+                        .get(&i)
+                        .is_some_and(|c| c == DOORWAY_PORTAL)
+                });
                 let abil = e.ability_subclass.unwrap_or(0);
                 let is_doorway_abil = abil == doorway_ability_tok || abil == doorway_close_tok;
 
@@ -707,7 +815,9 @@ fn main() {
                         },
                     );
                     if ch.kind == ModifierChangeKind::Applied {
-                        *mod_agg.entry((e.modifier_subclass.unwrap_or(0), abil, parent_desc.clone())).or_default() += 1;
+                        *mod_agg
+                            .entry((e.modifier_subclass.unwrap_or(0), abil, parent_desc.clone()))
+                            .or_default() += 1;
                     }
                     writeln!(
                         mods_file,
@@ -740,7 +850,9 @@ fn main() {
     println!("\n=== Match Summary ===");
     println!("game_mode={game_mode} winner={winner} duration_s={last_game_s:.1}");
     println!("doormen (ctrl_idx -> (team, pawn_idx)): {doormen:?}");
-    println!("tokens: ability_doorman_doorway={doorway_ability_tok}, ability_doorman_doorway_close={doorway_close_tok}");
+    println!(
+        "tokens: ability_doorman_doorway={doorway_ability_tok}, ability_doorman_doorway_close={doorway_close_tok}"
+    );
 
     println!("\n=== Door/Portal/Doorman Entity Census ===");
     for cls in &door_classes {
@@ -752,10 +864,15 @@ fn main() {
         let reuses = class_index_reuses.get(cls).copied().unwrap_or(0);
         let max_c = class_max_concurrent.get(cls).copied().unwrap_or(0);
         let max_a = class_max_active.get(cls).copied().unwrap_or(0);
-        println!("  {cls}: spawns={spawns}, unique_indices={uniq}, index_reuses={reuses}, max_concurrent={max_c}, max_active={max_a}");
+        println!(
+            "  {cls}: spawns={spawns}, unique_indices={uniq}, index_reuses={reuses}, max_concurrent={max_c}, max_active={max_a}"
+        );
     }
 
-    println!("\n=== CCitadel_DoorwayPortal Lifecycle & FOW Table ({} doors) ===", door_summaries.len());
+    println!(
+        "\n=== CCitadel_DoorwayPortal Lifecycle & FOW Table ({} doors) ===",
+        door_summaries.len()
+    );
     let mut linked_pairs = 0u32;
     let mut unpaired_doors = 0u32;
     let mut total_enemy_fow_flips = 0usize;
@@ -773,8 +890,16 @@ fn main() {
         let tot_dur = end - d.spawn_s;
         let open_dur = d.link_s.map_or(0.0, |l| end - l);
         total_enemy_fow_flips += d.enemy_fow_flips.len();
-        let own_flips: Vec<(f64, bool)> = d.own_fow_flips.iter().map(|(t, v)| (round2(*t), *v)).collect();
-        let enemy_flips: Vec<(f64, bool)> = d.enemy_fow_flips.iter().map(|(t, v)| (round2(*t), *v)).collect();
+        let own_flips: Vec<(f64, bool)> = d
+            .own_fow_flips
+            .iter()
+            .map(|(t, v)| (round2(*t), *v))
+            .collect();
+        let enemy_flips: Vec<(f64, bool)> = d
+            .enemy_fow_flips
+            .iter()
+            .map(|(t, v)| (round2(*t), *v))
+            .collect();
         println!(
             "  idx={:>4} ser={:>3} team={} role={:<8} spawn={:>7.2} link={:>7} del={:>7.2} tot={:>6.2}s open={:>5.2}s partner={:>4} pos=[{:.1},{:.1},{:.1}] rot={} heights={:?} css={:?} own_fow={:?} enemy_fow={:?}",
             d.index,
@@ -782,11 +907,13 @@ fn main() {
             d.team,
             role,
             d.spawn_s,
-            d.link_s.map_or_else(|| "   None".to_owned(), |l| format!("{l:7.2}")),
+            d.link_s
+                .map_or_else(|| "   None".to_owned(), |l| format!("{l:7.2}")),
             end,
             tot_dur,
             open_dur,
-            d.partner.map_or_else(|| "None".to_owned(), |p| p.to_string()),
+            d.partner
+                .map_or_else(|| "None".to_owned(), |p| p.to_string()),
             d.pos[0],
             d.pos[1],
             d.pos[2],
@@ -799,7 +926,9 @@ fn main() {
     }
 
     println!("\n=== FOW Summary ===");
-    println!("fow_door_hits={fow_door_hits} enemy_false_to_true={fow_enemy_false_to_true} enemy_true_to_false={fow_enemy_true_to_false}");
+    println!(
+        "fow_door_hits={fow_door_hits} enemy_false_to_true={fow_enemy_false_to_true} enemy_true_to_false={fow_enemy_true_to_false}"
+    );
     println!("m_eClass=88 breakdown (ent_class, m_strCSSClass -> count): {fow_class88_css:?}");
 
     println!("\n=== User Messages ===");

@@ -14,6 +14,7 @@
 
 use crate::AppState;
 use crate::api::{client_ip, client_key};
+use crate::metrics::{ApiResult, Endpoint, MatchPath, Tier};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -23,7 +24,6 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use crate::metrics::{ApiResult, Endpoint, MatchPath, Tier};
 
 /// deadlock-api.com, unless `MATCH_API_BASE` points elsewhere (tests run a local fake).
 const DEFAULT_BASE: &str = "https://api.deadlock-api.com";
@@ -65,7 +65,10 @@ pub fn api_key() -> Option<&'static str> {
 }
 
 /// A GET to deadlock-api, with the key when there is one.
-pub fn api_get(agent: &ureq::Agent, url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+pub fn api_get(
+    agent: &ureq::Agent,
+    url: &str,
+) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
     let r = agent.get(url);
     match api_key() {
         Some(k) => r.header("X-API-KEY", k),
@@ -79,7 +82,10 @@ fn settings() -> &'static Settings {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let num = |k: &str, d: f64| var(k).and_then(|v| v.parse().ok()).unwrap_or(d);
         Settings {
-            base: var("MATCH_API_BASE").unwrap_or_else(|| DEFAULT_BASE.to_owned()).trim_end_matches('/').to_owned(),
+            base: var("MATCH_API_BASE")
+                .unwrap_or_else(|| DEFAULT_BASE.to_owned())
+                .trim_end_matches('/')
+                .to_owned(),
             // 5 at once, then one every 2 s: at most 30 a minute against their 100 per 10 s.
             bucket: num("MATCH_UPSTREAM_BURST", 5.0),
             refill_s: num("MATCH_UPSTREAM_REFILL_S", 2.0),
@@ -100,7 +106,13 @@ struct Limits {
 
 fn limits() -> &'static Mutex<Limits> {
     static L: OnceLock<Mutex<Limits>> = OnceLock::new();
-    L.get_or_init(|| Mutex::new(Limits { tokens: settings().bucket, at: Instant::now(), clients: HashMap::new() }))
+    L.get_or_init(|| {
+        Mutex::new(Limits {
+            tokens: settings().bucket,
+            at: Instant::now(),
+            clients: HashMap::new(),
+        })
+    })
 }
 
 /// Take one upstream call for `client`, or say which limit refused it.
@@ -122,7 +134,8 @@ fn admit(client: IpAddr) -> Result<(), &'static str> {
     l.tokens -= 1.0;
     l.clients.entry(client).or_default().push(now);
     if l.clients.len() > 10_000 {
-        l.clients.retain(|_, v| v.iter().any(|t| now.duration_since(*t) < s.window));
+        l.clients
+            .retain(|_, v| v.iter().any(|t| now.duration_since(*t) < s.window));
     }
     Ok(())
 }
@@ -168,7 +181,12 @@ struct ModeInfo {
 /// Why a match's mode is refused (2026-11-08): our map, lanes and objectives describe only the
 /// standard 6v6 mode. `None` for a standard match, or one whose metadata doesn't say.
 pub fn mode_refusal(raw: &[u8]) -> Option<&'static str> {
-    refusal_for(serde_json::from_slice::<ModeOnly>(raw).ok()?.match_info.game_mode?)
+    refusal_for(
+        serde_json::from_slice::<ModeOnly>(raw)
+            .ok()?
+            .match_info
+            .game_mode?,
+    )
 }
 
 fn refusal_for(mode: i64) -> Option<&'static str> {
@@ -366,7 +384,11 @@ fn builds(entries: &[Item], duration_s: u32) -> (Vec<[u32; 3]>, Vec<[u32; 3]>) {
             None => {
                 items.push([t * 10, e.item_id, ITEM_BOUGHT]);
                 if e.sold_time_s > 0 {
-                    items.push([e.sold_time_s.clamp(t, duration_s) * 10, e.item_id, ITEM_REMOVED]);
+                    items.push([
+                        e.sold_time_s.clamp(t, duration_s) * 10,
+                        e.item_id,
+                        ITEM_REMOVED,
+                    ]);
                 }
             }
         }
@@ -426,7 +448,11 @@ pub fn objective_key(id: u32, team: u32) -> Option<(String, &'static str, u32)> 
         _ => return None,
     };
     // Base guardians are drawn one per pair, keyed without an index (web/src/map/model.ts).
-    let key = if indexed { format!("{kind}:{t}:lane{lane}:1") } else { format!("{kind}:{t}:lane{lane}") };
+    let key = if indexed {
+        format!("{kind}:{t}:lane{lane}:1")
+    } else {
+        format!("{kind}:{t}:lane{lane}")
+    };
     Some((key, kind, lane))
 }
 
@@ -434,14 +460,18 @@ pub fn objective_key(id: u32, team: u32) -> Option<(String, &'static str, u32)> 
 /// shows as the first zero-health sample at index `d + 1` when the clocks agree. Returns the
 /// mapping and whether any anchor moved by more than a sample.
 fn anchors(deaths: &[u32], health: &[f64], duration: u32) -> (Vec<usize>, bool) {
-    let starts: Vec<usize> = (1..health.len()).filter(|&i| health[i] == 0.0 && health[i - 1] != 0.0).collect();
+    let starts: Vec<usize> = (1..health.len())
+        .filter(|&i| health[i] == 0.0 && health[i - 1] != 0.0)
+        .collect();
     let mut pts: Vec<(f64, f64)> = vec![(0.0, 0.0)];
     let mut next = 0;
     let mut drift = false;
     for &d in deaths {
         let want = d as usize + 1;
         // The first zero run at or after the death, within two minutes, in order.
-        if let Some(j) = (next..starts.len()).find(|&j| starts[j] + 1 >= want && starts[j] <= want + 120) {
+        if let Some(j) =
+            (next..starts.len()).find(|&j| starts[j] + 1 >= want && starts[j] <= want + 120)
+        {
             let (t, i) = (want as f64, starts[j] as f64);
             if t > pts.last().map_or(-1.0, |p| p.0) && i >= pts.last().map_or(0.0, |p| p.1) {
                 drift |= (i - t).abs() > 1.0;
@@ -470,7 +500,9 @@ fn anchors(deaths: &[u32], health: &[f64], duration: u32) -> (Vec<usize>, bool) 
 
 /// The match's players' account ids by (team, slot), for the names lookup only.
 fn accounts(raw: &[u8]) -> Vec<((String, u32), u64)> {
-    let Ok(u) = serde_json::from_slice::<Upstream>(raw) else { return Vec::new() };
+    let Ok(u) = serde_json::from_slice::<Upstream>(raw) else {
+        return Vec::new();
+    };
     let m = u.match_info;
     let mut out = Vec::new();
     for team in [0, 1] {
@@ -502,8 +534,19 @@ fn names(raw: &[u8]) -> HashMap<(String, u32), String> {
     }
     let s = settings();
     let ids: Vec<String> = accounts.iter().map(|(_, a)| a.to_string()).collect();
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(s.timeout)).http_status_as_error(false).max_redirects(0).user_agent("mapcro (https://mapcro.dmgdeadlock.com)").build().into();
-    let mut r = match api_get(&agent, &format!("{}/v1/players/steam?account_ids={}", s.base, ids.join(","))).call() {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(s.timeout))
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .user_agent("mapcro (https://mapcro.dmgdeadlock.com)")
+        .build()
+        .into();
+    let mut r = match api_get(
+        &agent,
+        &format!("{}/v1/players/steam?account_ids={}", s.base, ids.join(",")),
+    )
+    .call()
+    {
         Ok(r) => r,
         Err(e) => {
             upstream(Endpoint::SteamProfiles, ApiResult::of_error(&e));
@@ -511,10 +554,18 @@ fn names(raw: &[u8]) -> HashMap<(String, u32), String> {
         }
     };
     if r.status().as_u16() != 200 {
-        upstream(Endpoint::SteamProfiles, ApiResult::of_status(r.status().as_u16()));
+        upstream(
+            Endpoint::SteamProfiles,
+            ApiResult::of_status(r.status().as_u16()),
+        );
         return HashMap::new();
     }
-    let profiles = match r.body_mut().with_config().limit(4 * 1024 * 1024).read_json::<Vec<Profile>>() {
+    let profiles = match r
+        .body_mut()
+        .with_config()
+        .limit(4 * 1024 * 1024)
+        .read_json::<Vec<Profile>>()
+    {
         Ok(p) => p,
         Err(e) => {
             upstream(Endpoint::SteamProfiles, ApiResult::of_error(&e));
@@ -522,7 +573,10 @@ fn names(raw: &[u8]) -> HashMap<(String, u32), String> {
         }
     };
     upstream(Endpoint::SteamProfiles, ApiResult::Ok);
-    let by_id: HashMap<u64, &str> = profiles.iter().map(|p| (p.account_id, p.personaname.as_str())).collect();
+    let by_id: HashMap<u64, &str> = profiles
+        .iter()
+        .map(|p| (p.account_id, p.personaname.as_str()))
+        .collect();
     accounts
         .into_iter()
         .filter_map(|(slot, a)| {
@@ -534,13 +588,19 @@ fn names(raw: &[u8]) -> HashMap<(String, u32), String> {
 }
 
 pub fn derive(raw: &[u8]) -> Result<Timeline, String> {
-    let u: Upstream = serde_json::from_slice(raw).map_err(|e| format!("unexpected match shape: {e}"))?;
+    let u: Upstream =
+        serde_json::from_slice(raw).map_err(|e| format!("unexpected match shape: {e}"))?;
     let m = u.match_info;
     let paths = m.match_paths.as_ref().ok_or("no paths")?;
     let mut reanchored = 0;
     let mut slots: HashMap<u32, u32> = HashMap::new();
     for team in [0, 1] {
-        let mut ps: Vec<u32> = m.players.iter().filter(|p| p.team == team).map(|p| p.player_slot).collect();
+        let mut ps: Vec<u32> = m
+            .players
+            .iter()
+            .filter(|p| p.team == team)
+            .map(|p| p.player_slot)
+            .collect();
         ps.sort_unstable();
         for (i, s) in ps.into_iter().enumerate() {
             slots.insert(s, i as u32);
@@ -548,20 +608,36 @@ pub fn derive(raw: &[u8]) -> Result<Timeline, String> {
     }
     let mut players = Vec::new();
     for p in &m.players {
-        let Some(path) = paths.paths.iter().find(|q| q.player_slot == p.player_slot) else { continue };
+        let Some(path) = paths.paths.iter().find(|q| q.player_slot == p.player_slot) else {
+            continue;
+        };
         let deaths: Vec<u32> = p.death_details.iter().map(|d| d.game_time_s).collect();
         let (map, drift) = anchors(&deaths, &path.health, m.duration_s);
         reanchored += u32::from(drift);
-        let n = path.x_pos.len().min(path.y_pos.len()).min(path.health.len());
+        let n = path
+            .x_pos
+            .len()
+            .min(path.y_pos.len())
+            .min(path.health.len());
         let (mut x, mut y, mut health) = (Vec::new(), Vec::new(), Vec::new());
         for &i in &map {
             let alive = i < n && path.health[i] > 0.0;
-            let h = if i < n { path.health[i].clamp(0.0, 100.0) as u8 } else { 0 };
+            let h = if i < n {
+                path.health[i].clamp(0.0, 100.0) as u8
+            } else {
+                0
+            };
             health.push(h);
             if alive {
                 // De-quantise with the path's own bounding box (research §1.2).
-                x.push(Some((path.x_min + path.x_pos[i] / paths.x_resolution * (path.x_max - path.x_min)).round() as i32));
-                y.push(Some((path.y_min + path.y_pos[i] / paths.y_resolution * (path.y_max - path.y_min)).round() as i32));
+                x.push(Some(
+                    (path.x_min + path.x_pos[i] / paths.x_resolution * (path.x_max - path.x_min))
+                        .round() as i32,
+                ));
+                y.push(Some(
+                    (path.y_min + path.y_pos[i] / paths.y_resolution * (path.y_max - path.y_min))
+                        .round() as i32,
+                ));
             } else {
                 x.push(None);
                 y.push(None);
@@ -576,7 +652,11 @@ pub fn derive(raw: &[u8]) -> Result<Timeline, String> {
             y,
             health,
             deaths,
-            souls: p.stats.iter().map(|s| [s.time_stamp_s, s.net_worth]).collect(),
+            souls: p
+                .stats
+                .iter()
+                .map(|s| [s.time_stamp_s, s.net_worth])
+                .collect(),
             respawn: respawns(&p.death_details, m.duration_s),
             name: None,
             items,
@@ -591,14 +671,23 @@ pub fn derive(raw: &[u8]) -> Result<Timeline, String> {
         .filter(|o| o.destroyed_time_s > 0)
         .filter_map(|o| {
             let (key, kind, lane) = objective_key(o.team_objective_id, o.team)?;
-            Some(TimelineObjective { key, kind: kind.to_owned(), team: team_name(o.team).to_owned(), lane, destroyed_s: o.destroyed_time_s })
+            Some(TimelineObjective {
+                key,
+                kind: kind.to_owned(),
+                team: team_name(o.team).to_owned(),
+                lane,
+                destroyed_s: o.destroyed_time_s,
+            })
         })
         .collect();
     let mid_boss = m
         .mid_boss
         .iter()
         .filter(|b| b.destroyed_time_s > 0)
-        .map(|b| TimelineMidBoss { destroyed_s: b.destroyed_time_s, team_killed: team_name(b.team_killed).to_owned() })
+        .map(|b| TimelineMidBoss {
+            destroyed_s: b.destroyed_time_s,
+            team_killed: team_name(b.team_killed).to_owned(),
+        })
         .collect();
     Ok(Timeline {
         match_id: m.match_id,
@@ -611,16 +700,21 @@ pub fn derive(raw: &[u8]) -> Result<Timeline, String> {
         reanchored,
         summary_format: SUMMARY_FORMAT,
         game_mode: Some(m.game_mode.unwrap_or(mapcro_replay::STANDARD_GAME_MODE)),
-        winner: m.winning_team.filter(|t| *t <= 1).map(|t| team_name(t).to_owned()),
-        team_kills: (!m.players.is_empty() && m.players.iter().all(|p| p.kills.is_some())).then(|| {
-            let mut k = [0u32; 2];
-            for p in &m.players {
-                if p.team <= 1 {
-                    k[p.team as usize] += p.kills.unwrap_or(0);
+        winner: m
+            .winning_team
+            .filter(|t| *t <= 1)
+            .map(|t| team_name(t).to_owned()),
+        team_kills: (!m.players.is_empty() && m.players.iter().all(|p| p.kills.is_some())).then(
+            || {
+                let mut k = [0u32; 2];
+                for p in &m.players {
+                    if p.team <= 1 {
+                        k[p.team as usize] += p.kills.unwrap_or(0);
+                    }
                 }
-            }
-            k
-        }),
+                k
+            },
+        ),
         events: {
             let mut e = events;
             for o in &objectives_for_events(&m) {
@@ -642,7 +736,9 @@ fn respawns(deaths: &[Death], duration_s: u32) -> Vec<[u32; 2]> {
     sorted.sort_by_key(|d| d.game_time_s);
     let mut out: Vec<[u32; 2]> = Vec::new();
     for d in sorted {
-        let Some(dur) = d.death_duration_s.filter(|s| *s > 0 && *s <= 3600) else { continue };
+        let Some(dur) = d.death_duration_s.filter(|s| *s > 0 && *s <= 3600) else {
+            continue;
+        };
         let died = d.game_time_s.min(duration_s);
         if out.last().is_none_or(|l| l[0] < died) {
             // The paths show a death from the sample after it (`anchors`), and the hero back
@@ -659,12 +755,21 @@ fn site_xy(key: &str) -> (Option<i32>, Option<i32>) {
         .iter()
         .find(|s| s.key == key || s.key.strip_suffix(":1") == Some(key))
         .filter(|s| s.world.len() >= 2)
-        .map_or((None, None), |s| (Some(s.world[0].round() as i32), Some(s.world[1].round() as i32)))
+        .map_or((None, None), |s| {
+            (
+                Some(s.world[0].round() as i32),
+                Some(s.world[1].round() as i32),
+            )
+        })
 }
 
 /// Deaths, with the killer when the match data names one and the place it gives (else where the
 /// hero was last seen on its path).
-fn events(m: &MatchInfo, players: &[TimelinePlayer], slots: &HashMap<u32, u32>) -> Vec<mapcro_replay::timeline::Event> {
+fn events(
+    m: &MatchInfo,
+    players: &[TimelinePlayer],
+    slots: &HashMap<u32, u32>,
+) -> Vec<mapcro_replay::timeline::Event> {
     use mapcro_replay::timeline::{Event, Who, event};
     let mut out = Vec::new();
     for p in &m.players {
@@ -672,22 +777,45 @@ fn events(m: &MatchInfo, players: &[TimelinePlayer], slots: &HashMap<u32, u32>) 
         let slot = slots.get(&p.player_slot).copied().unwrap_or(0);
         let tp = players.iter().find(|q| q.team == team && q.slot == slot);
         for d in &p.death_details {
-            let by = d.killer_player_slot.and_then(|k| m.players.iter().find(|q| q.player_slot == k)).map(|k| Who {
-                team: team_name(k.team).to_owned(),
-                slot: slots.get(&k.player_slot).copied().unwrap_or(0),
-                hero_id: k.hero_id,
+            let by = d
+                .killer_player_slot
+                .and_then(|k| m.players.iter().find(|q| q.player_slot == k))
+                .map(|k| Who {
+                    team: team_name(k.team).to_owned(),
+                    slot: slots.get(&k.player_slot).copied().unwrap_or(0),
+                    hero_id: k.hero_id,
+                });
+            let last = tp.and_then(|tp| {
+                (0..=(d.game_time_s as usize).min(tp.x.len().saturating_sub(1)))
+                    .rev()
+                    .find_map(|i| Some((tp.x[i]?, tp.y[i]?)))
             });
-            let last = tp.and_then(|tp| (0..=(d.game_time_s as usize).min(tp.x.len().saturating_sub(1))).rev().find_map(|i| Some((tp.x[i]?, tp.y[i]?))));
             let (x, y) = match &d.death_pos {
-                Some(pos) if pos.x.abs() <= 32768.0 && pos.y.abs() <= 32768.0 => (Some(pos.x.round() as i32), Some(pos.y.round() as i32)),
+                Some(pos) if pos.x.abs() <= 32768.0 && pos.y.abs() <= 32768.0 => {
+                    (Some(pos.x.round() as i32), Some(pos.y.round() as i32))
+                }
                 _ => (last.map(|l| l.0), last.map(|l| l.1)),
             };
-            out.push(Event { team: Some(team.clone()), slot: Some(slot), hero_id: Some(p.hero_id), by, x, y, ..event(d.game_time_s.min(m.duration_s), "death") });
+            out.push(Event {
+                team: Some(team.clone()),
+                slot: Some(slot),
+                hero_id: Some(p.hero_id),
+                by,
+                x,
+                y,
+                ..event(d.game_time_s.min(m.duration_s), "death")
+            });
         }
     }
     for b in m.mid_boss.iter().filter(|b| b.destroyed_time_s > 0) {
         let (x, y) = site_xy("mid_boss:neutral:lane0:1");
-        out.push(Event { team: Some(team_name(b.team_killed).to_owned()), key: Some("mid_boss:neutral:lane0:1".into()), x, y, ..event(b.destroyed_time_s.min(m.duration_s), "mid_boss") });
+        out.push(Event {
+            team: Some(team_name(b.team_killed).to_owned()),
+            key: Some("mid_boss:neutral:lane0:1".into()),
+            x,
+            y,
+            ..event(b.destroyed_time_s.min(m.duration_s), "mid_boss")
+        });
     }
     out
 }
@@ -699,13 +827,30 @@ fn objectives_for_events(m: &MatchInfo) -> Vec<mapcro_replay::timeline::Event> {
         .filter_map(|o| {
             let (key, _, _) = objective_key(o.team_objective_id, o.team)?;
             let (x, y) = site_xy(&key);
-            Some(mapcro_replay::timeline::Event { team: Some(team_name(o.team).to_owned()), key: Some(key), x, y, ..mapcro_replay::timeline::event(o.destroyed_time_s.min(m.duration_s), "objective") })
+            Some(mapcro_replay::timeline::Event {
+                team: Some(team_name(o.team).to_owned()),
+                key: Some(key),
+                x,
+                y,
+                ..mapcro_replay::timeline::event(o.destroyed_time_s.min(m.duration_s), "objective")
+            })
         })
         .collect()
 }
 
 fn players_souls(m: &MatchInfo) -> Vec<(String, Vec<[u32; 2]>)> {
-    m.players.iter().map(|p| (team_name(p.team).to_owned(), p.stats.iter().map(|s| [s.time_stamp_s, s.net_worth]).collect())).collect()
+    m.players
+        .iter()
+        .map(|p| {
+            (
+                team_name(p.team).to_owned(),
+                p.stats
+                    .iter()
+                    .map(|s| [s.time_stamp_s, s.net_worth])
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 fn err(status: StatusCode, code: &str) -> Response {
@@ -713,7 +858,14 @@ fn err(status: StatusCode, code: &str) -> Response {
 }
 
 fn json(bytes: Vec<u8>) -> Response {
-    ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "private, max-age=3600")], bytes).into_response()
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "private, max-age=3600"),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 enum Fetched {
@@ -728,14 +880,20 @@ enum Fetched {
 /// Count a call to deadlock-api by how it ended, and log the ones that went wrong.
 pub fn upstream(endpoint: Endpoint, result: ApiResult) {
     use crate::metrics::Label;
-    crate::metrics::get().deadlock_api_calls.inc((endpoint, result));
+    crate::metrics::get()
+        .deadlock_api_calls
+        .inc((endpoint, result));
     // A 404 is an answer (the match isn't there yet), not trouble.
     if !matches!(result, ApiResult::Ok | ApiResult::NotFound) {
         use crate::metrics::failures::Part::Word;
         crate::metrics::failures::record(
             crate::metrics::failures::FailureKind::Upstream,
             result.as_str(),
-            &[Word("deadlock-api"), Word(endpoint.as_str()), Word(result.as_str())],
+            &[
+                Word("deadlock-api"),
+                Word(endpoint.as_str()),
+                Word(result.as_str()),
+            ],
         );
     }
 }
@@ -805,7 +963,11 @@ struct CachedHead {
 impl CachedHead {
     /// The format it was derived with: unstamped caches with a winner are format 1's.
     fn format(&self) -> u32 {
-        if self.summary_format == 0 && self.winner.is_some() { 1 } else { self.summary_format }
+        if self.summary_format == 0 && self.winner.is_some() {
+            1
+        } else {
+            self.summary_format
+        }
     }
 }
 
@@ -817,13 +979,19 @@ fn refreshed() -> &'static Mutex<std::collections::HashSet<String>> {
 }
 
 fn cache_path(app: &AppState, id: &str) -> PathBuf {
-    app.config.data_dir.join("matches").join(format!("{id}.json"))
+    app.config
+        .data_dir
+        .join("matches")
+        .join(format!("{id}.json"))
 }
 
 /// A match refused for its mode keeps the reason here (a few bytes), so it isn't fetched again
 /// and a board can't attach it.
 fn refused_path(app: &AppState, id: &str) -> PathBuf {
-    app.config.data_dir.join("matches").join(format!("{id}.refused"))
+    app.config
+        .data_dir
+        .join("matches")
+        .join(format!("{id}.refused"))
 }
 
 /// The match's start and end (unix seconds) from its cached metadata, if it's cached.
@@ -842,25 +1010,39 @@ pub async fn cached_span(app: &AppState, id: &str) -> Option<(u64, u64)> {
 /// The reason a match was refused for its mode, if it was.
 pub async fn refused(app: &AppState, id: &str) -> Option<&'static str> {
     let said = tokio::fs::read(refused_path(app, id)).await.ok()?;
-    [mapcro_replay::reason::BRAWL, mapcro_replay::reason::UNSUPPORTED_MODE].into_iter().find(|r| r.as_bytes() == said.trim_ascii())
+    [
+        mapcro_replay::reason::BRAWL,
+        mapcro_replay::reason::UNSUPPORTED_MODE,
+    ]
+    .into_iter()
+    .find(|r| r.as_bytes() == said.trim_ascii())
 }
 
 /// Remember a mode refusal. Only the metadata says so: a replay is untrusted, and a crafted one
 /// must not lock a standard match out of every board.
 pub async fn remember_refusal(app: &AppState, id: &str, why: &'static str) {
     let path = refused_path(app, id);
-    if tokio::task::spawn_blocking(move || write_cache(&path, why.as_bytes())).await.map_or(true, |r| r.is_err()) {
+    if tokio::task::spawn_blocking(move || write_cache(&path, why.as_bytes()))
+        .await
+        .map_or(true, |r| r.is_err())
+    {
         tracing::warn!(match_id = id, "mode refusal not written");
     }
 }
 
 /// Write the cache file atomically: a temporary file in the same directory, then a rename.
 fn write_cache(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path.parent().ok_or_else(|| std::io::Error::other("no parent"))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("no parent"))?;
     std::fs::create_dir_all(dir)?;
     let mut rnd = [0u8; 8];
     getrandom::fill(&mut rnd).map_err(|e| std::io::Error::other(e.to_string()))?;
-    let tmp = dir.join(format!(".{}.{:x}.tmp", path.file_name().and_then(|f| f.to_str()).unwrap_or("m"), u64::from_le_bytes(rnd)));
+    let tmp = dir.join(format!(
+        ".{}.{:x}.tmp",
+        path.file_name().and_then(|f| f.to_str()).unwrap_or("m"),
+        u64::from_le_bytes(rnd)
+    ));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
 }
@@ -869,7 +1051,12 @@ pub fn valid_id(id: &str) -> bool {
     (1..=12).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) && !id.starts_with('0')
 }
 
-pub async fn get(State(app): State<AppState>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+pub async fn get(
+    State(app): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
     match summary(&app, peer, &headers, &id, Use::Open).await {
         Ok(bytes) => json(bytes),
         Err(r) => r,
@@ -893,17 +1080,31 @@ fn preview_hold() -> &'static Mutex<Option<Instant>> {
 }
 
 fn preview_held() -> bool {
-    preview_hold().lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|until| Instant::now() < until)
+    preview_hold()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .is_some_and(|until| Instant::now() < until)
 }
 
 /// The match's summary timeline (JSON), from the cache or fetched (the per-client and global
 /// limits apply either way), or the error response.
-#[allow(clippy::result_large_err, reason = "the error is the response itself, made once per request")]
-async fn summary(app: &AppState, peer: SocketAddr, headers: &HeaderMap, id: &str, by: Use) -> Result<Vec<u8>, Response> {
+#[allow(
+    clippy::result_large_err,
+    reason = "the error is the response itself, made once per request"
+)]
+async fn summary(
+    app: &AppState,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    id: &str,
+    by: Use,
+) -> Result<Vec<u8>, Response> {
     let (app, id) = (app.clone(), id.to_owned());
     let opened = |path: MatchPath| {
         if by == Use::Open {
-            crate::metrics::get().matches_opened.inc((Tier::Summary, path));
+            crate::metrics::get()
+                .matches_opened
+                .inc((Tier::Summary, path));
         }
     };
     if !valid_id(&id) {
@@ -927,7 +1128,12 @@ async fn summary(app: &AppState, peer: SocketAddr, headers: &HeaderMap, id: &str
             remember_refusal(&app, &id, why).await;
             return Err(err(StatusCode::UNPROCESSABLE_ENTITY, why));
         }
-        if head.format() >= SUMMARY_FORMAT || refreshed().lock().unwrap_or_else(|p| p.into_inner()).contains(&id) {
+        if head.format() >= SUMMARY_FORMAT
+            || refreshed()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains(&id)
+        {
             opened(MatchPath::Cached);
             return Ok(bytes);
         }
@@ -949,7 +1155,10 @@ async fn summary(app: &AppState, peer: SocketAddr, headers: &HeaderMap, id: &str
         Err(code) => return or_old(err(StatusCode::TOO_MANY_REQUESTS, code)),
     }
     if old.is_some() {
-        refreshed().lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone());
+        refreshed()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(id.clone());
     }
     let fetch_id = id.clone();
     let fetched = match tokio::task::spawn_blocking(move || fetch(&fetch_id)).await {
@@ -960,7 +1169,8 @@ async fn summary(app: &AppState, peer: SocketAddr, headers: &HeaderMap, id: &str
         Fetched::Ok(b) => b,
         Fetched::NotFound => return or_old(err(StatusCode::NOT_FOUND, "not_found")),
         Fetched::Limited => {
-            *preview_hold().lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now() + PREVIEW_HOLD);
+            *preview_hold().lock().unwrap_or_else(|p| p.into_inner()) =
+                Some(Instant::now() + PREVIEW_HOLD);
             return or_old(err(StatusCode::TOO_MANY_REQUESTS, "upstream_limited"));
         }
         Fetched::Down(_) => return or_old(err(StatusCode::BAD_GATEWAY, "upstream_down")),
@@ -1049,12 +1259,20 @@ pub fn preview_of(t: &Timeline) -> Preview {
             let mine: Vec<&TimelinePlayer> = t.players.iter().filter(|p| p.team == *team).collect();
             let mut heroes: Vec<[u32; 2]> = mine.iter().map(|p| [p.slot, p.hero_id]).collect();
             heroes.sort_unstable();
-            let deaths_of_other = t.players.iter().filter(|p| p.team != *team).map(|p| p.deaths.len() as u32).sum();
+            let deaths_of_other = t
+                .players
+                .iter()
+                .filter(|p| p.team != *team)
+                .map(|p| p.deaths.len() as u32)
+                .sum();
             PreviewTeam {
                 team: (*team).to_owned(),
                 heroes,
                 kills: t.team_kills.map_or(deaths_of_other, |k| k[i]),
-                souls: mine.iter().filter_map(|p| p.souls.last().map(|s| s[1])).sum(),
+                souls: mine
+                    .iter()
+                    .filter_map(|p| p.souls.last().map(|s| s[1]))
+                    .sum(),
             }
         })
         .collect();
@@ -1069,7 +1287,10 @@ pub fn preview_of(t: &Timeline) -> Preview {
 }
 
 fn preview_path(app: &AppState, id: &str) -> PathBuf {
-    app.config.data_dir.join("matches").join(format!("{id}.preview.json"))
+    app.config
+        .data_dir
+        .join("matches")
+        .join(format!("{id}.preview.json"))
 }
 
 /// `GET /api/matches/{id}/preview`: the match's preview card, cached beside its summary. An
@@ -1077,7 +1298,12 @@ fn preview_path(app: &AppState, id: &str) -> PathBuf {
 /// for the open that follows); while deadlock-api is limiting us, previews don't ask it. A
 /// cached card without a winner is made again from the summary, which re-derives itself once if
 /// it predates the winner (`SUMMARY_FORMAT`).
-pub async fn preview(State(app): State<AppState>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+pub async fn preview(
+    State(app): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
     #[derive(Deserialize)]
     struct Winner {
         winner: Option<String>,
@@ -1096,10 +1322,20 @@ pub async fn preview(State(app): State<AppState>, ConnectInfo(peer): ConnectInfo
         Ok(b) => b,
         Err(r) => return r,
     };
-    let derived = tokio::task::spawn_blocking(move || serde_json::from_slice::<Timeline>(&bytes).ok().and_then(|t| serde_json::to_vec(&preview_of(&t)).ok())).await;
-    let Ok(Some(out)) = derived else { return err(StatusCode::INTERNAL_SERVER_ERROR, "internal") };
+    let derived = tokio::task::spawn_blocking(move || {
+        serde_json::from_slice::<Timeline>(&bytes)
+            .ok()
+            .and_then(|t| serde_json::to_vec(&preview_of(&t)).ok())
+    })
+    .await;
+    let Ok(Some(out)) = derived else {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "internal");
+    };
     let to_write = out.clone();
-    if tokio::task::spawn_blocking(move || write_cache(&path, &to_write)).await.map_or(true, |r| r.is_err()) {
+    if tokio::task::spawn_blocking(move || write_cache(&path, &to_write))
+        .await
+        .map_or(true, |r| r.is_err())
+    {
         tracing::warn!(match_id = id, "match preview not written");
     }
     json(out)
@@ -1119,13 +1355,34 @@ mod tests {
 
     #[test]
     fn objective_ids_map_to_our_keys() {
-        assert_eq!(objective_key(1, 0).map(|k| k.0), Some("guardian:amber:lane1:1".into()));
-        assert_eq!(objective_key(3, 1).map(|k| k.0), Some("guardian:sapphire:lane4:1".into()));
-        assert_eq!(objective_key(8, 0).map(|k| k.0), Some("walker:amber:lane6:1".into()));
-        assert_eq!(objective_key(14, 1).map(|k| k.0), Some("base_guardian:sapphire:lane4".into()));
-        assert_eq!(objective_key(10, 0).map(|k| k.0), Some("shrine:amber:lane6:1".into()));
-        assert_eq!(objective_key(11, 1).map(|k| k.0), Some("shrine:sapphire:lane1:1".into()));
-        assert_eq!(objective_key(9, 1).map(|k| k.0), Some("patron:sapphire:lane3:1".into()));
+        assert_eq!(
+            objective_key(1, 0).map(|k| k.0),
+            Some("guardian:amber:lane1:1".into())
+        );
+        assert_eq!(
+            objective_key(3, 1).map(|k| k.0),
+            Some("guardian:sapphire:lane4:1".into())
+        );
+        assert_eq!(
+            objective_key(8, 0).map(|k| k.0),
+            Some("walker:amber:lane6:1".into())
+        );
+        assert_eq!(
+            objective_key(14, 1).map(|k| k.0),
+            Some("base_guardian:sapphire:lane4".into())
+        );
+        assert_eq!(
+            objective_key(10, 0).map(|k| k.0),
+            Some("shrine:amber:lane6:1".into())
+        );
+        assert_eq!(
+            objective_key(11, 1).map(|k| k.0),
+            Some("shrine:sapphire:lane1:1".into())
+        );
+        assert_eq!(
+            objective_key(9, 1).map(|k| k.0),
+            Some("patron:sapphire:lane3:1".into())
+        );
         assert_eq!(objective_key(0, 0), None); // the core has no entity
         assert_eq!(objective_key(2, 0), None); // no lane 2 on the current map
     }
@@ -1145,9 +1402,22 @@ mod tests {
             ] }
         }});
         let t = derive(&serde_json::to_vec(&raw).expect("json")).expect("timeline");
-        let got: Vec<(u32, &str, Option<i32>)> = t.events.iter().map(|e| (e.t, e.kind.as_str(), e.x)).collect();
+        let got: Vec<(u32, &str, Option<i32>)> = t
+            .events
+            .iter()
+            .map(|e| (e.t, e.kind.as_str(), e.x))
+            .collect();
         // Second 2 has no place in the data: where the path last saw the hero.
-        assert_eq!(got, [(2, "death", Some(30)), (30, "death", Some(100)), (180, "souls_swing", None), (300, "objective", Some(-6272)), (400, "mid_boss", Some(0))]);
+        assert_eq!(
+            got,
+            [
+                (2, "death", Some(30)),
+                (30, "death", Some(100)),
+                (180, "souls_swing", None),
+                (300, "objective", Some(-6272)),
+                (400, "mid_boss", Some(0))
+            ]
+        );
         let by = t.events[1].by.as_ref().expect("killer");
         assert_eq!((by.team.as_str(), by.slot, by.hero_id), ("sapphire", 0, 9));
         assert_eq!(t.events[4].team.as_deref(), Some("sapphire"));
@@ -1173,14 +1443,35 @@ mod tests {
         let t = derive(&serde_json::to_vec(&raw).expect("json")).expect("timeline");
         let p = &t.players[0];
         // Bought, gone at its sell time; past the end held to the end; the ability's tiers.
-        assert_eq!(p.items, [[100, 11, B], [3000, 22, B], [4000, 11, R], [6000, 55, B], [6000, 55, R]]);
+        assert_eq!(
+            p.items,
+            [
+                [100, 11, B],
+                [3000, 22, B],
+                [4000, 11, R],
+                [6000, 55, B],
+                [6000, 55, R]
+            ]
+        );
         assert_eq!(p.abilities, [[0, 44, 2]]);
         let json = String::from_utf8(serde_json::to_vec(&t).expect("json")).expect("utf8");
-        assert!(!json.contains("123") && !json.contains("account"), "no account id: {json}");
+        assert!(
+            !json.contains("123") && !json.contains("account"),
+            "no account id: {json}"
+        );
         // A cached timeline from before builds still loads.
         let mut v = serde_json::to_value(&t).expect("value");
-        v["players"][0].as_object_mut().expect("player").remove("items");
-        assert!(serde_json::from_value::<Timeline>(v).expect("loads").players[0].items.is_empty());
+        v["players"][0]
+            .as_object_mut()
+            .expect("player")
+            .remove("items");
+        assert!(
+            serde_json::from_value::<Timeline>(v)
+                .expect("loads")
+                .players[0]
+                .items
+                .is_empty()
+        );
     }
 
     #[test]

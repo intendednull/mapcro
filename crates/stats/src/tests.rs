@@ -6,7 +6,13 @@ fn change(property: &str, stat: &str, value: f64, key: &str, flags: Option<&str>
            "modifier_keys": if key.is_empty() { vec![] } else { vec![format!("abilities.vdata#{key}")] }})
 }
 fn passive(property: &str, stat: &str, value: f64, name: &str) -> Value {
-    change(property, stat, value, &format!("/{name}/m_AutoIntrinsicModifiers/0"), Some(""))
+    change(
+        property,
+        stat,
+        value,
+        &format!("/{name}/m_AutoIntrinsicModifiers/0"),
+        Some(""),
+    )
 }
 fn item(id: u32, name: &str, slot: &str, tier: u8, changes: Vec<Value>) -> Value {
     json!({"ability_id": id, "ability_name": name, "definition": {"m_eAbilityType": "EAbilityType_Item",
@@ -21,7 +27,11 @@ const BR: &str = "MODIFIER_VALUE_BULLET_ARMOR_DAMAGE_RESIST";
 /// Patch 6860's numbers for Mirage and the operator's 12-item sandbox build (values from the
 /// boon-data 6860 snapshot, only the properties the rules read).
 fn catalog() -> StatTable {
-    let table = |rows: &[(u32, u32)]| rows.iter().map(|(t, b)| json!({"nGoldThreshold": t, "flBonus": b})).collect::<Vec<_>>();
+    let table = |rows: &[(u32, u32)]| {
+        rows.iter()
+            .map(|(t, b)| json!({"nGoldThreshold": t, "flBonus": b}))
+            .collect::<Vec<_>>()
+    };
     let mut levels = serde_json::Map::new();
     levels.insert("1".into(), json!({}));
     for l in 2..=36 {
@@ -38,9 +48,17 @@ fn catalog() -> StatTable {
                 "EItemSlotType_WeaponMod": table(&[(800, 9), (1600, 12), (2400, 15), (3200, 18), (4800, 46), (6400, 54), (8000, 62), (11200, 74), (16000, 86), (22400, 100), (28800, 115)])},
             "m_mapScalingStats": {}}},
         {"hero_id": 6, "definition": {"m_mapStartingStats": {"EMaxHealth": 800.0}, "m_mapStandardLevelUpUpgrades": {}, "m_mapLevelInfo": {}, "m_MapModCostBonuses": {}}}]});
-    let cond = |p: &str, s: &str, v: f64, key: &str| change(p, s, v, key, Some("ConditionallyApplied"));
-    let mut battle_vest = item(20, "upgrade_battle_vest", "Armor", 2, vec![cond("BaseAttackDamagePercent", WD, 22.0, "")]);
-    battle_vest["definition"]["m_mapAbilityProperties"] = json!({"LifeThreshold": {"m_strValue": "65"}});
+    let cond =
+        |p: &str, s: &str, v: f64, key: &str| change(p, s, v, key, Some("ConditionallyApplied"));
+    let mut battle_vest = item(
+        20,
+        "upgrade_battle_vest",
+        "Armor",
+        2,
+        vec![cond("BaseAttackDamagePercent", WD, 22.0, "")],
+    );
+    battle_vest["definition"]["m_mapAbilityProperties"] =
+        json!({"LifeThreshold": {"m_strValue": "65"}});
     let abilities = json!({"records": [
         item(1, "upgrade_titan_round", "WeaponMod", 2, vec![passive("BaseAttackDamagePercent", WD, 14.0, "upgrade_titan_round")]),
         item(2, "upgrade_slowing_bullets", "WeaponMod", 2, vec![]),
@@ -87,9 +105,25 @@ fn sandbox_build_matches_the_operators_screenshots() {
     // Patch 6860 sandbox, Mirage at level 0 (no boons): the Tab panel showed 1470 max health,
     // 0% bullet / 33% spirit resist, 176 spirit power and 91% weapon damage.
     let cat = catalog();
-    let c = cat.calculate(&Build { hero_id: 52, level: 0, items: SANDBOX.to_vec(), ..Default::default() }).expect("known hero");
+    let c = cat
+        .calculate(&Build {
+            hero_id: 52,
+            level: 0,
+            items: SANDBOX.to_vec(),
+            ..Default::default()
+        })
+        .expect("known hero");
     assert_eq!(c.invested, [12800.0, 35200.0, 8000.0]);
-    assert_eq!(c.shown(), Shown { max_health: 1470, spirit_power: 176, weapon_damage: 91, bullet_resist: 0, spirit_resist: 33 });
+    assert_eq!(
+        c.shown(),
+        Shown {
+            max_health: 1470,
+            spirit_power: 176,
+            weapon_damage: 91,
+            bullet_resist: 0,
+            spirit_resist: 33
+        }
+    );
     // 730 * 1.5 + (100 + 75 + 100 + 100): vitality's 50% doesn't touch item health.
     assert!((c.max_health - 1470.0).abs() < 1e-9);
     // (100 + 30 + 7 + 8 + 8) * 1.15; Rapid Recharge's 14 needs charges, Infuser's 30 is active.
@@ -101,7 +135,15 @@ fn sandbox_build_matches_the_operators_screenshots() {
 #[test]
 fn level_adds_boons_and_investment_steps_at_thresholds() {
     let cat = catalog();
-    let at = |level, items: &[u32]| cat.calculate(&Build { hero_id: 52, level, items: items.to_vec(), ..Default::default() }).expect("known hero");
+    let at = |level, items: &[u32]| {
+        cat.calculate(&Build {
+            hero_id: 52,
+            level,
+            items: items.to_vec(),
+            ..Default::default()
+        })
+        .expect("known hero")
+    };
     assert_eq!(at(1, &[]).boons, 0);
     let c = at(10, &[]);
     assert_eq!((c.boons, c.max_health), (9, 730.0 + 9.0 * 45.0));
@@ -114,8 +156,22 @@ fn level_adds_boons_and_investment_steps_at_thresholds() {
 #[test]
 fn pickups_and_ability_upgrades_add_flat_values() {
     let cat = catalog();
-    let pickups = Pickups { max_health: 30.0, spirit_power: 4.0, weapon_damage: 6.0, bullet_resist: 1.0, spirit_resist: 0.5 };
-    let c = cat.calculate(&Build { hero_id: 52, level: 1, items: vec![8], pickups, ..Default::default() }).expect("known hero");
+    let pickups = Pickups {
+        max_health: 30.0,
+        spirit_power: 4.0,
+        weapon_damage: 6.0,
+        bullet_resist: 1.0,
+        spirit_resist: 0.5,
+    };
+    let c = cat
+        .calculate(&Build {
+            hero_id: 52,
+            level: 1,
+            items: vec![8],
+            pickups,
+            ..Default::default()
+        })
+        .expect("known hero");
     // Spirit pickups go inside Boundless Spirit's 15%; health pickups outside vitality's %.
     // Boundless Spirit is one T4 spirit item: 6400 souls, +45.
     assert!((c.spirit_power - (45.0 + 30.0 + 4.0) * 1.15).abs() < 1e-9);
@@ -123,30 +179,107 @@ fn pickups_and_ability_upgrades_add_flat_values() {
     assert_eq!(c.weapon_damage, 6.0);
     assert!((c.bullet_resist - 1.0).abs() < 1e-9 && (c.spirit_resist - 0.5).abs() < 1e-9);
     // Abrams' Infernal Resilience tier 1: +200 health (the only passive panel stat an ability upgrade gives).
-    let abrams = |tiers: u8| cat.calculate(&Build { hero_id: 6, level: 1, ability_tiers: vec![(30, tiers)], ..Default::default() }).expect("known hero").max_health;
+    let abrams = |tiers: u8| {
+        cat.calculate(&Build {
+            hero_id: 6,
+            level: 1,
+            ability_tiers: vec![(30, tiers)],
+            ..Default::default()
+        })
+        .expect("known hero")
+        .max_health
+    };
     assert_eq!((abrams(0), abrams(1), abrams(2)), (800.0, 1000.0, 1000.0));
 }
 
 #[test]
 fn conditionals_need_state_and_percent_health_multiplies_last() {
     let cat = catalog();
-    let vest = |h| cat.calculate(&Build { hero_id: 52, level: 1, items: vec![20], health_pct: h, ..Default::default() }).expect("known hero").weapon_damage;
-    assert_eq!((vest(None), vest(Some(64.0)), vest(Some(65.0))), (0.0, 0.0, 22.0));
-    let c = cat.calculate(&Build { hero_id: 52, level: 1, items: vec![21, 4], ..Default::default() }).expect("known hero");
-    assert!((c.max_health - (730.0 * 1.0 + 100.0) * 0.87).abs() < 1e-9, "{}", c.max_health);
+    let vest = |h| {
+        cat.calculate(&Build {
+            hero_id: 52,
+            level: 1,
+            items: vec![20],
+            health_pct: h,
+            ..Default::default()
+        })
+        .expect("known hero")
+        .weapon_damage
+    };
+    assert_eq!(
+        (vest(None), vest(Some(64.0)), vest(Some(65.0))),
+        (0.0, 0.0, 22.0)
+    );
+    let c = cat
+        .calculate(&Build {
+            hero_id: 52,
+            level: 1,
+            items: vec![21, 4],
+            ..Default::default()
+        })
+        .expect("known hero");
+    assert!(
+        (c.max_health - (730.0 * 1.0 + 100.0) * 0.87).abs() < 1e-9,
+        "{}",
+        c.max_health
+    );
     // Own negative resist stacks apart and is subtracted: 18 - 10.
-    let r = cat.calculate(&Build { hero_id: 52, level: 1, items: vec![22], ..Default::default() }).expect("known hero");
+    let r = cat
+        .calculate(&Build {
+            hero_id: 52,
+            level: 1,
+            items: vec![22],
+            ..Default::default()
+        })
+        .expect("known hero");
     assert!((r.bullet_resist - 8.0).abs() < 1e-9);
-    let c = cat.calculate(&Build { hero_id: 52, level: 1, items: vec![23, 24], ..Default::default() }).expect("known hero");
+    let c = cat
+        .calculate(&Build {
+            hero_id: 52,
+            level: 1,
+            items: vec![23, 24],
+            ..Default::default()
+        })
+        .expect("known hero");
     assert_eq!((c.bullet_resist, c.max_health), (35.0, 730.0 * 1.2));
-    assert!(cat.calculate(&Build { hero_id: 999, ..Default::default() }).is_none());
+    assert!(
+        cat.calculate(&Build {
+            hero_id: 999,
+            ..Default::default()
+        })
+        .is_none()
+    );
 }
 
 #[test]
 fn shown_truncates_health_and_rounds_the_rest() {
-    let c = Calculated { max_health: 3008.999, spirit_power: 175.95, weapon_damage: 90.5, bullet_resist: -0.4, spirit_resist: 32.77, ..Default::default() };
-    assert_eq!(c.shown(), Shown { max_health: 3008, spirit_power: 176, weapon_damage: 91, bullet_resist: 0, spirit_resist: 33 });
-    assert_eq!(Calculated { max_health: 1094.9999999, ..Default::default() }.shown().max_health, 1095);
+    let c = Calculated {
+        max_health: 3008.999,
+        spirit_power: 175.95,
+        weapon_damage: 90.5,
+        bullet_resist: -0.4,
+        spirit_resist: 32.77,
+        ..Default::default()
+    };
+    assert_eq!(
+        c.shown(),
+        Shown {
+            max_health: 3008,
+            spirit_power: 176,
+            weapon_damage: 91,
+            bullet_resist: 0,
+            spirit_resist: 33
+        }
+    );
+    assert_eq!(
+        Calculated {
+            max_health: 1094.9999999,
+            ..Default::default()
+        }
+        .shown()
+        .max_health,
+        1095
+    );
 }
 
 /// The game's own vdata reads the same as boon-data: a modifier lists the properties it registers
@@ -173,16 +306,29 @@ fn vdata_and_boon_data_reduce_alike() {
     });
     let generic = json!({"m_nItemPricePerTier": [0, 800, 1600, 3200, 6400, 9999]});
     let heroes = json!({"hero_base": {}, "hero_mirage": {"m_HeroID": 52, "m_mapStartingStats": {"EMaxHealth": 730.0}}});
-    let t = StatTable::from_vdata(6860, &heroes, &abilities, &generic, |n| match n { "upgrade_infuser" => 12, "ability_icepath" => 40, _ => 30 });
+    let t = StatTable::from_vdata(6860, &heroes, &abilities, &generic, |n| match n {
+        "upgrade_infuser" => 12,
+        "ability_icepath" => 40,
+        _ => 30,
+    });
     assert_eq!(t.items[&12], catalog().items[&12]);
     assert!(!t.items.contains_key(&40), "{:?}", t.items.get(&40));
     assert_eq!(t.items[&30].upgrades, vec![vec![(Stat::MaxHealth, 200.0)]]);
-    assert_eq!((t.heroes.len(), t.heroes[&52].max_health, t.client_version, t.source.as_str()), (1, 730.0, 6860, "vdata"));
+    assert_eq!(
+        (
+            t.heroes.len(),
+            t.heroes[&52].max_health,
+            t.client_version,
+            t.source.as_str()
+        ),
+        (1, 730.0, 6860, "vdata")
+    );
 }
 
 #[test]
 fn a_table_survives_its_json() {
     let t = catalog();
-    let back: StatTable = serde_json::from_slice(&serde_json::to_vec(&t).expect("json")).expect("parses");
+    let back: StatTable =
+        serde_json::from_slice(&serde_json::to_vec(&t).expect("json")).expect("parses");
     assert_eq!(back, t);
 }

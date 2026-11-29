@@ -36,9 +36,19 @@ fn main() {
         }
     };
     for f in &all {
-        eat(f.strip_prefix(&root).unwrap_or(f).to_string_lossy().as_bytes());
+        eat(f
+            .strip_prefix(&root)
+            .unwrap_or(f)
+            .to_string_lossy()
+            .as_bytes());
         eat(&fs::read(f).unwrap_or_default());
     }
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("build_id.rs");
-    fs::write(out, format!("/// The protocol build: see build.rs.\npub const BUILD_ID: &str = \"{h:016x}\";\n")).expect("write build id");
+    fs::write(
+        out,
+        format!(
+            "/// The protocol build: see build.rs.\npub const BUILD_ID: &str = \"{h:016x}\";\n"
+        ),
+    )
+    .expect("write build id");
 }

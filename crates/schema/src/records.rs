@@ -155,7 +155,18 @@ impl PlayerState {
             Team::Amber => (-5900 + col * 1000, -7100 - row * 900),
             Team::Sapphire => (3900 + col * 1000, 7100 + row * 900),
         };
-        PlayerState { scene, slot, pos: WorldPos { x, y }, alive: true, placed: true, souls: None, ult_cooldown: None, visible: true, respawn: None, more: More::default() }
+        PlayerState {
+            scene,
+            slot,
+            pos: WorldPos { x, y },
+            alive: true,
+            placed: true,
+            souls: None,
+            ult_cooldown: None,
+            visible: true,
+            respawn: None,
+            more: More::default(),
+        }
     }
 }
 
@@ -361,7 +372,10 @@ pub enum FieldValue {
     /// like `CalloutSide` (`STROKE_COLOR`).
     StrokeColor(u8),
     /// One registry value of a hero, marker, lane or scene (`map_state.rs`): `None` clears it.
-    More { key: RowId, value: Option<MoreValue> },
+    More {
+        key: RowId,
+        value: Option<MoreValue>,
+    },
 }
 
 /// The field a [`FieldValue`] writes, without its value.
@@ -404,7 +418,9 @@ pub enum Field {
 impl Field {
     /// Every field: the typed ones, then one per registry row.
     pub fn all() -> impl Iterator<Item = Field> {
-        Field::TYPED.into_iter().chain(RowId::all().map(Field::More))
+        Field::TYPED
+            .into_iter()
+            .chain(RowId::all().map(Field::More))
     }
 
     /// The fields that are struct members. Not every field: see [`Field::all`].
@@ -510,7 +526,11 @@ impl Record {
             Record::Stroke(r) => Some(r.scene),
             Record::Wave(r) => Some(r.scene),
             Record::SceneState(r) => Some(r.scene),
-            Record::BoardMeta(_) | Record::RosterSlot(_) | Record::Scene(_) | Record::SessionMeta(_) | Record::Tab(_) => None,
+            Record::BoardMeta(_)
+            | Record::RosterSlot(_)
+            | Record::Scene(_)
+            | Record::SessionMeta(_)
+            | Record::Tab(_) => None,
         }
     }
 
@@ -525,7 +545,11 @@ impl Record {
             Record::Stroke(r) => Some(&mut r.scene),
             Record::Wave(r) => Some(&mut r.scene),
             Record::SceneState(r) => Some(&mut r.scene),
-            Record::BoardMeta(_) | Record::RosterSlot(_) | Record::Scene(_) | Record::SessionMeta(_) | Record::Tab(_) => None,
+            Record::BoardMeta(_)
+            | Record::RosterSlot(_)
+            | Record::Scene(_)
+            | Record::SessionMeta(_)
+            | Record::Tab(_) => None,
         }
     }
 
@@ -536,7 +560,15 @@ impl Record {
             Record::ObjectiveState(r) => Some((Entity::Marker, &r.more)),
             Record::Wave(r) => Some((Entity::Lane, &r.more)),
             Record::SceneState(r) => Some((Entity::Scene, &r.more)),
-            Record::BoardMeta(_) | Record::RosterSlot(_) | Record::Scene(_) | Record::Arrow(_) | Record::Callout(_) | Record::Note(_) | Record::Stroke(_) | Record::SessionMeta(_) | Record::Tab(_) => None,
+            Record::BoardMeta(_)
+            | Record::RosterSlot(_)
+            | Record::Scene(_)
+            | Record::Arrow(_)
+            | Record::Callout(_)
+            | Record::Note(_)
+            | Record::Stroke(_)
+            | Record::SessionMeta(_)
+            | Record::Tab(_) => None,
         }
     }
 
@@ -546,7 +578,15 @@ impl Record {
             Record::ObjectiveState(r) => Some((Entity::Marker, &mut r.more)),
             Record::Wave(r) => Some((Entity::Lane, &mut r.more)),
             Record::SceneState(r) => Some((Entity::Scene, &mut r.more)),
-            Record::BoardMeta(_) | Record::RosterSlot(_) | Record::Scene(_) | Record::Arrow(_) | Record::Callout(_) | Record::Note(_) | Record::Stroke(_) | Record::SessionMeta(_) | Record::Tab(_) => None,
+            Record::BoardMeta(_)
+            | Record::RosterSlot(_)
+            | Record::Scene(_)
+            | Record::Arrow(_)
+            | Record::Callout(_)
+            | Record::Note(_)
+            | Record::Stroke(_)
+            | Record::SessionMeta(_)
+            | Record::Tab(_) => None,
         }
     }
 
@@ -560,7 +600,10 @@ impl Record {
                 if key.row().entity != entity {
                     return None;
                 }
-                V::More { key, value: more.get(key).cloned() }
+                V::More {
+                    key,
+                    value: more.get(key).cloned(),
+                }
             }
             (Record::BoardMeta(r), Field::Title) => V::Title(r.title.clone()),
             (Record::RosterSlot(r), Field::RosterName) => V::RosterName(r.name.clone()),
@@ -573,7 +616,9 @@ impl Record {
             (Record::PlayerState(r), Field::PlayerAlive) => V::PlayerAlive(r.alive),
             (Record::PlayerState(r), Field::PlayerPlaced) => V::PlayerPlaced(r.placed),
             (Record::PlayerState(r), Field::PlayerSouls) => V::PlayerSouls(r.souls),
-            (Record::PlayerState(r), Field::PlayerUltCooldown) => V::PlayerUltCooldown(r.ult_cooldown),
+            (Record::PlayerState(r), Field::PlayerUltCooldown) => {
+                V::PlayerUltCooldown(r.ult_cooldown)
+            }
             (Record::PlayerState(r), Field::PlayerVisible) => V::PlayerVisible(r.visible),
             (Record::PlayerState(r), Field::PlayerRespawn) => V::PlayerRespawn(r.respawn),
             (Record::ObjectiveState(r), Field::ObjectiveStatus) => V::ObjectiveStatus(r.status),

@@ -40,7 +40,11 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { timeout: Duration::from_secs(300), max_dem_bytes: 1024 * 1024 * 1024, workers: 2 }
+        Limits {
+            timeout: Duration::from_secs(300),
+            max_dem_bytes: 1024 * 1024 * 1024,
+            workers: 2,
+        }
     }
 }
 
@@ -54,7 +58,8 @@ pub fn dirs(root: &Path) -> [PathBuf; 3] {
 fn job_of(file: &Path) -> Option<(String, String)> {
     let name = file.file_name()?.to_str()?;
     let (job, ext) = name.rsplit_once('.')?;
-    (valid_job(job) && matches!(ext, "dem" | "bz2" | "zst")).then(|| (job.to_owned(), ext.to_owned()))
+    (valid_job(job) && matches!(ext, "dem" | "bz2" | "zst"))
+        .then(|| (job.to_owned(), ext.to_owned()))
 }
 
 fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
@@ -82,7 +87,11 @@ fn set_mode(path: &Path, mode: u32) {
 fn set_mode(_: &Path, _: u32) {}
 
 fn fail(root: &Path, job: &str, why: &str) {
-    let _ = write_atomic(&root.join("outbox"), &format!("{job}.failed"), why.as_bytes());
+    let _ = write_atomic(
+        &root.join("outbox"),
+        &format!("{job}.failed"),
+        why.as_bytes(),
+    );
 }
 
 /// Whether `job` has a result waiting in the outbox (the server hasn't collected it yet).
@@ -96,7 +105,10 @@ fn finished(root: &Path, job: &str) -> bool {
 #[cfg(unix)]
 fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
 }
 #[cfg(not(unix))]
 fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
@@ -105,7 +117,9 @@ fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
 
 /// The server's parse order (`inbox/.order`), if it wrote one: never through a link, capped.
 fn order(root: &Path) -> Vec<String> {
-    let Ok(f) = open_no_follow(&root.join("inbox").join(crate::ORDER_FILE)) else { return Vec::new() };
+    let Ok(f) = open_no_follow(&root.join("inbox").join(crate::ORDER_FILE)) else {
+        return Vec::new();
+    };
     if !f.metadata().is_ok_and(|m| m.is_file()) {
         return Vec::new();
     }
@@ -124,7 +138,15 @@ fn next(root: &Path, tried: &HashSet<String>) -> Option<PathBuf> {
         .map(|e| e.path())
         .filter_map(|p| job_of(&p).map(|(j, _)| (j, p)))
         .filter(|(j, _)| !tried.contains(j) && !finished(root, j))
-        .map(|(j, p)| (std::fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH), j, p))
+        .map(|(j, p)| {
+            (
+                std::fs::metadata(&p)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH),
+                j,
+                p,
+            )
+        })
         .collect();
     for j in order(root) {
         if let Some(i) = jobs.iter().position(|(_, name, _)| *name == j) {
@@ -142,7 +164,9 @@ fn requeued(root: &Path, job: &str) -> PathBuf {
 }
 
 fn queued(root: &Path, job: &str) -> bool {
-    ["dem", "bz2", "zst"].iter().any(|e| root.join("inbox").join(format!("{job}.{e}")).exists())
+    ["dem", "bz2", "zst"]
+        .iter()
+        .any(|e| root.join("inbox").join(format!("{job}.{e}")).exists())
 }
 
 /// After a restart: a job it was on goes back in the queue once (a deploy restarts the worker
@@ -154,7 +178,9 @@ pub fn recover(root: &Path) {
             let name = e.file_name().to_string_lossy().into_owned();
             if let Some(job) = name.strip_suffix(".parsing") {
                 if valid_job(job) && !finished(root, job) {
-                    let again = !requeued(root, job).exists() && queued(root, job) && std::fs::write(requeued(root, job), b"").is_ok();
+                    let again = !requeued(root, job).exists()
+                        && queued(root, job)
+                        && std::fs::write(requeued(root, job), b"").is_ok();
                     if again {
                         eprintln!("mapcro-replay: {job} put back after a restart");
                     } else {
@@ -169,7 +195,10 @@ pub fn recover(root: &Path) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             // A put-back job's mark stays while it waits to run again.
-            if name.strip_suffix(".requeued").is_some_and(|job| queued(root, job) && !finished(root, job)) {
+            if name
+                .strip_suffix(".requeued")
+                .is_some_and(|job| queued(root, job) && !finished(root, job))
+            {
                 continue;
             }
             let _ = std::fs::remove_file(e.path());
@@ -191,7 +220,12 @@ struct Running {
 
 /// Start the next queued job in a child: `None` when nothing is waiting, `Some(None)` when its
 /// child couldn't start (the job fails).
-fn start(root: &Path, exe: &Path, limits: &Limits, tried: &mut HashSet<String>) -> Option<Option<Running>> {
+fn start(
+    root: &Path,
+    exe: &Path,
+    limits: &Limits,
+    tried: &mut HashSet<String>,
+) -> Option<Option<Running>> {
     let src = next(root, tried)?;
     let (job, _) = job_of(&src)?;
     tried.insert(job.clone());
@@ -199,10 +233,22 @@ fn start(root: &Path, exe: &Path, limits: &Limits, tried: &mut HashSet<String>) 
     let _ = std::fs::write(&marker, b"");
     set_mode(&marker, 0o640);
     let out = root.join("work").join(format!("{job}.json"));
-    let waited = std::fs::metadata(&src).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).map(|d| d.as_secs_f64());
+    let waited = std::fs::metadata(&src)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .map(|d| d.as_secs_f64());
     let started = Instant::now();
     match spawn_child(exe, &src, &out, match_id(&job), limits) {
-        Ok(child) => Some(Some(Running { child, job, deadline: started + limits.timeout, started, out, marker, waited })),
+        Ok(child) => Some(Some(Running {
+            child,
+            job,
+            deadline: started + limits.timeout,
+            started,
+            out,
+            marker,
+            waited,
+        })),
         Err(e) => {
             fail(root, &job, reason::PARSE_FAILED);
             let _ = std::fs::remove_file(&marker);
@@ -233,7 +279,9 @@ fn poll(r: &mut Running) -> Option<Result<(), &'static str>> {
 
 /// The child's record of the job (from `work/`), if it wrote one.
 fn child_stats(out: &Path) -> JobStats {
-    let Ok(f) = std::fs::File::open(out.with_extension(crate::STATS_EXT)) else { return JobStats::default() };
+    let Ok(f) = std::fs::File::open(out.with_extension(crate::STATS_EXT)) else {
+        return JobStats::default();
+    };
     let mut bytes = Vec::new();
     let _ = f.take(JobStats::MAX_BYTES).read_to_end(&mut bytes);
     serde_json::from_slice(&bytes).unwrap_or_default()
@@ -241,7 +289,11 @@ fn child_stats(out: &Path) -> JobStats {
 
 /// Publish the job's record, before its result, so the server finds both when it collects.
 fn publish_stats(root: &Path, job: &str, stats: &JobStats) {
-    let _ = write_atomic(&root.join("outbox"), &format!("{job}.{}", crate::STATS_EXT), &serde_json::to_vec(stats).unwrap_or_default());
+    let _ = write_atomic(
+        &root.join("outbox"),
+        &format!("{job}.{}", crate::STATS_EXT),
+        &serde_json::to_vec(stats).unwrap_or_default(),
+    );
 }
 
 /// Publish a finished job's result (or its failure) and its record, and clear its scratch and
@@ -272,14 +324,18 @@ fn finish(root: &Path, r: Running, result: Result<(), &'static str>) {
                         Err(e) => {
                             let _ = std::fs::remove_file(&tmp);
                             fail(root, job, reason::PARSE_FAILED);
-                            eprintln!("mapcro-replay: {job} parsed but not published ({e}) after {secs:.1} s");
+                            eprintln!(
+                                "mapcro-replay: {job} parsed but not published ({e}) after {secs:.1} s"
+                            );
                         }
                     }
                 }
                 Err(e) => {
                     publish_stats(root, job, &stats);
                     fail(root, job, reason::PARSE_FAILED);
-                    eprintln!("mapcro-replay: {job} parsed but not published ({e}) after {secs:.1} s");
+                    eprintln!(
+                        "mapcro-replay: {job} parsed but not published ({e}) after {secs:.1} s"
+                    );
                 }
             }
         }
@@ -297,7 +353,9 @@ fn finish(root: &Path, r: Running, result: Result<(), &'static str>) {
 
 /// Run one queued job to a result. Returns false when nothing is waiting.
 pub fn run_one(root: &Path, exe: &Path, limits: &Limits, tried: &mut HashSet<String>) -> bool {
-    let Some(started) = start(root, exe, limits, tried) else { return false };
+    let Some(started) = start(root, exe, limits, tried) else {
+        return false;
+    };
     let Some(mut r) = started else { return true };
     let result = loop {
         if let Some(res) = poll(&mut r) {
@@ -309,7 +367,13 @@ pub fn run_one(root: &Path, exe: &Path, limits: &Limits, tried: &mut HashSet<Str
     true
 }
 
-fn spawn_child(exe: &Path, input: &Path, out: &Path, match_id: u64, limits: &Limits) -> std::io::Result<Child> {
+fn spawn_child(
+    exe: &Path,
+    input: &Path,
+    out: &Path,
+    match_id: u64,
+    limits: &Limits,
+) -> std::io::Result<Child> {
     Command::new(exe)
         .arg("job")
         .arg(input)
@@ -342,14 +406,32 @@ fn outcome(child: &mut Child, status: std::process::ExitStatus) -> Result<(), &'
             return Err(reason::TOO_LARGE);
         }
     }
-    Err(reason::ALL.iter().copied().find(|r| *r == said.trim()).unwrap_or(reason::PARSE_FAILED))
+    Err(reason::ALL
+        .iter()
+        .copied()
+        .find(|r| *r == said.trim())
+        .unwrap_or(reason::PARSE_FAILED))
 }
 
 #[cfg(test)]
-fn run_child(exe: &Path, input: &Path, out: &Path, match_id: u64, limits: &Limits) -> Result<(), &'static str> {
+fn run_child(
+    exe: &Path,
+    input: &Path,
+    out: &Path,
+    match_id: u64,
+    limits: &Limits,
+) -> Result<(), &'static str> {
     let child = spawn_child(exe, input, out, match_id, limits).map_err(|_| reason::PARSE_FAILED)?;
     let now = Instant::now();
-    let mut r = Running { job: String::new(), child, deadline: now + limits.timeout, started: now, out: out.to_owned(), marker: PathBuf::new(), waited: None };
+    let mut r = Running {
+        job: String::new(),
+        child,
+        deadline: now + limits.timeout,
+        started: now,
+        out: out.to_owned(),
+        marker: PathBuf::new(),
+        waited: None,
+    };
     loop {
         if let Some(res) = poll(&mut r) {
             return res;
@@ -359,13 +441,29 @@ fn run_child(exe: &Path, input: &Path, out: &Path, match_id: u64, limits: &Limit
 }
 
 /// Decompress if needed, parse, derive, write the timeline.
-pub fn job(input: &Path, out: &Path, match_id: u64, max_dem_bytes: u64) -> Result<(), &'static str> {
-    run_job(input, out, match_id, max_dem_bytes, &mut JobStats::default())
+pub fn job(
+    input: &Path,
+    out: &Path,
+    match_id: u64,
+    max_dem_bytes: u64,
+) -> Result<(), &'static str> {
+    run_job(
+        input,
+        out,
+        match_id,
+        max_dem_bytes,
+        &mut JobStats::default(),
+    )
 }
 
 /// `job` mode, in the child: `job`, then its record (`<out>.stats`, in `work/`) for the parent
 /// to publish: phase times, sizes and the child's peak memory.
-pub fn job_child(input: &Path, out: &Path, match_id: u64, max_dem_bytes: u64) -> Result<(), &'static str> {
+pub fn job_child(
+    input: &Path,
+    out: &Path,
+    match_id: u64,
+    max_dem_bytes: u64,
+) -> Result<(), &'static str> {
     let mut stats = JobStats::default();
     // VmHWM counts the mapped demo's file pages; the anonymous peak has no high-water mark in
     // /proc, so a thread samples it.
@@ -384,10 +482,15 @@ pub fn job_child(input: &Path, out: &Path, match_id: u64, max_dem_bytes: u64) ->
     let result = run_job(input, out, match_id, max_dem_bytes, &mut stats);
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let _ = sampler.join();
-    let anon = anon.load(std::sync::atomic::Ordering::Relaxed).max(rss_anon().unwrap_or(0));
+    let anon = anon
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .max(rss_anon().unwrap_or(0));
     stats.peak_anon_bytes = (anon > 0).then_some(anon);
     stats.peak_rss_bytes = peak_rss();
-    let _ = std::fs::write(out.with_extension(crate::STATS_EXT), serde_json::to_vec(&stats).unwrap_or_default());
+    let _ = std::fs::write(
+        out.with_extension(crate::STATS_EXT),
+        serde_json::to_vec(&stats).unwrap_or_default(),
+    );
     result
 }
 
@@ -405,7 +508,14 @@ fn rss_anon() -> Option<u64> {
 /// A kB field of `/proc/self/status`, in bytes.
 fn status_bytes(key: &str) -> Option<u64> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
-    let kb = s.lines().find_map(|l| l.strip_prefix(key))?.trim().trim_end_matches("kB").trim().parse::<u64>().ok()?;
+    let kb = s
+        .lines()
+        .find_map(|l| l.strip_prefix(key))?
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse::<u64>()
+        .ok()?;
     Some(kb * 1024)
 }
 
@@ -429,7 +539,13 @@ fn zstd_window(head: &[u8]) -> Option<u64> {
     Some(if n == 2 { v + 256 } else { v })
 }
 
-fn run_job(input: &Path, out: &Path, match_id: u64, max_dem_bytes: u64, stats: &mut JobStats) -> Result<(), &'static str> {
+fn run_job(
+    input: &Path,
+    out: &Path,
+    match_id: u64,
+    max_dem_bytes: u64,
+    stats: &mut JobStats,
+) -> Result<(), &'static str> {
     stats.demo_bytes = std::fs::metadata(input).ok().map(|m| m.len());
     let mut head = Vec::new();
     if let Ok(f) = std::fs::File::open(input) {
@@ -441,10 +557,13 @@ fn run_job(input: &Path, out: &Path, match_id: u64, max_dem_bytes: u64, stats: &
     // written. Timed whether it works or not: a parse that fails late costs as much as one
     // that doesn't.
     let fault = Rc::new(Cell::new(None));
-    let parsed = crate::parse::observe_stream(|| demo_reader(input, max_dem_bytes, &fault), match_id).and_then(|obs| {
-        let tl = crate::derive::derive(&obs, crate::map::current()).map_err(|e| e.reason())?;
-        serde_json::to_vec(&tl).map_err(|_| reason::PARSE_FAILED)
-    });
+    let parsed =
+        crate::parse::observe_stream(|| demo_reader(input, max_dem_bytes, &fault), match_id)
+            .and_then(|obs| {
+                let tl =
+                    crate::derive::derive(&obs, crate::map::current()).map_err(|e| e.reason())?;
+                serde_json::to_vec(&tl).map_err(|_| reason::PARSE_FAILED)
+            });
     stats.parse_s = Some(t.elapsed().as_secs_f64());
     // A decoder's failure or the size cap, not what the parse made of the cut-off stream.
     let bytes = parsed.map_err(|why| fault.get().unwrap_or(why))?;
@@ -478,7 +597,11 @@ fn demo_reader(input: &Path, max: u64, fault: &Fault) -> std::io::Result<Box<dyn
     } else {
         return Err(std::io::ErrorKind::InvalidData.into());
     };
-    Ok(Box::new(Expanded { decoder, left: max, fault: fault.clone() }))
+    Ok(Box::new(Expanded {
+        decoder,
+        left: max,
+        fault: fault.clone(),
+    }))
 }
 
 /// A decompressing reader that stops past its cap and notes why it stopped.
@@ -520,7 +643,10 @@ pub fn serve(root: &Path, limits: &Limits, once: bool) -> std::io::Result<()> {
 pub fn serve_with(root: &Path, exe: &Path, limits: &Limits, once: bool) -> std::io::Result<()> {
     for d in dirs(root) {
         if !d.is_dir() {
-            return Err(std::io::Error::other(format!("{} is not a directory", d.display())));
+            return Err(std::io::Error::other(format!(
+                "{} is not a directory",
+                d.display()
+            )));
         }
     }
     recover(root);
@@ -529,7 +655,12 @@ pub fn serve_with(root: &Path, exe: &Path, limits: &Limits, once: bool) -> std::
     let mut running: Vec<Running> = Vec::new();
     loop {
         // Jobs the server has collected leave the inbox; forget them (not the ones running).
-        tried.retain(|j: &String| running.iter().any(|r| r.job == *j) || ["dem", "bz2", "zst"].iter().any(|e| root.join("inbox").join(format!("{j}.{e}")).exists()));
+        tried.retain(|j: &String| {
+            running.iter().any(|r| r.job == *j)
+                || ["dem", "bz2", "zst"]
+                    .iter()
+                    .any(|e| root.join("inbox").join(format!("{j}.{e}")).exists())
+        });
         let mut i = 0;
         while i < running.len() {
             match poll(&mut running[i]) {
@@ -538,7 +669,9 @@ pub fn serve_with(root: &Path, exe: &Path, limits: &Limits, once: bool) -> std::
             }
         }
         while running.len() < workers {
-            let Some(started) = start(root, exe, limits, &mut tried) else { break };
+            let Some(started) = start(root, exe, limits, &mut tried) else {
+                break;
+            };
             running.extend(started);
         }
         if running.is_empty() {
@@ -561,11 +694,22 @@ mod tests {
     fn job_names() {
         assert!(valid_job("122134063-cdn"));
         assert!(valid_job("122134063-0123456789abcdef"));
-        for bad in ["", "-cdn", "abc-cdn", "1/2-cdn", "1.dem", "1-A", &format!("1-{}", "a".repeat(64))] {
+        for bad in [
+            "",
+            "-cdn",
+            "abc-cdn",
+            "1/2-cdn",
+            "1.dem",
+            "1-A",
+            &format!("1-{}", "a".repeat(64)),
+        ] {
             assert!(!valid_job(bad), "{bad}");
         }
         assert_eq!(match_id("122134063-cdn"), 122134063);
-        assert_eq!(job_of(Path::new("/x/inbox/5-cdn.bz2")), Some(("5-cdn".into(), "bz2".into())));
+        assert_eq!(
+            job_of(Path::new("/x/inbox/5-cdn.bz2")),
+            Some(("5-cdn".into(), "bz2".into()))
+        );
         assert_eq!(job_of(Path::new("/x/inbox/.5-cdn.part")), None);
         assert_eq!(job_of(Path::new("/x/inbox/5-cdn.exe")), None);
     }
@@ -574,20 +718,33 @@ mod tests {
     fn read_all(input: &Path, max: u64) -> Result<Vec<u8>, &'static str> {
         let fault = Rc::new(Cell::new(None));
         let mut out = Vec::new();
-        demo_reader(input, max, &fault).and_then(|mut r| r.read_to_end(&mut out)).map_err(|_| fault.get().unwrap_or(reason::NOT_A_REPLAY))?;
+        demo_reader(input, max, &fault)
+            .and_then(|mut r| r.read_to_end(&mut out))
+            .map_err(|_| fault.get().unwrap_or(reason::NOT_A_REPLAY))?;
         Ok(out)
     }
 
     #[test]
     fn compressed_inputs_stream_under_a_cap() {
         let dir = tempfile::tempdir().expect("dir");
-        let body: Vec<u8> = crate::DEM_MAGIC.iter().copied().chain(std::iter::repeat_n(7u8, 10_000)).collect();
+        let body: Vec<u8> = crate::DEM_MAGIC
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(7u8, 10_000))
+            .collect();
         let bz = dir.path().join("1-a.bz2");
-        let mut enc = bzip2::write::BzEncoder::new(std::fs::File::create(&bz).expect("f"), bzip2::Compression::fast());
+        let mut enc = bzip2::write::BzEncoder::new(
+            std::fs::File::create(&bz).expect("f"),
+            bzip2::Compression::fast(),
+        );
         enc.write_all(&body).expect("w");
         enc.finish().expect("finish");
         assert_eq!(read_all(&bz, 1 << 20), Ok(body.clone()));
-        assert_eq!(read_all(&bz, body.len() as u64), Ok(body.clone()), "the cap is inclusive");
+        assert_eq!(
+            read_all(&bz, body.len() as u64),
+            Ok(body.clone()),
+            "the cap is inclusive"
+        );
         assert_eq!(read_all(&bz, 1000), Err(reason::TOO_LARGE));
 
         let zst = dir.path().join("2-a.zst");
@@ -615,7 +772,9 @@ mod tests {
     fn a_result_crosses_from_work_to_outbox_on_another_filesystem() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let root = tempfile::tempdir().expect("root");
-        let Ok(other) = tempfile::tempdir_in("/dev/shm") else { return };
+        let Ok(other) = tempfile::tempdir_in("/dev/shm") else {
+            return;
+        };
         let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).unwrap_or(0);
         if dev(root.path()) == dev(other.path()) {
             return; // no second filesystem here to cross
@@ -623,16 +782,35 @@ mod tests {
         for d in ["inbox", "outbox"] {
             std::fs::create_dir(root.path().join(d)).expect("dir");
         }
-        std::os::unix::fs::symlink(other.path(), root.path().join("work")).expect("work on the other filesystem");
+        std::os::unix::fs::symlink(other.path(), root.path().join("work"))
+            .expect("work on the other filesystem");
         std::fs::write(root.path().join("inbox").join("5-cdn.dem"), b"demo").expect("job");
         let exe = root.path().join("child.sh");
         std::fs::write(&exe, "#!/bin/sh\nprintf '{\"t\":1}' > \"$3\"\n").expect("script");
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        assert!(run_one(root.path(), &exe, &Limits::default(), &mut HashSet::new()));
+        assert!(run_one(
+            root.path(),
+            &exe,
+            &Limits::default(),
+            &mut HashSet::new()
+        ));
         let outbox = root.path().join("outbox");
-        assert!(!outbox.join("5-cdn.failed").exists(), "the job was marked failed");
-        assert_eq!(std::fs::read(outbox.join("5-cdn.json")).expect("published"), br#"{"t":1}"#);
-        assert_eq!(std::fs::metadata(outbox.join("5-cdn.json")).expect("meta").permissions().mode() & 0o777, 0o640);
+        assert!(
+            !outbox.join("5-cdn.failed").exists(),
+            "the job was marked failed"
+        );
+        assert_eq!(
+            std::fs::read(outbox.join("5-cdn.json")).expect("published"),
+            br#"{"t":1}"#
+        );
+        assert_eq!(
+            std::fs::metadata(outbox.join("5-cdn.json"))
+                .expect("meta")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o640
+        );
     }
 
     /// The job's record (docs/specs/observability.md §2): the child's phase times and sizes,
@@ -655,23 +833,48 @@ mod tests {
         .expect("script");
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         for id in ["5", "6"] {
-            std::fs::write(root.path().join("inbox").join(format!("{id}-cdn.dem")), b"demo").expect("job");
+            std::fs::write(
+                root.path().join("inbox").join(format!("{id}-cdn.dem")),
+                b"demo",
+            )
+            .expect("job");
         }
         let mut tried = HashSet::new();
         assert!(run_one(root.path(), &exe, &Limits::default(), &mut tried));
         assert!(run_one(root.path(), &exe, &Limits::default(), &mut tried));
         let outbox = root.path().join("outbox");
-        let record = |job: &str| -> JobStats { serde_json::from_slice(&std::fs::read(outbox.join(format!("{job}.stats"))).expect("record")).expect("json") };
+        let record = |job: &str| -> JobStats {
+            serde_json::from_slice(
+                &std::fs::read(outbox.join(format!("{job}.stats"))).expect("record"),
+            )
+            .expect("json")
+        };
         let done = record("5-cdn");
-        assert_eq!((done.parse_s, done.demo_bytes, done.peak_rss_bytes), (Some(2.5), Some(4), Some(1 << 20)), "the child's numbers");
-        assert!(done.queue_wait_s.is_some_and(|w| w >= 0.0), "the parent's queue wait");
+        assert_eq!(
+            (done.parse_s, done.demo_bytes, done.peak_rss_bytes),
+            (Some(2.5), Some(4), Some(1 << 20)),
+            "the child's numbers"
+        );
+        assert!(
+            done.queue_wait_s.is_some_and(|w| w >= 0.0),
+            "the parent's queue wait"
+        );
         assert!(done.publish_s.is_some(), "the parent's publish time");
         assert!(outbox.join("5-cdn.json").exists());
         let failed = record("6-cdn");
         assert_eq!(failed.parse_s, Some(2.5));
         assert_eq!(failed.publish_s, None, "nothing was published");
-        assert_eq!(std::fs::read(outbox.join("6-cdn.failed")).expect("failed"), b"old_map");
-        assert_eq!(std::fs::read_dir(root.path().join("work")).expect("work").count(), 0, "the child's copies go");
+        assert_eq!(
+            std::fs::read(outbox.join("6-cdn.failed")).expect("failed"),
+            b"old_map"
+        );
+        assert_eq!(
+            std::fs::read_dir(root.path().join("work"))
+                .expect("work")
+                .count(),
+            0,
+            "the child's copies go"
+        );
     }
 
     #[test]
@@ -715,7 +918,10 @@ mod tests {
         };
         let (input, out) = (dir.path().join("1-a.dem"), dir.path().join("1-a.json"));
         let limits = Limits::default();
-        assert_eq!(run_child(&script("kill", "KILL"), &input, &out, 1, &limits), Err(reason::TOO_LARGE));
+        assert_eq!(
+            run_child(&script("kill", "KILL"), &input, &out, 1, &limits),
+            Err(reason::TOO_LARGE)
+        );
     }
 
     /// A stand-in child: by its job's match id, sleeps (1: 1 s, 9: forever, else 0.2 s),
@@ -756,14 +962,32 @@ mod tests {
             std::fs::write(q.join("inbox").join(format!("{j}.dem")), b"demo").expect("job");
         }
         let t = Instant::now();
-        serve_with(&q, &exe, &Limits { workers: 2, ..Limits::default() }, true).expect("serve");
+        serve_with(
+            &q,
+            &exe,
+            &Limits {
+                workers: 2,
+                ..Limits::default()
+            },
+            true,
+        )
+        .expect("serve");
         let took = t.elapsed();
-        assert!(took < Duration::from_millis(1800), "two 1 s jobs in {took:?}: not at once");
+        assert!(
+            took < Duration::from_millis(1800),
+            "two 1 s jobs in {took:?}: not at once"
+        );
         for j in ["1-aaaaaaaaaaaaaaaa", "1-cdn"] {
-            assert!(q.join("outbox").join(format!("{j}.json")).exists(), "{j} done");
+            assert!(
+                q.join("outbox").join(format!("{j}.json")).exists(),
+                "{j} done"
+            );
         }
         let log = std::fs::read_to_string(dir.path().join("log")).expect("log");
-        assert!(log.lines().any(|l| l.ends_with(" 2")), "both markers while one ran: {log}");
+        assert!(
+            log.lines().any(|l| l.ends_with(" 2")),
+            "both markers while one ran: {log}"
+        );
         // One at a time takes the two in turn.
         let dir = tempfile::tempdir().expect("dir");
         let q = queue_in(dir.path());
@@ -772,8 +996,20 @@ mod tests {
             std::fs::write(q.join("inbox").join(format!("{j}.dem")), b"demo").expect("job");
         }
         let t = Instant::now();
-        serve_with(&q, &exe, &Limits { workers: 1, ..Limits::default() }, true).expect("serve");
-        assert!(t.elapsed() >= Duration::from_secs(2), "one worker runs them in turn");
+        serve_with(
+            &q,
+            &exe,
+            &Limits {
+                workers: 1,
+                ..Limits::default()
+            },
+            true,
+        )
+        .expect("serve");
+        assert!(
+            t.elapsed() >= Duration::from_secs(2),
+            "one worker runs them in turn"
+        );
     }
 
     /// Each child keeps its own wall clock: one that hangs is killed as `timeout` while the
@@ -788,13 +1024,34 @@ mod tests {
             std::fs::write(q.join("inbox").join(format!("{j}.dem")), b"demo").expect("job");
         }
         let t = Instant::now();
-        serve_with(&q, &exe, &Limits { workers: 2, timeout: Duration::from_secs(2), ..Limits::default() }, true).expect("serve");
+        serve_with(
+            &q,
+            &exe,
+            &Limits {
+                workers: 2,
+                timeout: Duration::from_secs(2),
+                ..Limits::default()
+            },
+            true,
+        )
+        .expect("serve");
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
-        assert_eq!(std::fs::read_to_string(q.join("outbox/9-cdn.failed")).expect("timed out"), reason::TIMEOUT);
+        assert_eq!(
+            std::fs::read_to_string(q.join("outbox/9-cdn.failed")).expect("timed out"),
+            reason::TIMEOUT
+        );
         for j in ["2-cdn", "3-cdn", "4-cdn"] {
-            assert!(q.join("outbox").join(format!("{j}.json")).exists(), "{j} finished beside the hung one");
+            assert!(
+                q.join("outbox").join(format!("{j}.json")).exists(),
+                "{j} finished beside the hung one"
+            );
         }
-        assert!(std::fs::read_dir(q.join("outbox")).expect("outbox").flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".parsing")));
+        assert!(
+            std::fs::read_dir(q.join("outbox"))
+                .expect("outbox")
+                .flatten()
+                .all(|e| !e.file_name().to_string_lossy().ends_with(".parsing"))
+        );
     }
 
     /// The server's order decides which job runs next; jobs it doesn't list go after, oldest
@@ -807,16 +1064,32 @@ mod tests {
             let p = q.join("inbox").join(format!("{j}.dem"));
             std::fs::write(&p, b"demo").expect("job");
             let t = SystemTime::now() - Duration::from_secs(100 - i as u64);
-            std::fs::File::options().write(true).open(&p).and_then(|f| f.set_modified(t)).expect("mtime");
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .and_then(|f| f.set_modified(t))
+                .expect("mtime");
         }
         let name = |p: Option<PathBuf>| p.and_then(|p| job_of(&p)).map(|(j, _)| j);
-        assert_eq!(name(next(&q, &HashSet::new())).as_deref(), Some("5-cdn"), "oldest first with no order");
-        std::fs::write(q.join("inbox").join(crate::ORDER_FILE), "../x\n7-cdn\n\n8-cdn\n6-cdn\n").expect("order");
+        assert_eq!(
+            name(next(&q, &HashSet::new())).as_deref(),
+            Some("5-cdn"),
+            "oldest first with no order"
+        );
+        std::fs::write(
+            q.join("inbox").join(crate::ORDER_FILE),
+            "../x\n7-cdn\n\n8-cdn\n6-cdn\n",
+        )
+        .expect("order");
         assert_eq!(name(next(&q, &HashSet::new())).as_deref(), Some("7-cdn"));
         let tried: HashSet<String> = ["7-cdn".to_owned()].into();
         assert_eq!(name(next(&q, &tried)).as_deref(), Some("6-cdn"));
         let tried: HashSet<String> = ["7-cdn".to_owned(), "6-cdn".to_owned()].into();
-        assert_eq!(name(next(&q, &tried)).as_deref(), Some("5-cdn"), "unlisted jobs still run");
+        assert_eq!(
+            name(next(&q, &tried)).as_deref(),
+            Some("5-cdn"),
+            "unlisted jobs still run"
+        );
     }
 
     /// A restart mid-parse (a deploy) puts the job back once, and it runs again to its result;
@@ -835,21 +1108,36 @@ mod tests {
         std::fs::write(q.join("inbox/1-cdn.dem"), b"demo").expect("job");
         on("1-cdn");
         recover(&q);
-        assert!(!q.join("outbox/1-cdn.failed").exists(), "a first restart doesn't fail it");
+        assert!(
+            !q.join("outbox/1-cdn.failed").exists(),
+            "a first restart doesn't fail it"
+        );
         assert!(!q.join("outbox/1-cdn.parsing").exists() && !q.join("work/1-cdn.json").exists());
         serve_with(&q, &exe, &Limits::default(), true).expect("serve");
-        assert!(q.join("outbox/1-cdn.json").exists(), "it ran again to its result");
-        assert!(!q.join("work/1-cdn.requeued").exists(), "its mark goes with its result");
+        assert!(
+            q.join("outbox/1-cdn.json").exists(),
+            "it ran again to its result"
+        );
+        assert!(
+            !q.join("work/1-cdn.requeued").exists(),
+            "its mark goes with its result"
+        );
         // Put back once already, and on again when the worker went down: it fails this time.
         std::fs::write(q.join("inbox/2-cdn.dem"), b"demo").expect("job");
         on("2-cdn");
         recover(&q);
         assert!(q.join("work/2-cdn.requeued").exists());
         recover(&q);
-        assert!(q.join("work/2-cdn.requeued").exists(), "a restart while it waits costs nothing");
+        assert!(
+            q.join("work/2-cdn.requeued").exists(),
+            "a restart while it waits costs nothing"
+        );
         on("2-cdn");
         recover(&q);
-        assert_eq!(std::fs::read_to_string(q.join("outbox/2-cdn.failed")).expect("failed"), reason::PARSE_FAILED);
+        assert_eq!(
+            std::fs::read_to_string(q.join("outbox/2-cdn.failed")).expect("failed"),
+            reason::PARSE_FAILED
+        );
         assert!(!q.join("work/2-cdn.requeued").exists());
         // One that finished before the restart keeps its result: nothing is failed beside it.
         std::fs::write(q.join("inbox/3-cdn.dem"), b"demo").expect("job");

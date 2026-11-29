@@ -40,8 +40,8 @@ pub use pack::{
     AbilityTable, Blob, Entity, EntitySource, Extractor, Game, Hero, HudSource, Icon, Pack, SCHEMA,
     SkippedIcon, Source, StatTableRef, StatTables, TooltipTables,
 };
-pub use stats::{BoonTables, boon_tables, install_table, to_json};
 pub use png_out::{encode_png, write_png};
+pub use stats::{BoonTables, boon_tables, install_table, to_json};
 pub use steam::SteamInfo;
 pub use vpk::{Entry, Vpk};
 pub use vtex::{Texture, decode_vtex, format_label};
@@ -109,7 +109,11 @@ pub fn extract(game_dir: &Path, out_dir: &Path) -> Result<ExtractReport> {
 pub fn extract_with(game_dir: &Path, out_dir: &Path, options: &Options) -> Result<ExtractReport> {
     guard_output(game_dir, out_dir)?;
     // Checked before anything is written: a bad snapshot directory fails fast.
-    let boon = options.stat_data.as_deref().map(stats::boon_tables).transpose()?;
+    let boon = options
+        .stat_data
+        .as_deref()
+        .map(stats::boon_tables)
+        .transpose()?;
 
     let game = GameDir::new(game_dir)?;
     let steam = SteamInfo::read(&game)?;
@@ -167,8 +171,14 @@ pub fn extract_with(game_dir: &Path, out_dir: &Path, options: &Options) -> Resul
         .collect();
     pack.geometry_hash = entities.geometry_hash;
 
-    let install = match (read_vdata(&vpk, HEROES_PATH, &mut pack)?, read_vdata(&vpk, ABILITIES_PATH, &mut pack)?, read_vdata(&vpk, GENERIC_PATH, &mut pack)?) {
-        (Some(heroes), Some(abilities), Some(generic)) => u32::try_from(steam.client_version).ok().map(|v| stats::install_table(v, &heroes, &abilities, &generic)),
+    let install = match (
+        read_vdata(&vpk, HEROES_PATH, &mut pack)?,
+        read_vdata(&vpk, ABILITIES_PATH, &mut pack)?,
+        read_vdata(&vpk, GENERIC_PATH, &mut pack)?,
+    ) {
+        (Some(heroes), Some(abilities), Some(generic)) => u32::try_from(steam.client_version)
+            .ok()
+            .map(|v| stats::install_table(v, &heroes, &abilities, &generic)),
         _ => None,
     };
     stats::write(out_dir, &mut pack, &mut files, install, boon.as_ref())?;
@@ -456,7 +466,13 @@ fn extract_tooltips(
         }
     }
     let tips = tooltips::tips(&abilities, &names);
-    let base = tooltips::values(abilities.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)));
+    let base = tooltips::values(
+        abilities
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| (k.as_str(), v)),
+    );
 
     // The chrome's words, and the inline attributes' (`{g:citadel_inline_attribute:'X'}` reads
     // `InlineAttribute_X`).
@@ -475,18 +491,30 @@ fn extract_tooltips(
     }
 
     // Icons, from the game's own rules: `.prop_<class>` and `.InlineAttributeIcon.<Name>`.
-    let base_styles = read_style(vpk, "panorama/styles/citadel_base_styles.vcss_c")?.unwrap_or_default();
+    let base_styles =
+        read_style(vpk, "panorama/styles/citadel_base_styles.vcss_c")?.unwrap_or_default();
     let palette = tooltips::defines(&base_styles);
-    let prop_styles = read_style(vpk, "panorama/styles/ability_property_icons.vcss_c")?.unwrap_or_default();
+    let prop_styles =
+        read_style(vpk, "panorama/styles/ability_property_icons.vcss_c")?.unwrap_or_default();
     let mut icons = tooltips::icon_rules(&prop_styles, &palette, tooltips::prop_class);
     let mut inline = tooltips::icon_rules(&base_styles, &palette, tooltips::inline_class);
     let mut exported: BTreeMap<String, Option<String>> = BTreeMap::new();
-    let mut export = |vpk: &Vpk, image: &str, pack: &mut Pack, files: &mut Vec<String>| -> Result<Option<String>> {
-        let Some(entry) = tooltips::image_entry(image) else { return Ok(None) };
+    let mut export = |vpk: &Vpk,
+                      image: &str,
+                      pack: &mut Pack,
+                      files: &mut Vec<String>|
+     -> Result<Option<String>> {
+        let Some(entry) = tooltips::image_entry(image) else {
+            return Ok(None);
+        };
         if let Some(done) = exported.get(&entry) {
             return Ok(done.clone());
         }
-        let blob = if allow::is_tooltip_entry(&entry) { export_image(vpk, out_dir, &entry, "tooltips", pack, files)? } else { None };
+        let blob = if allow::is_tooltip_entry(&entry) {
+            export_image(vpk, out_dir, &entry, "tooltips", pack, files)?
+        } else {
+            None
+        };
         exported.insert(entry, blob.clone());
         Ok(blob)
     };
@@ -499,7 +527,12 @@ fn extract_tooltips(
     for entry in allow::TOOLTIP_ART {
         let image = entry.strip_suffix("_c").unwrap_or(entry);
         if let Some(blob) = export(vpk, image, pack, files)? {
-            let name = image.rsplit('/').next().unwrap_or(image).trim_end_matches(".vtex").trim_end_matches(".vsvg");
+            let name = image
+                .rsplit('/')
+                .next()
+                .unwrap_or(image)
+                .trim_end_matches(".vtex")
+                .trim_end_matches(".vsvg");
             art.insert(name.to_owned(), blob);
         }
     }
@@ -520,8 +553,15 @@ fn extract_tooltips(
     if let (Some(boon), Some(stats)) = (boon, pack.stats.as_ref()) {
         let keys: Vec<String> = stats.tables.keys().cloned().collect();
         for key in keys {
-            let Some(snapshot) = key.strip_prefix("boon-").and_then(|s| s.parse::<u32>().ok()) else { continue };
-            let Some(values) = boon.tooltip_values.get(&snapshot) else { continue };
+            let Some(snapshot) = key
+                .strip_prefix("boon-")
+                .and_then(|s| s.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Some(values) = boon.tooltip_values.get(&snapshot) else {
+                continue;
+            };
             let diff = tooltips::overlay(&tips, &base, values);
             let json = serde_json::to_vec(&serde_json::json!({
                 "format": tooltips::TOOLTIP_FORMAT,
@@ -533,19 +573,37 @@ fn extract_tooltips(
             overlays.insert(key, blob);
         }
     }
-    pack.tooltips = Some(TooltipTables { format: tooltips::TOOLTIP_FORMAT, blob: TOOLTIPS_BLOB.to_owned(), records: tips.len(), overlays });
+    pack.tooltips = Some(TooltipTables {
+        format: tooltips::TOOLTIP_FORMAT,
+        blob: TOOLTIPS_BLOB.to_owned(),
+        records: tips.len(),
+        overlays,
+    });
     Ok(())
 }
 
 /// Write `<blob>.json` and add it to the pack as `application/json`.
-fn write_json(out_dir: &Path, blob: &str, json: &[u8], pack: &mut Pack, files: &mut Vec<String>) -> Result<()> {
+fn write_json(
+    out_dir: &Path,
+    blob: &str,
+    json: &[u8],
+    pack: &mut Pack,
+    files: &mut Vec<String>,
+) -> Result<()> {
     let file = format!("{blob}.json");
     let path = out_dir.join(&file);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&path, json)?;
-    pack.add_blob_with_mime(blob.to_owned(), file.clone(), sha256_hex(json), 0, 0, "application/json");
+    pack.add_blob_with_mime(
+        blob.to_owned(),
+        file.clone(),
+        sha256_hex(json),
+        0,
+        0,
+        "application/json",
+    );
     files.push(file);
     Ok(())
 }
@@ -562,7 +620,9 @@ fn read_style(vpk: &Vpk, path: &str) -> Result<Option<String>> {
     let resource = resource::parse(&bytes)?;
     let block = resource.block(b"DATA").ok_or(Error::MissingDataBlock)?;
     let payload = panorama::text_payload(block.data, resource.version)?;
-    String::from_utf8(payload.to_vec()).map(Some).map_err(|_| Error::InvalidUtf8)
+    String::from_utf8(payload.to_vec())
+        .map(Some)
+        .map_err(|_| Error::InvalidUtf8)
 }
 
 /// Decode one allow-listed icon into `abilities/<path under panorama/images>.png` (`.svg` for an

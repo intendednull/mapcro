@@ -62,12 +62,25 @@ pub fn parse_span(s: &str) -> Option<i64> {
 
 fn parse_args(a: &[String]) -> Result<Args, String> {
     let mut it = a.iter();
-    let mut args = Args { cmd: String::new(), metric: None, since: None, kind: None, path: None, by: "day".into(), labels: None, json: false, data_dir: None };
+    let mut args = Args {
+        cmd: String::new(),
+        metric: None,
+        since: None,
+        kind: None,
+        path: None,
+        by: "day".into(),
+        labels: None,
+        json: false,
+        data_dir: None,
+    };
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
         match x.as_str() {
             "--json" => args.json = true,
-            "--since" => args.since = Some(parse_span(&val("--since")?).ok_or("--since takes e.g. 24h, 7d, 2w")?),
+            "--since" => {
+                args.since =
+                    Some(parse_span(&val("--since")?).ok_or("--since takes e.g. 24h, 7d, 2w")?)
+            }
             "--kind" => args.kind = Some(val("--kind")?),
             "--path" => args.path = Some(val("--path")?),
             "--by" => args.by = val("--by")?,
@@ -75,7 +88,12 @@ fn parse_args(a: &[String]) -> Result<Args, String> {
             "--data-dir" => args.data_dir = Some(PathBuf::from(val("--data-dir")?)),
             "-h" | "--help" => return Err(String::new()),
             m if !m.starts_with('-') && args.cmd.is_empty() => args.cmd = m.to_owned(),
-            m if !m.starts_with('-') && matches!(args.cmd.as_str(), "series" | "timelines") && args.metric.is_none() => args.metric = Some(m.to_owned()),
+            m if !m.starts_with('-')
+                && matches!(args.cmd.as_str(), "series" | "timelines")
+                && args.metric.is_none() =>
+            {
+                args.metric = Some(m.to_owned())
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -99,14 +117,24 @@ fn open(dir: &std::path::Path) -> Result<Connection, String> {
     if !path.is_file() {
         return Err(format!("no database at {}", path.display()));
     }
-    let c = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    c.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;").map_err(|e| e.to_string())?;
+    let c = Connection::open_with_flags(
+        &path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    c.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")
+        .map_err(|e| e.to_string())?;
     let has: i64 = c
-        .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'metric_rows'", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'metric_rows'",
+            [],
+            |r| r.get(0),
+        )
         .map_err(|e| e.to_string())?;
     if has == 0 {
-        return Err("this database has no metrics yet (a server from before schema v6 wrote it)".into());
+        return Err(
+            "this database has no metrics yet (a server from before schema v6 wrote it)".into(),
+        );
     }
     Ok(c)
 }
@@ -123,7 +151,11 @@ pub fn main(argv: &[String]) -> i32 {
             return 2;
         }
     };
-    let Some(dir) = args.data_dir.clone().or_else(|| std::env::var_os("DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from)) else {
+    let Some(dir) = args.data_dir.clone().or_else(|| {
+        std::env::var_os("DATA_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    }) else {
         eprintln!("mapcro-server stats: pass --data-dir or set DATA_DIR");
         return 2;
     };
@@ -136,7 +168,10 @@ pub fn main(argv: &[String]) -> i32 {
         return match crate::lookup::timelines(&dir, id) {
             Ok((text, data)) => {
                 if args.json {
-                    println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&data).unwrap_or_default()
+                    );
                 } else {
                     print!("{text}");
                 }
@@ -158,12 +193,28 @@ pub fn main(argv: &[String]) -> i32 {
     let now = crate::metrics::snapshot::unix_now();
     let out = match args.cmd.as_str() {
         "summary" => summary(&c, now, args.since.unwrap_or(86_400)),
-        "failures" => failures(&c, now, args.since.unwrap_or(7 * 86_400), args.kind.as_deref()),
-        "funnel" => funnel(&c, now, args.since.unwrap_or(7 * 86_400), args.path.as_deref()),
+        "failures" => failures(
+            &c,
+            now,
+            args.since.unwrap_or(7 * 86_400),
+            args.kind.as_deref(),
+        ),
+        "funnel" => funnel(
+            &c,
+            now,
+            args.since.unwrap_or(7 * 86_400),
+            args.path.as_deref(),
+        ),
         "limits" => limits(&c, now),
         "usage" => usage(&c, now, args.since.unwrap_or(30 * 86_400), &args.by),
         "series" => match &args.metric {
-            Some(m) => series(&c, now, args.since.unwrap_or(86_400), m, args.labels.as_deref()),
+            Some(m) => series(
+                &c,
+                now,
+                args.since.unwrap_or(86_400),
+                m,
+                args.labels.as_deref(),
+            ),
             None => Err("series needs a metric name".into()),
         },
         other => Err(format!("unknown query {other:?}\n{USAGE}")),
@@ -171,7 +222,10 @@ pub fn main(argv: &[String]) -> i32 {
     match out {
         Ok(Report { text, data }) => {
             if args.json {
-                println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&data).unwrap_or_default()
+                );
             } else {
                 print!("{text}");
             }
@@ -215,7 +269,12 @@ pub fn date(day: i64) -> String {
 /// `2026-11-08 14:05` UTC.
 pub fn stamp(t: i64) -> String {
     let s = t.rem_euclid(86_400);
-    format!("{} {:02}:{:02}", date(t.div_euclid(86_400)), s / 3600, s % 3600 / 60)
+    format!(
+        "{} {:02}:{:02}",
+        date(t.div_euclid(86_400)),
+        s / 3600,
+        s % 3600 / 60
+    )
 }
 
 fn span(s: i64) -> String {
@@ -237,7 +296,11 @@ pub(crate) fn bytes(b: f64) -> String {
         v /= 1000.0;
         i += 1;
     }
-    if i == 0 { format!("{v:.0} B") } else { format!("{v:.1} {}", units[i]) }
+    if i == 0 {
+        format!("{v:.0} B")
+    } else {
+        format!("{v:.1} {}", units[i])
+    }
 }
 
 fn num(v: f64) -> String {
@@ -269,7 +332,10 @@ fn vs(now: f64, prev: f64) -> String {
 fn breakdown(m: &BTreeMap<String, f64>, keep: impl Fn(&str) -> bool) -> String {
     let mut v: Vec<(&String, &f64)> = m.iter().filter(|(k, n)| **n > 0.0 && keep(k)).collect();
     v.sort_by(|a, b| b.1.total_cmp(a.1));
-    v.iter().map(|(k, n)| format!("{} {}", short(k), num(**n))).collect::<Vec<_>>().join(", ")
+    v.iter()
+        .map(|(k, n)| format!("{} {}", short(k), num(**n)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `route=match,status_class=5xx` → `match/5xx`.
@@ -277,11 +343,17 @@ fn short(labels: &str) -> String {
     if labels.is_empty() {
         return "all".into();
     }
-    labels.split(',').map(|p| p.split_once('=').map_or(p, |(_, v)| v)).collect::<Vec<_>>().join("/")
+    labels
+        .split(',')
+        .map(|p| p.split_once('=').map_or(p, |(_, v)| v))
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn label<'a>(labels: &'a str, key: &str) -> Option<&'a str> {
-    labels.split(',').find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
+    labels
+        .split(',')
+        .find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
 }
 
 // ---- aggregates ----
@@ -338,14 +410,25 @@ fn qtext(r: Option<&Row>) -> String {
     match r {
         Some(r) if r.value > 0.0 => {
             let b = r.buckets.clone().unwrap_or_default();
-            format!("p50 {} p90 {} p99 {} (n={})", opt(quantile(&b, 0.5)), opt(quantile(&b, 0.9)), opt(quantile(&b, 0.99)), num(r.value))
+            format!(
+                "p50 {} p90 {} p99 {} (n={})",
+                opt(quantile(&b, 0.5)),
+                opt(quantile(&b, 0.9)),
+                opt(quantile(&b, 0.99)),
+                num(r.value)
+            )
         }
         _ => "no data".into(),
     }
 }
 
 /// A gauge's latest row per label set, and its peak over `[since, now)`.
-fn gauge(c: &Connection, name: &str, since: i64, now: i64) -> Res<BTreeMap<String, (i64, f64, f64)>> {
+fn gauge(
+    c: &Connection,
+    name: &str,
+    since: i64,
+    now: i64,
+) -> Res<BTreeMap<String, (i64, f64, f64)>> {
     let mut m: BTreeMap<String, (i64, f64, f64)> = BTreeMap::new();
     for r in q(db::rows(c, name, since, now + 60))? {
         let peak = r.max.unwrap_or(r.value);
@@ -369,7 +452,14 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
     let (since, prev) = (now - len, now - 2 * len);
     let mut t = String::new();
     use std::fmt::Write;
-    let _ = writeln!(t, "mapcro stats summary · last {} ({} → {} UTC), vs the {} before", span(len), stamp(since), stamp(now), span(len));
+    let _ = writeln!(
+        t,
+        "mapcro stats summary · last {} ({} → {} UTC), vs the {} before",
+        span(len),
+        stamp(since),
+        stamp(now),
+        span(len)
+    );
 
     // Health.
     let http = counter(c, "http_requests", since, now)?;
@@ -381,26 +471,59 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
     let fails_p = q(db::failures(c, prev, since))?;
     let mut by_code: BTreeMap<String, f64> = BTreeMap::new();
     for f in &fails {
-        *by_code.entry(format!("k={},c={}", f.kind, f.code)).or_insert(0.0) += 1.0;
+        *by_code
+            .entry(format!("k={},c={}", f.kind, f.code))
+            .or_insert(0.0) += 1.0;
     }
     let jobs = counter(c, "replay_jobs", since, now)?;
     let jobs_p = counter(c, "replay_jobs", prev, since)?;
-    let failed = |m: &BTreeMap<String, f64>| m.iter().filter(|(k, _)| label(k, "outcome") != Some("done")).map(|(_, v)| v).sum::<f64>();
+    let failed = |m: &BTreeMap<String, f64>| {
+        m.iter()
+            .filter(|(k, _)| label(k, "outcome") != Some("done"))
+            .map(|(_, v)| v)
+            .sum::<f64>()
+    };
     let closes = counter(c, "ws_closes", since, now)?;
-    let abnormal = |k: &str| !matches!(label(k, "reason"), Some("gone" | "outdated" | "shutting_down" | "revoked"));
+    let abnormal = |k: &str| {
+        !matches!(
+            label(k, "reason"),
+            Some("gone" | "outdated" | "shutting_down" | "revoked")
+        )
+    };
     let rejected = counter(c, "ops_rejected", since, now)?;
     let rejected_p = counter(c, "ops_rejected", prev, since)?;
     let api = counter(c, "deadlock_api_calls", since, now)?;
     let api_p = counter(c, "deadlock_api_calls", prev, since)?;
-    let trouble = |m: &BTreeMap<String, f64>| m.iter().filter(|(k, _)| !matches!(label(k, "result"), Some("ok" | "not_found"))).map(|(_, v)| v).sum::<f64>();
+    let trouble = |m: &BTreeMap<String, f64>| {
+        m.iter()
+            .filter(|(k, _)| !matches!(label(k, "result"), Some("ok" | "not_found")))
+            .map(|(_, v)| v)
+            .sum::<f64>()
+    };
     let backoff = gauge1(c, "deadlock_api_backoff_s", since, now)?;
     let oom = gauge(c, "unit_oom_kills", since, now)?;
     let oom_now = gauge(c, "unit_oom_kills", prev, since)?;
-    let pct = |a: f64, b: f64| if b > 0.0 { format!(" ({:.0}%)", 100.0 * a / b) } else { String::new() };
+    let pct = |a: f64, b: f64| {
+        if b > 0.0 {
+            format!(" ({:.0}%)", 100.0 * a / b)
+        } else {
+            String::new()
+        }
+    };
 
     let _ = writeln!(t, "\nHEALTH");
-    let _ = writeln!(t, "  5xx answers         {}{}", vs(e5, e5p), sep(&breakdown(&http, is5)));
-    let _ = writeln!(t, "  failures logged     {}{}", vs(fails.len() as f64, fails_p.len() as f64), sep(&breakdown(&by_code, |_| true)));
+    let _ = writeln!(
+        t,
+        "  5xx answers         {}{}",
+        vs(e5, e5p),
+        sep(&breakdown(&http, is5))
+    );
+    let _ = writeln!(
+        t,
+        "  failures logged     {}{}",
+        vs(fails.len() as f64, fails_p.len() as f64),
+        sep(&breakdown(&by_code, |_| true))
+    );
     let _ = writeln!(
         t,
         "  replay jobs failed  {}/{}{} (prev {}/{}){}",
@@ -411,8 +534,22 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
         num(total(&jobs_p)),
         sep(&breakdown(&jobs, |k| label(k, "outcome") != Some("done")))
     );
-    let _ = writeln!(t, "  ws closes, abnormal {}{}", num(closes.iter().filter(|(k, _)| abnormal(k)).map(|(_, v)| v).sum()), sep(&breakdown(&closes, abnormal)));
-    let _ = writeln!(t, "  ops rejected        {}{}", vs(total(&rejected), total(&rejected_p)), sep(&breakdown(&rejected, |_| true)));
+    let _ = writeln!(
+        t,
+        "  ws closes, abnormal {}{}",
+        num(closes
+            .iter()
+            .filter(|(k, _)| abnormal(k))
+            .map(|(_, v)| v)
+            .sum()),
+        sep(&breakdown(&closes, abnormal))
+    );
+    let _ = writeln!(
+        t,
+        "  ops rejected        {}{}",
+        vs(total(&rejected), total(&rejected_p)),
+        sep(&breakdown(&rejected, |_| true))
+    );
     let _ = writeln!(
         t,
         "  deadlock-api        {} of {} calls in trouble (prev {} of {}){}; backoff peak {} s",
@@ -420,29 +557,61 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
         num(total(&api)),
         num(trouble(&api_p)),
         num(total(&api_p)),
-        sep(&breakdown(&api, |k| !matches!(label(k, "result"), Some("ok" | "not_found")))),
+        sep(&breakdown(&api, |k| !matches!(
+            label(k, "result"),
+            Some("ok" | "not_found")
+        ))),
         backoff.map_or("-".into(), |b| num(b.2))
     );
     let oom_text: Vec<String> = oom
         .iter()
         .map(|(k, (_, v, _))| {
             let before = oom_now.get(k).map_or(0.0, |x| x.1);
-            format!("{} {}{}", short(k), num(*v), if *v > before { " (new)" } else { "" })
+            format!(
+                "{} {}{}",
+                short(k),
+                num(*v),
+                if *v > before { " (new)" } else { "" }
+            )
         })
         .collect();
-    let _ = writeln!(t, "  oom kills           {}", if oom_text.is_empty() { "no data".into() } else { oom_text.join(", ") });
+    let _ = writeln!(
+        t,
+        "  oom kills           {}",
+        if oom_text.is_empty() {
+            "no data".into()
+        } else {
+            oom_text.join(", ")
+        }
+    );
     // The server's memory peak, split: its own (resident, and the cgroup's anon) against the
     // cgroup's, which counts page cache the kernel reclaims at the cap (TD-4).
-    let peak = |name: &str, labels: &str| -> Res<Option<f64>> { Ok(gauge(c, name, since, now)?.get(labels).map(|x| x.2)) };
+    let peak = |name: &str, labels: &str| -> Res<Option<f64>> {
+        Ok(gauge(c, name, since, now)?.get(labels).map(|x| x.2))
+    };
     let mem = [
         ("rss", peak("server_rss_peak_bytes", "")?),
         ("anon", peak("unit_memory_anon_bytes", "unit=mapcro")?),
-        ("cgroup, cache included", peak("unit_memory_peak_bytes", "unit=mapcro")?),
+        (
+            "cgroup, cache included",
+            peak("unit_memory_peak_bytes", "unit=mapcro")?,
+        ),
     ];
-    let _ = writeln!(t, "  server memory peak  {}", mem.iter().map(|(k, v)| format!("{k} {}", v.map_or("-".into(), bytes))).collect::<Vec<_>>().join(", "));
+    let _ = writeln!(
+        t,
+        "  server memory peak  {}",
+        mem.iter()
+            .map(|(k, v)| format!("{k} {}", v.map_or("-".into(), bytes)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
 
     // Usage.
-    let users = q(db::daily_users(c, since.div_euclid(86_400), now.div_euclid(86_400) + 1))?;
+    let users = q(db::daily_users(
+        c,
+        since.div_euclid(86_400),
+        now.div_euclid(86_400) + 1,
+    ))?;
     let opens = counter(c, "ws_opens", since, now)?;
     let opens_p = counter(c, "ws_opens", prev, since)?;
     let boards = counter(c, "boards_created", since, now)?;
@@ -452,14 +621,48 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
     let conns = gauge1(c, "connections_open", since, now)?;
     let rooms = gauge1(c, "rooms_open", since, now)?;
     let _ = writeln!(t, "\nUSAGE");
-    let _ = writeln!(t, "  people a day        {}", if users.is_empty() { "no data".into() } else { users.iter().map(|(d, n)| format!("{} {n}", &date(*d)[5..])).collect::<Vec<_>>().join(", ") });
-    let _ = writeln!(t, "  sockets opened      {}; peak at once {}", vs(total(&opens), total(&opens_p)), conns.map_or("-".into(), |x| num(x.2)));
-    let _ = writeln!(t, "  boards created      {}{}; peak open {}", vs(total(&boards), total(&boards_p)), sep(&breakdown(&boards, |_| true)), rooms.map_or("-".into(), |x| num(x.2)));
-    let _ = writeln!(t, "  matches opened      {}{}", vs(total(&matches), total(&matches_p)), sep(&breakdown(&matches, |_| true)));
+    let _ = writeln!(
+        t,
+        "  people a day        {}",
+        if users.is_empty() {
+            "no data".into()
+        } else {
+            users
+                .iter()
+                .map(|(d, n)| format!("{} {n}", &date(*d)[5..]))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    );
+    let _ = writeln!(
+        t,
+        "  sockets opened      {}; peak at once {}",
+        vs(total(&opens), total(&opens_p)),
+        conns.map_or("-".into(), |x| num(x.2))
+    );
+    let _ = writeln!(
+        t,
+        "  boards created      {}{}; peak open {}",
+        vs(total(&boards), total(&boards_p)),
+        sep(&breakdown(&boards, |_| true)),
+        rooms.map_or("-".into(), |x| num(x.2))
+    );
+    let _ = writeln!(
+        t,
+        "  matches opened      {}{}",
+        vs(total(&matches), total(&matches_p)),
+        sep(&breakdown(&matches, |_| true))
+    );
     let feedback = counter(c, "feedback_sent", since, now)?;
     let feedback_p = counter(c, "feedback_sent", prev, since)?;
     let feedback_no = counter(c, "feedback_rejected", since, now)?;
-    let _ = writeln!(t, "  feedback sent       {}; refused {}{}", vs(total(&feedback), total(&feedback_p)), num(total(&feedback_no)), sep(&breakdown(&feedback_no, |_| true)));
+    let _ = writeln!(
+        t,
+        "  feedback sent       {}; refused {}{}",
+        vs(total(&feedback), total(&feedback_p)),
+        num(total(&feedback_no)),
+        sep(&breakdown(&feedback_no, |_| true))
+    );
 
     // Speed.
     let ack = hist(c, "op_ack_ms", since, now)?;
@@ -470,10 +673,20 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
     let wait = hist(c, "queue_wait_s", since, now)?;
     let presence = hist(c, "presence_bytes", since, now)?;
     let _ = writeln!(t, "\nSPEED");
-    let _ = writeln!(t, "  op ack ms           {} | prev {}", qtext(ack.get("")), qtext(ack_p.get("")));
+    let _ = writeln!(
+        t,
+        "  op ack ms           {} | prev {}",
+        qtext(ack.get("")),
+        qtext(ack_p.get(""))
+    );
     let _ = writeln!(t, "  commit ms           {}", qtext(commit.get("")));
     for (k, r) in &job {
-        let _ = writeln!(t, "  {:<20}{}", format!("job s, {}", label(k, "source").unwrap_or("?")), qtext(Some(r)));
+        let _ = writeln!(
+            t,
+            "  {:<20}{}",
+            format!("job s, {}", label(k, "source").unwrap_or("?")),
+            qtext(Some(r))
+        );
     }
     let _ = writeln!(t, "  queue wait s        {}", qtext(wait.get("")));
     let _ = writeln!(t, "  parse s             {}", qtext(parse.get("")));
@@ -481,8 +694,18 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
 
     // Limits, one line.
     let lim = limits_data(c, now)?;
-    let _ = writeln!(t, "\nLIMITS (now / cap; `stats limits` for peaks and trends)");
-    let _ = writeln!(t, "  {}", lim.iter().map(|l| l.brief()).collect::<Vec<_>>().join(" · "));
+    let _ = writeln!(
+        t,
+        "\nLIMITS (now / cap; `stats limits` for peaks and trends)"
+    );
+    let _ = writeln!(
+        t,
+        "  {}",
+        lim.iter()
+            .map(|l| l.brief())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    );
 
     let data = json!({
         "window": { "since": since, "until": now, "previous_since": prev },
@@ -517,7 +740,11 @@ fn summary(c: &Connection, now: i64, len: i64) -> Res<Report> {
 }
 
 fn sep(s: &str) -> String {
-    if s.is_empty() { String::new() } else { format!("   {s}") }
+    if s.is_empty() {
+        String::new()
+    } else {
+        format!("   {s}")
+    }
 }
 
 fn failures(c: &Connection, now: i64, len: i64, kind: Option<&str>) -> Res<Report> {
@@ -530,7 +757,14 @@ fn failures(c: &Connection, now: i64, len: i64, kind: Option<&str>) -> Res<Repor
     }
     let mut groups: BTreeMap<(String, String, String), G> = BTreeMap::new();
     for r in rows.iter().filter(|r| kind.is_none_or(|k| r.kind == k)) {
-        let g = groups.entry((r.kind.clone(), r.code.clone(), r.message.clone())).or_insert(G { n: 0, first: r.t, last: r.t, builds: Default::default() });
+        let g = groups
+            .entry((r.kind.clone(), r.code.clone(), r.message.clone()))
+            .or_insert(G {
+                n: 0,
+                first: r.t,
+                last: r.t,
+                builds: Default::default(),
+            });
         g.n += 1;
         g.first = g.first.min(r.t);
         g.last = g.last.max(r.t);
@@ -538,9 +772,21 @@ fn failures(c: &Connection, now: i64, len: i64, kind: Option<&str>) -> Res<Repor
     }
     let mut v: Vec<_> = groups.into_iter().collect();
     v.sort_by(|a, b| b.1.n.cmp(&a.1.n).then(b.1.last.cmp(&a.1.last)));
-    let mut t = format!("mapcro stats failures · last {}{} · {} rows in {} groups\n", span(len), kind.map(|k| format!(" · kind {k}")).unwrap_or_default(), v.iter().map(|g| g.1.n).sum::<u64>(), v.len());
+    let mut t = format!(
+        "mapcro stats failures · last {}{} · {} rows in {} groups\n",
+        span(len),
+        kind.map(|k| format!(" · kind {k}")).unwrap_or_default(),
+        v.iter().map(|g| g.1.n).sum::<u64>(),
+        v.len()
+    );
     for ((k, code, msg), g) in &v {
-        t += &format!("  {:>4}×  {k}/{code}  {msg}   first {} last {} build {}\n", g.n, stamp(g.first), stamp(g.last), g.builds.iter().cloned().collect::<Vec<_>>().join(","));
+        t += &format!(
+            "  {:>4}×  {k}/{code}  {msg}   first {} last {} build {}\n",
+            g.n,
+            stamp(g.first),
+            stamp(g.last),
+            g.builds.iter().cloned().collect::<Vec<_>>().join(",")
+        );
     }
     if v.is_empty() {
         t += "  nothing failed\n";
@@ -551,7 +797,11 @@ fn failures(c: &Connection, now: i64, len: i64, kind: Option<&str>) -> Res<Repor
 
 fn funnel(c: &Connection, now: i64, len: i64, path: Option<&str>) -> Res<Report> {
     let since = (now - len).div_euclid(86_400) * 86_400;
-    let mut t = format!("mapcro stats funnel · last {}{} · per day (UTC)\n", span(len), path.map(|p| format!(" · path {p}")).unwrap_or_default());
+    let mut t = format!(
+        "mapcro stats funnel · last {}{} · per day (UTC)\n",
+        span(len),
+        path.map(|p| format!(" · path {p}")).unwrap_or_default()
+    );
     let source = |p: Option<&str>| match p {
         Some("fetched") => Some("fetched"),
         Some("uploaded") => Some("uploaded"),
@@ -561,13 +811,27 @@ fn funnel(c: &Connection, now: i64, len: i64, path: Option<&str>) -> Res<Report>
     let mut d = since;
     while d < now {
         let pick = |m: BTreeMap<String, Row>, key: &str, want: Option<&str>| -> Option<Row> {
-            let sel: BTreeMap<String, Row> = m.into_iter().filter(|(k, _)| want.is_none_or(|w| label(k, key) == Some(w))).collect();
+            let sel: BTreeMap<String, Row> = m
+                .into_iter()
+                .filter(|(k, _)| want.is_none_or(|w| label(k, key) == Some(w)))
+                .collect();
             hist_all(&sel)
         };
         let usable = pick(hist(c, "match_to_usable_ms", d, d + 86_400)?, "path", path);
         let full = pick(hist(c, "match_to_full_ms", d, d + 86_400)?, "path", path);
-        let job = if path == Some("cached") { None } else { pick(hist(c, "replay_job_s", d, d + 86_400)?, "source", source(path)) };
-        let outcomes: BTreeMap<String, f64> = counter(c, "replay_jobs", d, d + 86_400)?.into_iter().filter(|(k, _)| source(path).is_none_or(|s| label(k, "source") == Some(s))).collect();
+        let job = if path == Some("cached") {
+            None
+        } else {
+            pick(
+                hist(c, "replay_job_s", d, d + 86_400)?,
+                "source",
+                source(path),
+            )
+        };
+        let outcomes: BTreeMap<String, f64> = counter(c, "replay_jobs", d, d + 86_400)?
+            .into_iter()
+            .filter(|(k, _)| source(path).is_none_or(|s| label(k, "source") == Some(s)))
+            .collect();
         t += &format!(
             "  {}  to usable {}\n              to full   {}\n              job (server) {}{}\n",
             date(d.div_euclid(86_400)),
@@ -586,7 +850,10 @@ fn funnel(c: &Connection, now: i64, len: i64, path: Option<&str>) -> Res<Report>
         d += 86_400;
     }
     t += "  (to usable / to full come from the browser's beacons, spec §3; until they ship, the job line is what the server sees)\n";
-    Ok(Report { text: t, data: json!({ "path": path, "days": days }) })
+    Ok(Report {
+        text: t,
+        data: json!({ "path": path, "days": days }),
+    })
 }
 
 /// One resource against its cap.
@@ -617,7 +884,11 @@ impl Limit {
             _ => String::new(),
         };
         let trend = match (self.now, self.week_ago) {
-            (Some(n), Some(w)) => format!("{}{}", if n >= w { "+" } else { "-" }, self.fmt((n - w).abs())),
+            (Some(n), Some(w)) => format!(
+                "{}{}",
+                if n >= w { "+" } else { "-" },
+                self.fmt((n - w).abs())
+            ),
             _ => "-".into(),
         };
         format!(
@@ -638,57 +909,137 @@ impl Limit {
 fn limits_data(c: &Connection, now: i64) -> Res<Vec<Limit>> {
     let since = now - 7 * 86_400;
     let oldest = |name: &str, labels: &str| -> Res<Option<f64>> {
-        Ok(q(db::rows(c, name, since, now + 60))?.into_iter().find(|r| r.labels == labels).map(|r| r.value))
+        Ok(q(db::rows(c, name, since, now + 60))?
+            .into_iter()
+            .find(|r| r.labels == labels)
+            .map(|r| r.value))
     };
     let g = |name: &str, labels: &str| -> Res<(Option<f64>, Option<f64>)> {
         let m = gauge(c, name, since, now)?;
-        Ok(m.get(labels).map_or((None, None), |x| (Some(x.1), Some(x.2))))
+        Ok(m.get(labels)
+            .map_or((None, None), |x| (Some(x.1), Some(x.2))))
     };
     let mut out = Vec::new();
-    let cap = |metric: &str, labels: &str| -> Res<Option<f64>> { Ok(gauge(c, metric, since, now)?.get(labels).map(|x| x.1)) };
+    let cap = |metric: &str, labels: &str| -> Res<Option<f64>> {
+        Ok(gauge(c, metric, since, now)?.get(labels).map(|x| x.1))
+    };
     let disk_total = cap("disk_total_bytes", "")?;
     // Disk: how much is used of the filesystem.
     let free = gauge(c, "disk_free_bytes", since, now)?.get("").copied();
-    let used_old = q(db::rows(c, "disk_free_bytes", since, now + 60))?.first().map(|r| r.value);
+    let used_old = q(db::rows(c, "disk_free_bytes", since, now + 60))?
+        .first()
+        .map(|r| r.value);
     out.push(Limit {
         name: "disk used",
         now: free.zip(disk_total).map(|(f, t)| t - f.1),
         cap: disk_total,
         // The least free is the most used.
-        peak: disk_total.zip(q(db::rows(c, "disk_free_bytes", since, now + 60))?.iter().map(|r| r.value).reduce(f64::min)).map(|(t, f)| t - f),
+        peak: disk_total
+            .zip(
+                q(db::rows(c, "disk_free_bytes", since, now + 60))?
+                    .iter()
+                    .map(|r| r.value)
+                    .reduce(f64::min),
+            )
+            .map(|(t, f)| t - f),
         week_ago: disk_total.zip(used_old).map(|(t, f)| t - f),
         bytes: true,
     });
-    let mut add = |name: &'static str, metric: &str, labels: &str, cap: Option<f64>, bytes: bool| -> Res<()> {
+    let mut add = |name: &'static str,
+                   metric: &str,
+                   labels: &str,
+                   cap: Option<f64>,
+                   bytes: bool|
+     -> Res<()> {
         let (n, peak) = g(metric, labels)?;
-        out.push(Limit { name, now: n, cap, peak, week_ago: oldest(metric, labels)?, bytes });
+        out.push(Limit {
+            name,
+            now: n,
+            cap,
+            peak,
+            week_ago: oldest(metric, labels)?,
+            bytes,
+        });
         Ok(())
     };
     add("database", "db_bytes", "", cap("db_max_bytes", "")?, true)?;
-    add("boards stored", "boards_stored", "", cap("boards_max", "")?, false)?;
+    add(
+        "boards stored",
+        "boards_stored",
+        "",
+        cap("boards_max", "")?,
+        false,
+    )?;
     add("replay cache", "cache_bytes", "cache=replays", None, true)?;
     add("match cache", "cache_bytes", "cache=matches", None, true)?;
-    add("queue bytes", "queue_bytes", "", cap("queue_max_bytes", "")?, true)?;
-    add("queue waiting", "queue_waiting", "", cap("queue_max_waiting", "")?, false)?;
-    for (name, unit) in [("memory, server", "unit=mapcro"), ("memory, worker", "unit=mapcro-replay")] {
-        add(name, "unit_memory_bytes", unit, cap("unit_memory_max_bytes", unit)?, true)?;
+    add(
+        "queue bytes",
+        "queue_bytes",
+        "",
+        cap("queue_max_bytes", "")?,
+        true,
+    )?;
+    add(
+        "queue waiting",
+        "queue_waiting",
+        "",
+        cap("queue_max_waiting", "")?,
+        false,
+    )?;
+    for (name, unit) in [
+        ("memory, server", "unit=mapcro"),
+        ("memory, worker", "unit=mapcro-replay"),
+    ] {
+        add(
+            name,
+            "unit_memory_bytes",
+            unit,
+            cap("unit_memory_max_bytes", unit)?,
+            true,
+        )?;
     }
     // Memory that isn't page cache, which a cap can't reclaim (TD-4): the cgroup's anon, and the
     // server process's own peak resident memory each minute.
-    for (name, unit) in [("memory anon, server", "unit=mapcro"), ("memory anon, worker", "unit=mapcro-replay")] {
-        add(name, "unit_memory_anon_bytes", unit, cap("unit_memory_max_bytes", unit)?, true)?;
+    for (name, unit) in [
+        ("memory anon, server", "unit=mapcro"),
+        ("memory anon, worker", "unit=mapcro-replay"),
+    ] {
+        add(
+            name,
+            "unit_memory_anon_bytes",
+            unit,
+            cap("unit_memory_max_bytes", unit)?,
+            true,
+        )?;
     }
-    add("memory rss peak, server", "server_rss_peak_bytes", "", cap("unit_memory_max_bytes", "unit=mapcro")?, true)?;
-    for (name, unit) in [("cpu cores, server", "unit=mapcro"), ("cpu cores, worker", "unit=mapcro-replay")] {
+    add(
+        "memory rss peak, server",
+        "server_rss_peak_bytes",
+        "",
+        cap("unit_memory_max_bytes", "unit=mapcro")?,
+        true,
+    )?;
+    for (name, unit) in [
+        ("cpu cores, server", "unit=mapcro"),
+        ("cpu cores, worker", "unit=mapcro-replay"),
+    ] {
         add(name, "unit_cpu_cores", unit, None, false)?;
     }
-    add("deadlock-api backoff s", "deadlock_api_backoff_s", "", None, false)?;
+    add(
+        "deadlock-api backoff s",
+        "deadlock_api_backoff_s",
+        "",
+        None,
+        false,
+    )?;
     Ok(out)
 }
 
 fn limits(c: &Connection, now: i64) -> Res<Report> {
     let l = limits_data(c, now)?;
-    let mut t = String::from("mapcro stats limits · now against each cap, the 7-day peak and the change over 7 days\n");
+    let mut t = String::from(
+        "mapcro stats limits · now against each cap, the 7-day peak and the change over 7 days\n",
+    );
     for x in &l {
         t += &x.line();
     }
@@ -707,10 +1058,32 @@ fn limits(c: &Connection, now: i64) -> Res<Report> {
     }
     t += &format!(
         "  deadlock-api, last hour  {}\n",
-        if per.is_empty() { "no calls".into() } else { per.iter().map(|(e, n)| format!("{e} {} ({} rate limited)", num(*n), num(limited.get(e).copied().unwrap_or(0.0)))).collect::<Vec<_>>().join(", ") }
+        if per.is_empty() {
+            "no calls".into()
+        } else {
+            per.iter()
+                .map(|(e, n)| {
+                    format!(
+                        "{e} {} ({} rate limited)",
+                        num(*n),
+                        num(limited.get(e).copied().unwrap_or(0.0))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
     );
     let oom = gauge(c, "unit_oom_kills", now - 7 * 86_400, now)?;
-    t += &format!("  oom kills (since each unit's start)  {}\n", if oom.is_empty() { "no data".into() } else { breakdown(&oom.iter().map(|(k, v)| (k.clone(), v.1)).collect(), |_| true) });
+    t += &format!(
+        "  oom kills (since each unit's start)  {}\n",
+        if oom.is_empty() {
+            "no data".into()
+        } else {
+            breakdown(&oom.iter().map(|(k, v)| (k.clone(), v.1)).collect(), |_| {
+                true
+            })
+        }
+    );
     if t.lines().count() > 0 && l.iter().all(|x| x.now.is_none()) {
         t += "  (no gauges yet: the server writes its first snapshot a minute after it starts)\n";
     }
@@ -727,7 +1100,11 @@ fn usage(c: &Connection, now: i64, len: i64, by: &str) -> Res<Report> {
     let mut p = start;
     while p < now {
         let end = p + step;
-        let users = q(db::daily_users(c, p.div_euclid(86_400), end.div_euclid(86_400)))?;
+        let users = q(db::daily_users(
+            c,
+            p.div_euclid(86_400),
+            end.div_euclid(86_400),
+        ))?;
         // A week's people is the busiest day's: days can't be linked (spec §5).
         let people = users.iter().map(|(_, n)| *n).max();
         let opens = total(&counter(c, "ws_opens", p, end)?);
@@ -752,15 +1129,34 @@ fn usage(c: &Connection, now: i64, len: i64, by: &str) -> Res<Report> {
     if by == "week" {
         t += "  (a week's people is its busiest day: days are counted apart and can't be linked)\n";
     }
-    Ok(Report { text: t, data: json!(rows) })
+    Ok(Report {
+        text: t,
+        data: json!(rows),
+    })
 }
 
 fn series(c: &Connection, now: i64, len: i64, name: &str, labels: Option<&str>) -> Res<Report> {
-    let rows: Vec<Row> = q(db::rows(c, name, now - len, now + 60))?.into_iter().filter(|r| labels.is_none_or(|want| want.split(',').all(|p| r.labels.split(',').any(|x| x == p)))).collect();
-    let mut t = format!("mapcro stats series {name} · last {} · {} rows\n", span(len), rows.len());
+    let rows: Vec<Row> = q(db::rows(c, name, now - len, now + 60))?
+        .into_iter()
+        .filter(|r| {
+            labels.is_none_or(|want| want.split(',').all(|p| r.labels.split(',').any(|x| x == p)))
+        })
+        .collect();
+    let mut t = format!(
+        "mapcro stats series {name} · last {} · {} rows\n",
+        span(len),
+        rows.len()
+    );
     if rows.is_empty() {
         let known = q(db::names(c))?;
-        t += &format!("  no rows. Metrics with data: {}\n", known.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "));
+        t += &format!(
+            "  no rows. Metrics with data: {}\n",
+            known
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
     let mut data = Vec::new();
     for r in &rows {
@@ -770,13 +1166,20 @@ fn series(c: &Connection, now: i64, len: i64, name: &str, labels: Option<&str>) 
             Kind::Gauge => format!("{} (max {})", num(r.value), opt(r.max)),
             Kind::Histogram => qtext(Some(r)),
         };
-        t += &format!("  {} {res}  {:<28} {line}\n", stamp(r.t), if r.labels.is_empty() { "-" } else { &r.labels });
+        t += &format!(
+            "  {} {res}  {:<28} {line}\n",
+            stamp(r.t),
+            if r.labels.is_empty() { "-" } else { &r.labels }
+        );
         data.push(json!({
             "t": r.t, "res": r.res, "labels": r.labels, "kind": r.kind.as_str(), "value": r.value, "sum": r.sum, "n": r.n, "max": r.max,
             "quantiles": (r.kind == Kind::Histogram).then(|| quantiles(r)), "buckets": r.buckets,
         }));
     }
-    Ok(Report { text: t, data: json!(data) })
+    Ok(Report {
+        text: t,
+        data: json!(data),
+    })
 }
 
 #[cfg(test)]
@@ -800,7 +1203,10 @@ mod tests {
 
     #[test]
     fn labels_read_back() {
-        assert_eq!(label("route=match,status_class=5xx", "status_class"), Some("5xx"));
+        assert_eq!(
+            label("route=match,status_class=5xx", "status_class"),
+            Some("5xx")
+        );
         assert_eq!(label("route=match", "nope"), None);
         assert_eq!(short("route=match,status_class=5xx"), "match/5xx");
     }

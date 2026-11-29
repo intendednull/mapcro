@@ -323,7 +323,11 @@ label! {
 impl JobOutcome {
     pub fn from_code(code: &str) -> JobOutcome {
         use crate::metrics::Label;
-        JobOutcome::ALL.iter().copied().find(|o| o.as_str() == code).unwrap_or(JobOutcome::Other)
+        JobOutcome::ALL
+            .iter()
+            .copied()
+            .find(|o| o.as_str() == code)
+            .unwrap_or(JobOutcome::Other)
     }
 }
 
@@ -349,19 +353,48 @@ label! {
 // ---- buckets ----
 
 /// Milliseconds, 1 ms to 10 s.
-pub static MS: [f64; 14] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 30000.0];
+pub static MS: [f64; 14] = [
+    1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 30000.0,
+];
 /// Seconds, 0.1 s to 10 min.
-pub static SECS: [f64; 15] = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0];
+pub static SECS: [f64; 15] = [
+    0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0,
+];
 /// A presence frame's bytes: ~300 in Sandbox, ~450–600 in Player, ~1,450 with a laser trail
 /// (docs/plans/2026-11-11-view-state-sync.md, "How it travels").
-pub static PRESENCE: [f64; 11] = [128.0, 256.0, 384.0, 512.0, 640.0, 768.0, 1024.0, 1536.0, 2048.0, 4096.0, 8192.0];
+pub static PRESENCE: [f64; 11] = [
+    128.0, 256.0, 384.0, 512.0, 640.0, 768.0, 1024.0, 1536.0, 2048.0, 4096.0, 8192.0,
+];
 /// Messages in a group commit.
 pub static BATCH: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0];
 const MIB: f64 = 1024.0 * 1024.0;
 /// A parse's peak resident memory.
-pub static RSS: [f64; 10] = [32.0 * MIB, 64.0 * MIB, 128.0 * MIB, 192.0 * MIB, 256.0 * MIB, 384.0 * MIB, 512.0 * MIB, 640.0 * MIB, 768.0 * MIB, 1024.0 * MIB];
+pub static RSS: [f64; 10] = [
+    32.0 * MIB,
+    64.0 * MIB,
+    128.0 * MIB,
+    192.0 * MIB,
+    256.0 * MIB,
+    384.0 * MIB,
+    512.0 * MIB,
+    640.0 * MIB,
+    768.0 * MIB,
+    1024.0 * MIB,
+];
 /// A parse's peak anonymous memory: ~32 MB for a 44-minute match (docs/research/parser-memory.md).
-pub static ANON: [f64; 11] = [8.0 * MIB, 16.0 * MIB, 24.0 * MIB, 32.0 * MIB, 48.0 * MIB, 64.0 * MIB, 96.0 * MIB, 128.0 * MIB, 192.0 * MIB, 256.0 * MIB, 384.0 * MIB];
+pub static ANON: [f64; 11] = [
+    8.0 * MIB,
+    16.0 * MIB,
+    24.0 * MIB,
+    32.0 * MIB,
+    48.0 * MIB,
+    64.0 * MIB,
+    96.0 * MIB,
+    128.0 * MIB,
+    192.0 * MIB,
+    256.0 * MIB,
+    384.0 * MIB,
+];
 /// File sizes: a demo (~300-500 MB) or a timeline (~1-10 MB).
 pub static FILE: [f64; 12] = [
     0.25 * MIB,
@@ -470,7 +503,14 @@ mod tests {
         for v in L::ALL {
             let s = v.as_str();
             assert!(!s.is_empty() && s.len() <= 24, "{}={s}", L::KEY);
-            assert!(s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'), "{}={s}", L::KEY);
+            assert!(
+                s.bytes().all(|b| b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || b == b'_'
+                    || b == b'-'),
+                "{}={s}",
+                L::KEY
+            );
             assert!(seen.insert(s), "{}={s} twice", L::KEY);
             assert_eq!(L::ALL[v.index()].as_str(), s, "index matches ALL");
         }
@@ -497,12 +537,21 @@ mod tests {
 
     #[test]
     fn routes_come_from_templates_never_raw_paths() {
-        assert_eq!(Route::from_template(Some("/api/boards/{board}/links/{link}")), Route::BoardLink);
-        assert_eq!(Route::from_template(Some("/api/matches/{id}")), Route::Match);
+        assert_eq!(
+            Route::from_template(Some("/api/boards/{board}/links/{link}")),
+            Route::BoardLink
+        );
+        assert_eq!(
+            Route::from_template(Some("/api/matches/{id}")),
+            Route::Match
+        );
         assert_eq!(Route::from_template(Some("/api/feedback")), Route::Feedback);
         assert_eq!(Route::from_template(None), Route::Page);
         // A raw path (with an id in it) is never a template: it lands in `other`.
-        assert_eq!(Route::from_template(Some("/api/matches/123456")), Route::Other);
+        assert_eq!(
+            Route::from_template(Some("/api/matches/123456")),
+            Route::Other
+        );
     }
 
     #[test]

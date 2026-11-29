@@ -24,16 +24,28 @@ fn target(link: &str, site: &Url) -> Option<Url> {
 /// The page to open first: the board or session a link at start names (the app started by a
 /// link), else `site`.
 pub fn first_page(app: &AppHandle, site: &Url) -> Url {
-    let start = app.deep_link().get_current().ok().flatten().unwrap_or_default();
-    start.iter().find_map(|u| target(u.as_str(), site)).unwrap_or_else(|| site.clone())
+    let start = app
+        .deep_link()
+        .get_current()
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    start
+        .iter()
+        .find_map(|u| target(u.as_str(), site))
+        .unwrap_or_else(|| site.clone())
 }
 
 /// Links that come while the app runs (a second launch, forwarded) open their page in `window`.
 pub fn listen(app: &AppHandle, site: &Url, window: &'static str) {
     let (site, handle) = (site.clone(), app.clone());
     app.deep_link().on_open_url(move |event| {
-        let Some(to) = event.urls().iter().find_map(|u| target(u.as_str(), &site)) else { return };
-        let Some(w) = handle.get_webview_window(window) else { return };
+        let Some(to) = event.urls().iter().find_map(|u| target(u.as_str(), &site)) else {
+            return;
+        };
+        let Some(w) = handle.get_webview_window(window) else {
+            return;
+        };
         // The same page again is only focused (the single-instance callback shows the window).
         // A fragment-only change is the page's to act on (it reloads a board on `hashchange`).
         if w.url().ok().as_ref() != Some(&to) && w.navigate(to).is_err() {

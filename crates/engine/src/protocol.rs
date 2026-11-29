@@ -39,5 +39,9 @@ pub enum ServerMsg {
     /// board as it is at log position `seq`, in place of catch-up. Every pending transaction of
     /// this client below `decided_below` is decided: in `doc` if it was applied, or refused (and
     /// that rejection came before this). The client adopts `doc` and keeps the rest pending.
-    Rebase { doc: Doc, seq: u64, decided_below: u64 },
+    Rebase {
+        doc: Doc,
+        seq: u64,
+        decided_below: u64,
+    },
 }

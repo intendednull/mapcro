@@ -68,11 +68,18 @@ pub fn teams(players: &[EndPlayer]) -> Vec<PreviewTeam> {
     [(2, "amber"), (3, "sapphire")]
         .iter()
         .map(|&(t, name)| {
-            let mut mine: Vec<&EndPlayer> = players.iter().filter(|p| p.team == t && p.hero_id != 0).collect();
+            let mut mine: Vec<&EndPlayer> = players
+                .iter()
+                .filter(|p| p.team == t && p.hero_id != 0)
+                .collect();
             mine.sort_by_key(|p| p.index);
             PreviewTeam {
                 team: name.to_owned(),
-                heroes: mine.iter().enumerate().map(|(slot, p)| [slot as u32, p.hero_id]).collect(),
+                heroes: mine
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, p)| [slot as u32, p.hero_id])
+                    .collect(),
                 kills: mine.iter().map(|p| p.kills).sum(),
                 souls: mine.iter().map(|p| p.souls).sum(),
             }
@@ -135,7 +142,13 @@ pub fn header(b: &[u8]) -> Option<Header> {
     let tick = uvarint(b, &mut at)? as i32;
     let size = uvarint(b, &mut at)?;
     let cmd = raw & !cmd::COMPRESSED;
-    (cmd <= cmd::MAX).then_some(Header { cmd, compressed: raw & cmd::COMPRESSED != 0, tick, size, len: at })
+    (cmd <= cmd::MAX).then_some(Header {
+        cmd,
+        compressed: raw & cmd::COMPRESSED != 0,
+        tick,
+        size,
+        len: at,
+    })
 }
 
 /// Does a walk over command headers from `from` land exactly on `target` (both offsets into `b`),
@@ -145,7 +158,9 @@ pub fn walks_onto(b: &[u8], from: usize, target: usize) -> bool {
     let mut at = from;
     let mut last = i32::MIN;
     while at < target {
-        let Some(h) = header(&b[at..]) else { return false };
+        let Some(h) = header(&b[at..]) else {
+            return false;
+        };
         if h.tick < last && h.tick >= 0 {
             return false;
         }
@@ -158,13 +173,26 @@ pub fn walks_onto(b: &[u8], from: usize, target: usize) -> bool {
 /// The latest offset in `b[..target]` where a compressed full packet starts that walks onto
 /// `target`, and its tick, if `body_ok` accepts its body (the caller checks it decompresses).
 /// `floor` is where the search stops (the start of the bytes read so far that are new).
-pub fn last_full_packet(b: &[u8], floor: usize, target: usize, body_ok: impl Fn(&[u8]) -> bool) -> Option<(usize, i32)> {
+pub fn last_full_packet(
+    b: &[u8],
+    floor: usize,
+    target: usize,
+    body_ok: impl Fn(&[u8]) -> bool,
+) -> Option<(usize, i32)> {
     let byte = (cmd::FULL_PACKET | cmd::COMPRESSED) as u8;
-    (floor..target).rev().filter(|&p| b[p] == byte).find_map(|p| {
-        let h = header(&b[p..])?;
-        let end = p + h.len + h.size as usize;
-        (h.cmd == cmd::FULL_PACKET && h.tick >= 0 && end <= target && walks_onto(b, p, target) && body_ok(&b[p + h.len..end])).then_some((p, h.tick))
-    })
+    (floor..target)
+        .rev()
+        .filter(|&p| b[p] == byte)
+        .find_map(|p| {
+            let h = header(&b[p..])?;
+            let end = p + h.len + h.size as usize;
+            (h.cmd == cmd::FULL_PACKET
+                && h.tick >= 0
+                && end <= target
+                && walks_onto(b, p, target)
+                && body_ok(&b[p + h.len..end]))
+            .then_some((p, h.tick))
+        })
 }
 
 #[cfg(feature = "mmap")]
@@ -227,23 +255,44 @@ mod reader {
                 whole(path, server_start)?
             }
         };
-        let preview = Preview { match_id, start_time: 0, duration_s: result.duration_s, game_mode: result.game_mode, winner: winner_name(result.winner), teams: teams(&result.players), build };
+        let preview = Preview {
+            match_id,
+            start_time: 0,
+            duration_s: result.duration_s,
+            game_mode: result.game_mode,
+            winner: winner_name(result.winner),
+            teams: teams(&result.players),
+            build,
+        };
         Ok((preview, d.read))
     }
 
     fn decode_header(signon: &[u8]) -> Result<CDemoFileHeader, Failure> {
-        let h = header(&signon[16..]).filter(|h| h.cmd == cmd::FILE_HEADER).ok_or(reason::NOT_A_REPLAY)?;
-        let body = signon.get(16 + h.len..16 + h.len + h.size as usize).ok_or(reason::NOT_A_REPLAY)?;
-        CDemoFileHeader::decode(&body_of(h, body).ok_or(reason::NOT_A_REPLAY)?[..]).map_err(|_| reason::NOT_A_REPLAY)
+        let h = header(&signon[16..])
+            .filter(|h| h.cmd == cmd::FILE_HEADER)
+            .ok_or(reason::NOT_A_REPLAY)?;
+        let body = signon
+            .get(16 + h.len..16 + h.len + h.size as usize)
+            .ok_or(reason::NOT_A_REPLAY)?;
+        CDemoFileHeader::decode(&body_of(h, body).ok_or(reason::NOT_A_REPLAY)?[..])
+            .map_err(|_| reason::NOT_A_REPLAY)
     }
 
     fn body_of(h: Header, raw: &[u8]) -> Option<Vec<u8>> {
-        if h.compressed { snap::raw::Decoder::new().decompress_vec(raw).ok() } else { Some(raw.to_vec()) }
+        if h.compressed {
+            snap::raw::Decoder::new().decompress_vec(raw).ok()
+        } else {
+            Some(raw.to_vec())
+        }
     }
 
     /// A full packet's body: it decompresses and decodes, with a string table and a packet.
     fn full_packet_ok(raw: &[u8]) -> bool {
-        snap::raw::Decoder::new().decompress_vec(raw).ok().and_then(|b| CDemoFullPacket::decode(&b[..]).ok()).is_some_and(|f| f.string_table.is_some() && f.packet.is_some())
+        snap::raw::Decoder::new()
+            .decompress_vec(raw)
+            .ok()
+            .and_then(|b| CDemoFullPacket::decode(&b[..]).ok())
+            .is_some_and(|f| f.string_table.is_some() && f.packet.is_some())
     }
 
     struct Demo {
@@ -270,7 +319,8 @@ mod reader {
             let mut file = File::open(path).map_err(|_| reason::NOT_A_REPLAY)?;
             let len = file.metadata().map_err(|_| reason::NOT_A_REPLAY)?.len();
             let mut head = [0u8; 16];
-            file.read_exact(&mut head).map_err(|_| reason::NOT_A_REPLAY)?;
+            file.read_exact(&mut head)
+                .map_err(|_| reason::NOT_A_REPLAY)?;
             if &head[..8] != crate::DEM_MAGIC {
                 return Err(reason::NOT_A_REPLAY);
             }
@@ -279,13 +329,27 @@ mod reader {
             if info_at < 16 || info_at >= len {
                 return Err(reason::CORRUPT);
             }
-            Ok(Demo { file, len, info_at, read: Read { bytes: 16, whole_file: false }, tail: Vec::new(), tail_at: info_at })
+            Ok(Demo {
+                file,
+                len,
+                info_at,
+                read: Read {
+                    bytes: 16,
+                    whole_file: false,
+                },
+                tail: Vec::new(),
+                tail_at: info_at,
+            })
         }
 
         fn read_at(&mut self, at: u64, n: usize) -> Result<Vec<u8>, Failure> {
             let mut buf = vec![0u8; n];
-            self.file.seek(SeekFrom::Start(at)).map_err(|_| reason::CORRUPT)?;
-            self.file.read_exact(&mut buf).map_err(|_| reason::CORRUPT)?;
+            self.file
+                .seek(SeekFrom::Start(at))
+                .map_err(|_| reason::CORRUPT)?;
+            self.file
+                .read_exact(&mut buf)
+                .map_err(|_| reason::CORRUPT)?;
             self.read.bytes += n as u64;
             Ok(buf)
         }
@@ -294,10 +358,17 @@ mod reader {
         fn playback_ticks(&mut self) -> Result<i32, Failure> {
             let n = (self.len - self.info_at).min(4096) as usize;
             let b = self.read_at(self.info_at, n)?;
-            let h = header(&b).filter(|h| h.cmd == cmd::FILE_INFO).ok_or(reason::CORRUPT)?;
-            let body = b.get(h.len..h.len + h.size as usize).ok_or(reason::CORRUPT)?;
-            let info = CDemoFileInfo::decode(&body_of(h, body).ok_or(reason::CORRUPT)?[..]).map_err(|_| reason::CORRUPT)?;
-            info.playback_ticks.filter(|t| *t > 0).ok_or(reason::CORRUPT)
+            let h = header(&b)
+                .filter(|h| h.cmd == cmd::FILE_INFO)
+                .ok_or(reason::CORRUPT)?;
+            let body = b
+                .get(h.len..h.len + h.size as usize)
+                .ok_or(reason::CORRUPT)?;
+            let info = CDemoFileInfo::decode(&body_of(h, body).ok_or(reason::CORRUPT)?[..])
+                .map_err(|_| reason::CORRUPT)?;
+            info.playback_ticks
+                .filter(|t| *t > 0)
+                .ok_or(reason::CORRUPT)
         }
 
         /// The file from its start through `DEM_SyncTick`: header, signon packets, send tables,
@@ -420,9 +491,19 @@ mod reader {
 
     /// Play the spliced demo from its full packet to `end_tick` (exclusive) or its end. With
     /// `stop_at_win`, the state is taken on the first tick with a winner.
-    fn decode(demo: Vec<u8>, end_tick: i32, server_start: i32, stop_at_win: bool) -> Result<Decoded, Failure> {
+    fn decode(
+        demo: Vec<u8>,
+        end_tick: i32,
+        server_start: i32,
+        stop_at_win: bool,
+    ) -> Result<Decoded, Failure> {
         let parser = Parser::from_bytes(demo);
-        let start = parser.full_packet_offsets().map_err(|_| reason::PARSE_FAILED)?.first().map(|o| o.0).ok_or(reason::PARSE_FAILED)?;
+        let start = parser
+            .full_packet_offsets()
+            .map_err(|_| reason::PARSE_FAILED)?
+            .first()
+            .map(|o| o.0)
+            .ok_or(reason::PARSE_FAILED)?;
         let classes: HashSet<&str> = [CONTROLLER, PAWN, RULES].into_iter().collect();
         let mut out: Option<Decoded> = None;
         let mut first = true;
@@ -441,7 +522,14 @@ mod reader {
                 let won = end.winner > 0;
                 let mode = end.game_mode;
                 let prev_mode = out.as_ref().map_or(0, |o| o.end.game_mode);
-                out = Some(Decoded { end: End { game_mode: if mode == 0 { prev_mode } else { mode }, ..end }, first_winner: no_winner_first && won, update_tick });
+                out = Some(Decoded {
+                    end: End {
+                        game_mode: if mode == 0 { prev_mode } else { mode },
+                        ..end
+                    },
+                    first_winner: no_winner_first && won,
+                    update_tick,
+                });
                 if stop_at_win && won {
                     done = true;
                 }
@@ -456,7 +544,11 @@ mod reader {
 
     /// The players, the rules' winner, mode and clock on this tick.
     fn state(ctx: &boon::Context, server_start: i32) -> (End, i32) {
-        let field = |class: &str, p: &str| ctx.serializers().get(class).and_then(|s| s.resolve_field_key(p));
+        let field = |class: &str, p: &str| {
+            ctx.serializers()
+                .get(class)
+                .and_then(|s| s.resolve_field_key(p))
+        };
         let (team, pawn_of, hero, pawn_hero, kills, souls) = (
             field(CONTROLLER, "m_iTeamNum"),
             field(CONTROLLER, "m_hPawn"),
@@ -468,27 +560,54 @@ mod reader {
         let g = |p: &str| field(RULES, &format!("m_pGameRules.{p}"));
         let ents = ctx.entities();
         let mut players = Vec::new();
-        let mut end = End { players: Vec::new(), winner: 0, game_mode: 0, duration_s: 0 };
+        let mut end = End {
+            players: Vec::new(),
+            winner: 0,
+            game_mode: 0,
+            duration_s: 0,
+        };
         let mut update_tick = 0;
         for (_, e) in ents.iter() {
             match e.class_name.as_ref() {
                 CONTROLLER => {
                     let mut hero_id = e.get_i64(hero).max(0) as u32;
                     if hero_id == 0 {
-                        hero_id = e.get_handle(pawn_of).and_then(|h| ents.get_by_handle(h)).filter(|p| p.class_name.as_ref() == PAWN).map_or(0, |p| p.get_i64(pawn_hero).max(0) as u32);
+                        hero_id = e
+                            .get_handle(pawn_of)
+                            .and_then(|h| ents.get_by_handle(h))
+                            .filter(|p| p.class_name.as_ref() == PAWN)
+                            .map_or(0, |p| p.get_i64(pawn_hero).max(0) as u32);
                     }
-                    players.push(EndPlayer { index: e.index, team: e.get_i64(team), hero_id, kills: e.get_i64(kills).clamp(0, u32::MAX.into()) as u32, souls: e.get_i64(souls).clamp(0, u32::MAX.into()) as u32 });
+                    players.push(EndPlayer {
+                        index: e.index,
+                        team: e.get_i64(team),
+                        hero_id,
+                        kills: e.get_i64(kills).clamp(0, u32::MAX.into()) as u32,
+                        souls: e.get_i64(souls).clamp(0, u32::MAX.into()) as u32,
+                    });
                 }
                 RULES => {
                     end.winner = e.get_i64(g("m_iWinningTeam"));
                     end.game_mode = e.get_i64(g("m_eGameMode"));
                     update_tick = e.get_i64(g("m_nMatchClockUpdateTick")) as i32;
-                    let pause = crate::parse::Pause { total: e.get_i64(g("m_nTotalPausedTicks")), running: e.get_bool(g("m_bGamePaused")), since: e.get_i64(g("m_nPauseStartTick")) };
+                    let pause = crate::parse::Pause {
+                        total: e.get_i64(g("m_nTotalPausedTicks")),
+                        running: e.get_bool(g("m_bGamePaused")),
+                        since: e.get_i64(g("m_nPauseStartTick")),
+                    };
                     let interval = f64::from(ctx.tick_interval());
                     let start = f64::from(e.get_f32(g("m_flGameStartTime")));
                     // As the timeline counts it: whole seconds before this tick, from the horn.
-                    let now = crate::parse::server_clock(i64::from(ctx.tick() + server_start), pause, interval) - interval;
-                    end.duration_s = if start > 0.0 { (now - start).max(0.0) as u32 } else { 0 };
+                    let now = crate::parse::server_clock(
+                        i64::from(ctx.tick() + server_start),
+                        pause,
+                        interval,
+                    ) - interval;
+                    end.duration_s = if start > 0.0 {
+                        (now - start).max(0.0) as u32
+                    } else {
+                        0
+                    };
                 }
                 _ => {}
             }
@@ -500,10 +619,16 @@ mod reader {
     /// boon's own index over the whole file, then the same reads: the fallback.
     fn whole(path: &Path, server_start: i32) -> Result<End, Failure> {
         let parser = Parser::from_file(path).map_err(|_| reason::NOT_A_REPLAY)?;
-        let fps = parser.full_packet_offsets().map_err(|_| reason::PARSE_FAILED)?;
+        let fps = parser
+            .full_packet_offsets()
+            .map_err(|_| reason::PARSE_FAILED)?;
         let classes: HashSet<&str> = [CONTROLLER, PAWN, RULES].into_iter().collect();
         // From the second-last full packet (a minute before the last) to the end, stopping at a win.
-        let start = fps.len().checked_sub(2).map(|i| fps[i].0).or(fps.first().map(|o| o.0));
+        let start = fps
+            .len()
+            .checked_sub(2)
+            .map(|i| fps[i].0)
+            .or(fps.first().map(|o| o.0));
         let mut out: Option<End> = None;
         let mut done = false;
         parser
@@ -516,7 +641,8 @@ mod reader {
                 out = Some(end);
             })
             .map_err(|_| reason::PARSE_FAILED)?;
-        out.filter(|e| !e.players.is_empty()).ok_or(reason::PARSE_FAILED)
+        out.filter(|e| !e.players.is_empty())
+            .ok_or(reason::PARSE_FAILED)
     }
 }
 
@@ -547,12 +673,41 @@ mod tests {
 
     #[test]
     fn teams_are_amber_then_sapphire_with_slots_by_entity_index() {
-        let p = |index, team, hero_id, kills, souls| EndPlayer { index, team, hero_id, kills, souls };
-        let players = [p(5, 3, 13, 4, 1000), p(2, 2, 7, 3, 900), p(1, 2, 65, 1, 500), p(9, 1, 0, 0, 0), p(4, 3, 0, 9, 9), p(3, 3, 6, 2, 700)];
+        let p = |index, team, hero_id, kills, souls| EndPlayer {
+            index,
+            team,
+            hero_id,
+            kills,
+            souls,
+        };
+        let players = [
+            p(5, 3, 13, 4, 1000),
+            p(2, 2, 7, 3, 900),
+            p(1, 2, 65, 1, 500),
+            p(9, 1, 0, 0, 0),
+            p(4, 3, 0, 9, 9),
+            p(3, 3, 6, 2, 700),
+        ];
         let t = teams(&players);
-        assert_eq!(t[0], PreviewTeam { team: "amber".into(), heroes: vec![[0, 65], [1, 7]], kills: 4, souls: 1400 });
+        assert_eq!(
+            t[0],
+            PreviewTeam {
+                team: "amber".into(),
+                heroes: vec![[0, 65], [1, 7]],
+                kills: 4,
+                souls: 1400
+            }
+        );
         // The heroless controller (index 4) isn't a player: not in the kills or souls either.
-        assert_eq!(t[1], PreviewTeam { team: "sapphire".into(), heroes: vec![[0, 6], [1, 13]], kills: 6, souls: 1700 });
+        assert_eq!(
+            t[1],
+            PreviewTeam {
+                team: "sapphire".into(),
+                heroes: vec![[0, 6], [1, 13]],
+                kills: 6,
+                souls: 1700
+            }
+        );
         assert_eq!(winner_name(2).as_deref(), Some("amber"));
         assert_eq!(winner_name(3).as_deref(), Some("sapphire"));
         assert_eq!(winner_name(-1), None);
@@ -560,18 +715,50 @@ mod tests {
 
     #[test]
     fn the_shape_is_the_servers() {
-        let p = Preview { match_id: 7, start_time: 0, duration_s: 60, game_mode: 1, winner: None, teams: teams(&[]), build: None };
+        let p = Preview {
+            match_id: 7,
+            start_time: 0,
+            duration_s: 60,
+            game_mode: 1,
+            winner: None,
+            teams: teams(&[]),
+            build: None,
+        };
         let json = serde_json::to_string(&p).expect("json");
-        assert_eq!(json, r#"{"match_id":7,"start_time":0,"duration_s":60,"game_mode":1,"winner":null,"teams":[{"team":"amber","heroes":[],"kills":0,"souls":0},{"team":"sapphire","heroes":[],"kills":0,"souls":0}]}"#);
-        let p = Preview { build: Some(6839), ..p };
-        assert!(serde_json::to_string(&p).expect("json").ends_with(r#","build":6839}"#));
+        assert_eq!(
+            json,
+            r#"{"match_id":7,"start_time":0,"duration_s":60,"game_mode":1,"winner":null,"teams":[{"team":"amber","heroes":[],"kills":0,"souls":0},{"team":"sapphire","heroes":[],"kills":0,"souls":0}]}"#
+        );
+        let p = Preview {
+            build: Some(6839),
+            ..p
+        };
+        assert!(
+            serde_json::to_string(&p)
+                .expect("json")
+                .ends_with(r#","build":6839}"#)
+        );
     }
 
     #[test]
     fn headers_read_as_the_demo_writes_them() {
         let mut b = Vec::new();
-        command(cmd::FULL_PACKET | cmd::COMPRESSED, 172_801, &[1, 2, 3], &mut b);
-        assert_eq!(header(&b), Some(Header { cmd: 13, compressed: true, tick: 172_801, size: 3, len: 5 }));
+        command(
+            cmd::FULL_PACKET | cmd::COMPRESSED,
+            172_801,
+            &[1, 2, 3],
+            &mut b,
+        );
+        assert_eq!(
+            header(&b),
+            Some(Header {
+                cmd: 13,
+                compressed: true,
+                tick: 172_801,
+                size: 3,
+                len: 5
+            })
+        );
         assert_eq!(header(&[0x80, 0x80]), None);
         // −1 in the signon.
         let mut s = Vec::new();
@@ -589,10 +776,18 @@ mod tests {
         let mut fps = Vec::new();
         for tick in 0..20 {
             if tick % 4 == 1 {
-                fps.push((command(cmd::FULL_PACKET | cmd::COMPRESSED, tick, b"FULL", &mut b), tick));
+                fps.push((
+                    command(cmd::FULL_PACKET | cmd::COMPRESSED, tick, b"FULL", &mut b),
+                    tick,
+                ));
             }
             // A body that starts like a full packet header (77, tick, a small size).
-            command(7 | cmd::COMPRESSED, tick, &[fp, tick as u8, 2, fp, 9, 1, 0, 0], &mut b);
+            command(
+                7 | cmd::COMPRESSED,
+                tick,
+                &[fp, tick as u8, 2, fp, 9, 1, 0, 0],
+                &mut b,
+            );
         }
         let stop = command(cmd::STOP, 20, &[], &mut b);
         let ok = |body: &[u8]| body == b"FULL";
@@ -624,18 +819,38 @@ mod real {
     #[test]
     #[ignore = "needs a local replay: MAPCRO_REPLAY"]
     fn a_real_replay_reads_from_its_signon_and_last_minute() {
-        let dem = std::path::PathBuf::from(std::env::var_os("MAPCRO_REPLAY").expect("set MAPCRO_REPLAY"));
-        let id: u64 = dem.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse().ok()).expect("<match id>.dem");
+        let dem =
+            std::path::PathBuf::from(std::env::var_os("MAPCRO_REPLAY").expect("set MAPCRO_REPLAY"));
+        let id: u64 = dem
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.parse().ok())
+            .expect("<match id>.dem");
         let started = std::time::Instant::now();
         let (p, read) = super::read_counted(&dem, id).expect("reads");
         let len = std::fs::metadata(&dem).expect("meta").len();
-        eprintln!("{:?}, {} of {} bytes: {}", started.elapsed(), read.bytes, len, serde_json::to_string(&p).expect("json"));
+        eprintln!(
+            "{:?}, {} of {} bytes: {}",
+            started.elapsed(),
+            read.bytes,
+            len,
+            serde_json::to_string(&p).expect("json")
+        );
         assert!(!read.whole_file);
         assert!(read.bytes < len / 10);
         assert_eq!(p.teams.len(), 2);
         if id == 129_738_985 {
-            assert_eq!((p.duration_s, p.winner.as_deref(), p.game_mode, p.build), (2640, Some("amber"), 1, Some(6839)));
-            assert_eq!(p.teams.iter().map(|t| (t.kills, t.souls, t.heroes.len())).collect::<Vec<_>>(), [(39, 352_176, 6), (35, 332_070, 6)]);
+            assert_eq!(
+                (p.duration_s, p.winner.as_deref(), p.game_mode, p.build),
+                (2640, Some("amber"), 1, Some(6839))
+            );
+            assert_eq!(
+                p.teams
+                    .iter()
+                    .map(|t| (t.kills, t.souls, t.heroes.len()))
+                    .collect::<Vec<_>>(),
+                [(39, 352_176, 6), (35, 332_070, 6)]
+            );
         }
     }
 }

@@ -21,9 +21,14 @@ struct Property<'a> {
 /// unbound property can be one the game applies from code in a state (Kelvin's Ice Path spirit:
 /// boon-data binds it to the ice path's modifier, the vdata doesn't), so it needs the binding.
 fn passive(item: bool, filtered: bool, flags: &str, bindings: &[&str]) -> bool {
-    let intrinsic_path = |k: &&str| k.rsplit_once("/m_AutoIntrinsicModifiers/").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let intrinsic_path = |k: &&str| {
+        k.rsplit_once("/m_AutoIntrinsicModifiers/")
+            .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
     let unconditional = !filtered && !flags.starts_with("Conditionally");
-    unconditional && (bindings.iter().any(intrinsic_path) || (item && bindings.is_empty() && flags.contains("IntrinsicallyProvidedInAbility")))
+    unconditional
+        && (bindings.iter().any(intrinsic_path)
+            || (item && bindings.is_empty() && flags.contains("IntrinsicallyProvidedInAbility")))
 }
 
 fn hero(d: &Value) -> Hero {
@@ -44,18 +49,35 @@ fn hero(d: &Value) -> Hero {
         ..Default::default()
     };
     if let Some(levels) = d["m_mapLevelInfo"].as_object() {
-        hero.boon_levels = levels.iter().filter(|(_, v)| v["m_bUseStandardUpgrade"] == true).filter_map(|(k, _)| k.parse().ok()).collect();
+        hero.boon_levels = levels
+            .iter()
+            .filter(|(_, v)| v["m_bUseStandardUpgrade"] == true)
+            .filter_map(|(k, _)| k.parse().ok())
+            .collect();
         hero.boon_levels.sort_unstable();
     }
     for (i, slot) in SLOTS.iter().enumerate() {
         if let Some(rows) = d["m_MapModCostBonuses"][slot].as_array() {
-            hero.cost_bonuses[i] = rows.iter().filter_map(|r| Some((num(&r["nGoldThreshold"])?, num(&r["flBonus"])?, num(&r["flPercentOnGraph"]).unwrap_or(0.0)))).collect();
+            hero.cost_bonuses[i] = rows
+                .iter()
+                .filter_map(|r| {
+                    Some((
+                        num(&r["nGoldThreshold"])?,
+                        num(&r["flBonus"])?,
+                        num(&r["flPercentOnGraph"]).unwrap_or(0.0),
+                    ))
+                })
+                .collect();
             hero.cost_bonuses[i].sort_by(|a, b| a.0.total_cmp(&b.0));
         }
     }
     let scale = |key: &str| {
         let s = &d["m_mapScalingStats"][key];
-        if s["eScalingStat"] == "ETechPower" { num(&s["flScale"]).unwrap_or(0.0) } else { 0.0 }
+        if s["eScalingStat"] == "ETechPower" {
+            num(&s["flScale"]).unwrap_or(0.0)
+        } else {
+            0.0
+        }
     };
     hero.bullet_resist_per_spirit = scale("EBulletArmorDamageReduction");
     hero.spirit_resist_per_spirit = scale("ETechArmorDamageReduction");
@@ -66,8 +88,14 @@ fn hero(d: &Value) -> Hero {
 fn ability(d: &Value, properties: &[Property], prices: &[f64]) -> Option<Item> {
     let mut item = Item::default();
     if d["m_eAbilityType"] == "EAbilityType_Item" {
-        let tier = d["m_iItemTier"].as_str().and_then(|t| t.strip_prefix("EModTier_")).and_then(|t| t.parse::<usize>().ok());
-        item.slot = d["m_eItemSlotType"].as_str().and_then(|s| SLOTS.iter().position(|x| *x == s)).and_then(|s| u8::try_from(s).ok());
+        let tier = d["m_iItemTier"]
+            .as_str()
+            .and_then(|t| t.strip_prefix("EModTier_"))
+            .and_then(|t| t.parse::<usize>().ok());
+        item.slot = d["m_eItemSlotType"]
+            .as_str()
+            .and_then(|s| SLOTS.iter().position(|x| *x == s))
+            .and_then(|s| u8::try_from(s).ok());
         item.price = tier.and_then(|t| prices.get(t)).copied().unwrap_or(0.0);
     }
     item.life_threshold = num(&d["m_mapAbilityProperties"]["LifeThreshold"]["m_strValue"]);
@@ -100,38 +128,86 @@ fn ability(d: &Value, properties: &[Property], prices: &[f64]) -> Option<Item> {
     if item.life_threshold.is_some() && item.conditional.is_empty() {
         item.life_threshold = None;
     }
-    let feeds = item.slot.is_some() || !item.passive.is_empty() || !item.conditional.is_empty() || !item.upgrades.is_empty();
+    let feeds = item.slot.is_some()
+        || !item.passive.is_empty()
+        || !item.conditional.is_empty()
+        || !item.upgrades.is_empty();
     feeds.then_some(item)
 }
 
 fn records<'a>(doc: &'a Value, what: &str) -> Result<&'a Vec<Value>, String> {
-    doc["records"].as_array().ok_or_else(|| format!("{what}: no records"))
+    doc["records"]
+        .as_array()
+        .ok_or_else(|| format!("{what}: no records"))
 }
 
 fn prices(generic: &Value) -> Result<Vec<f64>, String> {
-    Ok(generic["m_nItemPricePerTier"].as_array().ok_or("no m_nItemPricePerTier")?.iter().map(|v| num(v).unwrap_or(0.0)).collect())
+    Ok(generic["m_nItemPricePerTier"]
+        .as_array()
+        .ok_or("no m_nItemPricePerTier")?
+        .iter()
+        .map(|v| num(v).unwrap_or(0.0))
+        .collect())
 }
 
-pub(crate) fn boon_data(heroes: &Value, abilities: &Value, misc: &Value) -> Result<StatTable, String> {
+pub(crate) fn boon_data(
+    heroes: &Value,
+    abilities: &Value,
+    misc: &Value,
+) -> Result<StatTable, String> {
     let prices = prices(&misc["generic_data"]).map_err(|e| format!("misc: {e}"))?;
-    let version = heroes["client_version"].as_str().and_then(|v| v.parse().ok()).or_else(|| heroes["client_version"].as_u64().and_then(|v| u32::try_from(v).ok()));
-    let mut table = StatTable { format: TABLE_FORMAT, client_version: version.ok_or("heroes: no client_version")?, source: "boon-data".into(), ..Default::default() };
+    let version = heroes["client_version"]
+        .as_str()
+        .and_then(|v| v.parse().ok())
+        .or_else(|| {
+            heroes["client_version"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+        });
+    let mut table = StatTable {
+        format: TABLE_FORMAT,
+        client_version: version.ok_or("heroes: no client_version")?,
+        source: "boon-data".into(),
+        ..Default::default()
+    };
     for r in records(heroes, "heroes")? {
-        if let Some(id) = r["hero_id"].as_u64().and_then(|i| u32::try_from(i).ok()).filter(|i| *i != 0) {
+        if let Some(id) = r["hero_id"]
+            .as_u64()
+            .and_then(|i| u32::try_from(i).ok())
+            .filter(|i| *i != 0)
+        {
             table.heroes.insert(id, hero(&r["definition"]));
         }
     }
     for r in records(abilities, "abilities")? {
-        let Some(id) = r["ability_id"].as_u64().and_then(|i| u32::try_from(i).ok()) else { continue };
+        let Some(id) = r["ability_id"].as_u64().and_then(|i| u32::try_from(i).ok()) else {
+            continue;
+        };
         let item = r["definition"]["m_eAbilityType"] == "EAbilityType_Item";
-        let changes = r["stat_changes"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let changes = r["stat_changes"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let properties: Vec<Property> = changes
             .iter()
             .filter_map(|c| {
                 let stat = c["stat"].as_str().and_then(Stat::from_modifier_value)?;
-                let keys: Vec<&str> = c["modifier_keys"].as_array().map(|k| k.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-                let intrinsic = passive(item, !c["apply_filter"].is_null(), c["usage_flags"].as_str().unwrap_or(""), &keys);
-                Some(Property { name: c["property_name"].as_str()?, stat, value: num(&c["value"]), intrinsic })
+                let keys: Vec<&str> = c["modifier_keys"]
+                    .as_array()
+                    .map(|k| k.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                let intrinsic = passive(
+                    item,
+                    !c["apply_filter"].is_null(),
+                    c["usage_flags"].as_str().unwrap_or(""),
+                    &keys,
+                );
+                Some(Property {
+                    name: c["property_name"].as_str()?,
+                    stat,
+                    value: num(&c["value"]),
+                    intrinsic,
+                })
             })
             .collect();
         if let Some(item) = ability(&r["definition"], &properties, &prices) {
@@ -147,9 +223,16 @@ fn registrations<'a>(v: &'a Value, path: &mut String, out: &mut Vec<(String, &'a
     match v {
         Value::Object(o) => {
             if o.contains_key("_class")
-                && let Some(names) = o.get("m_vecAutoRegisterModifierValueFromAbilityPropertyName").and_then(Value::as_array)
+                && let Some(names) = o
+                    .get("m_vecAutoRegisterModifierValueFromAbilityPropertyName")
+                    .and_then(Value::as_array)
             {
-                out.extend(names.iter().filter_map(Value::as_str).map(|n| (path.clone(), n)));
+                out.extend(
+                    names
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|n| (path.clone(), n)),
+                );
             }
             for (k, x) in o {
                 let len = path.len();
@@ -172,11 +255,26 @@ fn registrations<'a>(v: &'a Value, path: &mut String, out: &mut Vec<(String, &'a
     }
 }
 
-pub(crate) fn vdata(client_version: u32, heroes: &Value, abilities: &Value, generic: &Value, token: impl Fn(&str) -> u32) -> StatTable {
+pub(crate) fn vdata(
+    client_version: u32,
+    heroes: &Value,
+    abilities: &Value,
+    generic: &Value,
+    token: impl Fn(&str) -> u32,
+) -> StatTable {
     let prices = prices(generic).unwrap_or_default();
-    let mut table = StatTable { format: TABLE_FORMAT, client_version, source: "vdata".into(), ..Default::default() };
+    let mut table = StatTable {
+        format: TABLE_FORMAT,
+        client_version,
+        source: "vdata".into(),
+        ..Default::default()
+    };
     for d in heroes.as_object().into_iter().flat_map(|o| o.values()) {
-        if let Some(id) = d["m_HeroID"].as_u64().and_then(|i| u32::try_from(i).ok()).filter(|i| *i != 0) {
+        if let Some(id) = d["m_HeroID"]
+            .as_u64()
+            .and_then(|i| u32::try_from(i).ok())
+            .filter(|i| *i != 0)
+        {
             table.heroes.insert(id, hero(d));
         }
     }
@@ -192,10 +290,26 @@ pub(crate) fn vdata(client_version: u32, heroes: &Value, abilities: &Value, gene
             .into_iter()
             .flatten()
             .filter_map(|(pname, p)| {
-                let stat = p["m_eProvidedPropertyType"].as_str().and_then(Stat::from_modifier_value)?;
-                let bound: Vec<&str> = regs.iter().filter(|(_, n)| n == pname).map(|(path, _)| path.as_str()).collect();
-                let intrinsic = passive(item, !p["m_eApplyFilter"].is_null(), p["m_eStatsUsageFlags"].as_str().unwrap_or(""), &bound);
-                Some(Property { name: pname, stat, value: num(&p["m_strValue"]), intrinsic })
+                let stat = p["m_eProvidedPropertyType"]
+                    .as_str()
+                    .and_then(Stat::from_modifier_value)?;
+                let bound: Vec<&str> = regs
+                    .iter()
+                    .filter(|(_, n)| n == pname)
+                    .map(|(path, _)| path.as_str())
+                    .collect();
+                let intrinsic = passive(
+                    item,
+                    !p["m_eApplyFilter"].is_null(),
+                    p["m_eStatsUsageFlags"].as_str().unwrap_or(""),
+                    &bound,
+                );
+                Some(Property {
+                    name: pname,
+                    stat,
+                    value: num(&p["m_strValue"]),
+                    intrinsic,
+                })
             })
             .collect();
         if let Some(item) = ability(d, &properties, &prices) {

@@ -38,7 +38,14 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { editors: 8, viewers: 1, attackers: 2, steps: 400, fault_rate: 4, admit: Admit::READS }
+        Config {
+            editors: 8,
+            viewers: 1,
+            attackers: 2,
+            steps: 400,
+            fault_rate: 4,
+            admit: Admit::READS,
+        }
     }
 }
 
@@ -71,7 +78,11 @@ pub struct Failure {
 
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        writeln!(f, "seed {:#x} failed at step {}: {}", self.seed, self.step, self.message)?;
+        writeln!(
+            f,
+            "seed {:#x} failed at step {}: {}",
+            self.seed, self.step, self.message
+        )?;
         writeln!(f, "last steps:")?;
         for line in self.trace.iter().rev().take(40).rev() {
             writeln!(f, "  {line}")?;
@@ -81,9 +92,16 @@ impl std::fmt::Display for Failure {
 }
 
 pub(crate) enum Driver {
-    Replica { replica: Box<Replica>, behaviour: Behaviour },
+    Replica {
+        replica: Box<Replica>,
+        behaviour: Behaviour,
+    },
     /// No replica: tracks its own cseq so it can send anything at all.
-    Attacker { client: ClientId, next_cseq: u64, secret: String },
+    Attacker {
+        client: ClientId,
+        next_cseq: u64,
+        secret: String,
+    },
 }
 
 pub(crate) struct SimClient {
@@ -155,22 +173,38 @@ impl World {
         let mut clients = Vec::new();
         for i in 0..config.editors {
             let behaviour = Behaviour::for_index(i);
-            let replica = Replica::new(ClientId(rng.random()), format!("{:032x}", rng.random::<u128>()), doc.clone(), 0);
+            let replica = Replica::new(
+                ClientId(rng.random()),
+                format!("{:032x}", rng.random::<u128>()),
+                doc.clone(),
+                0,
+            );
             clients.push(SimClient {
                 name: format!("e{i}:{behaviour:?}"),
                 role: Role::Edit,
-                driver: Driver::Replica { replica: Box::new(replica), behaviour },
+                driver: Driver::Replica {
+                    replica: Box::new(replica),
+                    behaviour,
+                },
                 conn: None,
                 up: VecDeque::new(),
                 down: VecDeque::new(),
             });
         }
         for i in 0..config.viewers {
-            let replica = Replica::new(ClientId(rng.random()), format!("{:032x}", rng.random::<u128>()), doc.clone(), 0);
+            let replica = Replica::new(
+                ClientId(rng.random()),
+                format!("{:032x}", rng.random::<u128>()),
+                doc.clone(),
+                0,
+            );
             clients.push(SimClient {
                 name: format!("v{i}"),
                 role: Role::View,
-                driver: Driver::Replica { replica: Box::new(replica), behaviour: Behaviour::Editor },
+                driver: Driver::Replica {
+                    replica: Box::new(replica),
+                    behaviour: Behaviour::Editor,
+                },
                 conn: None,
                 up: VecDeque::new(),
                 down: VecDeque::new(),
@@ -182,7 +216,11 @@ impl World {
             clients.push(SimClient {
                 name: format!("x{i}:{role:?}"),
                 role,
-                driver: Driver::Attacker { client: ClientId(rng.random()), next_cseq: 0, secret: format!("{:032x}", rng.random::<u128>()) },
+                driver: Driver::Attacker {
+                    client: ClientId(rng.random()),
+                    next_cseq: 0,
+                    secret: format!("{:032x}", rng.random::<u128>()),
+                },
                 conn: None,
                 up: VecDeque::new(),
                 down: VecDeque::new(),
@@ -215,7 +253,12 @@ impl World {
     }
 
     fn fail(&self, message: String) -> Failure {
-        Failure { seed: self.seed, step: self.step, message, trace: self.trace.clone() }
+        Failure {
+            seed: self.seed,
+            step: self.step,
+            message,
+            trace: self.trace.clone(),
+        }
     }
 
     pub(crate) fn log(&mut self, line: impl AsRef<str>) {
@@ -295,7 +338,10 @@ impl World {
         for (client, cseq, reason) in self.stored_rejections.clone() {
             fresh.replay_rejection(client, cseq, reason);
         }
-        let kept: usize = self.stored_log[self.stored_floor as usize..].iter().map(mapcro_engine::encoded_len).sum();
+        let kept: usize = self.stored_log[self.stored_floor as usize..]
+            .iter()
+            .map(mapcro_engine::encoded_len)
+            .sum();
         fresh.compacted(self.stored_floor, kept);
         self.authority = fresh;
         for i in 0..self.clients.len() {
@@ -317,7 +363,9 @@ impl World {
             return Ok(());
         }
         self.disconnect(i);
-        let Driver::Replica { replica, .. } = &mut self.clients[i].driver else { return Ok(()) };
+        let Driver::Replica { replica, .. } = &mut self.clients[i].driver else {
+            return Ok(());
+        };
         let json = serde_json::to_string(&replica.state()).map_err(|e| format!("persist: {e}"))?;
         let state = serde_json::from_str(&json).map_err(|e| format!("restore: {e}"))?;
         let restored = Replica::from_state(state);
@@ -336,14 +384,21 @@ impl World {
     /// gets a rebase. The sim keeps the whole log anyway, as the oracle.
     fn compact(&mut self) {
         let len = self.authority.log_len();
-        let floor = len.saturating_sub(self.rng.random_range(0..=3)).max(self.stored_floor);
+        let floor = len
+            .saturating_sub(self.rng.random_range(0..=3))
+            .max(self.stored_floor);
         self.stored_base = (self.authority.doc().clone(), len);
         self.stored_floor = floor;
         self.stored_client_seqs = self.authority.client_seqs().collect();
-        let kept: usize = self.stored_log[floor as usize..].iter().map(mapcro_engine::encoded_len).sum();
+        let kept: usize = self.stored_log[floor as usize..]
+            .iter()
+            .map(mapcro_engine::encoded_len)
+            .sum();
         self.authority.compacted(floor, kept);
         self.stats.compactions += 1;
-        self.log(format!("server compacts: base at {len}, entries up to {floor} gone"));
+        self.log(format!(
+            "server compacts: base at {len}, entries up to {floor} gone"
+        ));
     }
 
     /// The tab clears its storage (only with nothing pending: clearing unsynced work loses it, by
@@ -351,14 +406,20 @@ impl World {
     /// server sends one (spec §5): the board at a log position the room took it at, the current
     /// one or up to a few entries stale, and hello from there. Entries after it come as catch-up.
     fn fresh_join(&mut self, i: usize) -> Result<(), String> {
-        let Driver::Replica { replica, .. } = &self.clients[i].driver else { return Ok(()) };
+        let Driver::Replica { replica, .. } = &self.clients[i].driver else {
+            return Ok(());
+        };
         if replica.pending().next().is_some() {
             return Ok(());
         }
         self.disconnect(i);
         let len = self.authority.log_len();
         let seq = len.saturating_sub(self.rng.random_range(0..=3));
-        let doc = if seq == len { self.authority.doc().clone() } else { self.oracle.at(seq).cloned().ok_or("no oracle state")? };
+        let doc = if seq == len {
+            self.authority.doc().clone()
+        } else {
+            self.oracle.at(seq).cloned().ok_or("no oracle state")?
+        };
         let id = ClientId(self.rng.random());
         let secret = format!("{:032x}", self.rng.random::<u128>());
         if let Driver::Replica { replica, .. } = &mut self.clients[i].driver {
@@ -366,7 +427,9 @@ impl World {
         }
         self.stats.fresh_joins += 1;
         let name = self.clients[i].name.clone();
-        self.log(format!("{name}: cleared storage; joins fresh from a snapshot at {seq} of {len}"));
+        self.log(format!(
+            "{name}: cleared storage; joins fresh from a snapshot at {seq} of {len}"
+        ));
         self.reconnect(i);
         Ok(())
     }
@@ -385,7 +448,11 @@ impl World {
         c.down.clear();
         match &mut c.driver {
             Driver::Replica { replica, .. } => c.up.extend(replica.connect()),
-            Driver::Attacker { client, next_cseq, secret } => {
+            Driver::Attacker {
+                client,
+                next_cseq,
+                secret,
+            } => {
                 c.up.push_back(ClientMsg::Hello(mapcro_engine::Hello {
                     client: *client,
                     secret: secret.clone(),
@@ -404,25 +471,41 @@ impl World {
     }
 
     fn deliver_up(&mut self, i: usize) -> Result<(), String> {
-        let Some(conn) = self.clients[i].conn else { return Ok(()) };
-        let Some(msg) = self.clients[i].up.pop_front() else { return Ok(()) };
+        let Some(conn) = self.clients[i].conn else {
+            return Ok(());
+        };
+        let Some(msg) = self.clients[i].up.pop_front() else {
+            return Ok(());
+        };
         let before = self.authority.doc().clone();
         let log_before = self.stored_log.len();
         let label = describe_client_msg(&msg);
         let (out, effects) = self.authority.handle(conn, msg);
         for effect in effects {
             match effect {
-                Effect::Rejected { client, cseq, reason } => self.stored_rejections.push((client, cseq, reason)),
-                Effect::ClientRegistered { client, secret_hash } => self.stored_clients.push((client, secret_hash)),
+                Effect::Rejected {
+                    client,
+                    cseq,
+                    reason,
+                } => self.stored_rejections.push((client, cseq, reason)),
+                Effect::ClientRegistered {
+                    client,
+                    secret_hash,
+                } => self.stored_clients.push((client, secret_hash)),
                 // As the room stores it (`Write::PruneRejections`): the rejections go, and the
                 // client's next cseq is kept in their place. Without it a client whose every
                 // transaction so far was rejected would restart at 0 after a server restart,
                 // and its next one would be a sequence gap (found by running the server as
                 // built, which refuses a Filler's every write while its rows are ahead).
                 Effect::RejectionsResolved { client, below } => {
-                    self.stored_rejections.retain(|(c, k, _)| *c != client || *k >= below);
+                    self.stored_rejections
+                        .retain(|(c, k, _)| *c != client || *k >= below);
                     let next = self.authority.next_cseq(client);
-                    match self.stored_client_seqs.iter_mut().find(|(c, _)| *c == client) {
+                    match self
+                        .stored_client_seqs
+                        .iter_mut()
+                        .find(|(c, _)| *c == client)
+                    {
                         Some((_, n)) => *n = (*n).max(next),
                         None => self.stored_client_seqs.push((client, next)),
                     }
@@ -445,7 +528,12 @@ impl World {
         let new: Vec<Tx> = self.stored_log[log_before..].to_vec();
         for tx in &new {
             self.oracle.append(tx)?;
-            self.stats.undo_fields_checked += checks::check_undo_did_not_clobber(&before, self.authority.doc(), tx, &self.stored_log)?;
+            self.stats.undo_fields_checked += checks::check_undo_did_not_clobber(
+                &before,
+                self.authority.doc(),
+                tx,
+                &self.stored_log,
+            )?;
         }
         if self.oracle.head() != self.authority.doc() {
             return Err("authority state differs from replaying its own log".into());
@@ -458,17 +546,30 @@ impl World {
             .into_iter()
             .flat_map(|(to, o)| match o {
                 Outgoing::Msg(m) => vec![(to, m)],
-                Outgoing::CatchUp { from, to: last } => {
-                    (from..=last).map(|seq| (to, ServerMsg::Entry { seq, tx: log[seq as usize - 1].clone() })).collect()
-                }
+                Outgoing::CatchUp { from, to: last } => (from..=last)
+                    .map(|seq| {
+                        (
+                            to,
+                            ServerMsg::Entry {
+                                seq,
+                                tx: log[seq as usize - 1].clone(),
+                            },
+                        )
+                    })
+                    .collect(),
             })
             .collect();
         for (to, msg) in out {
-            let Some(j) = self.clients.iter().position(|c| c.conn == Some(to)) else { continue };
+            let Some(j) = self.clients.iter().position(|c| c.conn == Some(to)) else {
+                continue;
+            };
             if let ServerMsg::Fatal(why) = &msg {
                 let is_attacker = matches!(self.clients[j].driver, Driver::Attacker { .. });
                 if !is_attacker {
-                    return Err(format!("server sent Fatal to honest client {}: {why}", self.clients[j].name));
+                    return Err(format!(
+                        "server sent Fatal to honest client {}: {why}",
+                        self.clients[j].name
+                    ));
                 }
                 // The authority already forgot the connection; mirror that.
                 self.clients[j].conn = None;
@@ -484,7 +585,9 @@ impl World {
     }
 
     fn deliver_down(&mut self, i: usize) -> Result<(), String> {
-        let Some(msg) = self.clients[i].down.pop_front() else { return Ok(()) };
+        let Some(msg) = self.clients[i].down.pop_front() else {
+            return Ok(());
+        };
         let label = describe_server_msg(&msg);
         let name = self.clients[i].name.clone();
         let is_editor = self.clients[i].role == Role::Edit;
@@ -500,7 +603,9 @@ impl World {
                         self.stats.editor_rejected += 1;
                     }
                 }
-                replica.receive(msg).map_err(|e| format!("{name}: protocol error: {e}"))
+                replica
+                    .receive(msg)
+                    .map_err(|e| format!("{name}: protocol error: {e}"))
             }
             Driver::Attacker { .. } => Ok(()),
         }
@@ -543,17 +648,24 @@ impl World {
 
 fn describe_client_msg(m: &ClientMsg) -> String {
     match m {
-        ClientMsg::Hello(h) => format!("hello(last_seq {}, pending_from {})", h.last_seq, h.pending_from),
+        ClientMsg::Hello(h) => format!(
+            "hello(last_seq {}, pending_from {})",
+            h.last_seq, h.pending_from
+        ),
         ClientMsg::Submit(tx) => format!("submit #{} {:?} {} ops", tx.cseq, tx.kind, tx.ops.len()),
     }
 }
 
 fn describe_server_msg(m: &ServerMsg) -> String {
     match m {
-        ServerMsg::Entry { seq, tx } => format!("entry [{seq}] {:?}#{} {:?}", tx.client, tx.cseq, tx.kind),
+        ServerMsg::Entry { seq, tx } => {
+            format!("entry [{seq}] {:?}#{} {:?}", tx.client, tx.cseq, tx.kind)
+        }
         ServerMsg::Rejected { cseq, reason } => format!("rejected #{cseq}: {reason}"),
         ServerMsg::Fatal(w) => format!("fatal: {w}"),
-        ServerMsg::Rebase { seq, decided_below, .. } => format!("rebase to the board at {seq}, decided below #{decided_below}"),
+        ServerMsg::Rebase {
+            seq, decided_below, ..
+        } => format!("rebase to the board at {seq}, decided below #{decided_below}"),
     }
 }
 
@@ -561,11 +673,15 @@ fn describe_server_msg(m: &ServerMsg) -> String {
 /// reader) would refuse on replay: an undo whose list no longer fits its record (review F4),
 /// which a build from store v9 on skips and that one refuses whole.
 pub fn unfit_undos(genesis: &Doc, log: &[Tx]) -> usize {
-    let old_reader = Admit { unfit_undo: mapcro_schema::Status::Ahead, ..Admit::READS };
+    let old_reader = Admit {
+        unfit_undo: mapcro_schema::Status::Ahead,
+        ..Admit::READS
+    };
     let mut doc = genesis.clone();
     log.iter()
         .filter(|tx| {
-            let refused = mapcro_schema::apply_tx_admitted(&mut doc.clone(), tx, &old_reader) == Err(Reject::TxTooLarge);
+            let refused = mapcro_schema::apply_tx_admitted(&mut doc.clone(), tx, &old_reader)
+                == Err(Reject::TxTooLarge);
             mapcro_schema::apply_tx(&mut doc, tx).expect("a logged transaction replays");
             refused
         })
@@ -580,12 +696,26 @@ pub fn ahead_of_v10(tx: &Tx) -> [bool; 3] {
     let json = serde_json::to_string(tx).expect("json");
     let long = |name: &str| name.chars().count() > mapcro_schema::LIMITS.max_name;
     let long_name = tx.ops.iter().any(|op| match op {
-        Op::Set { value: FieldValue::SceneName(n), .. } => long(n),
-        Op::SetIf { expect: FieldValue::SceneName(e), value: FieldValue::SceneName(n), .. } => long(e) || long(n),
-        Op::Create { record: Record::Scene(s), .. } => long(&s.name),
+        Op::Set {
+            value: FieldValue::SceneName(n),
+            ..
+        } => long(n),
+        Op::SetIf {
+            expect: FieldValue::SceneName(e),
+            value: FieldValue::SceneName(n),
+            ..
+        } => long(e) || long(n),
+        Op::Create {
+            record: Record::Scene(s),
+            ..
+        } => long(&s.name),
         _ => false,
     });
-    [long_name, json.contains("\"CalloutSide\":") || json.contains("\"side\":"), json.contains("\"StrokeColor\":")]
+    [
+        long_name,
+        json.contains("\"CalloutSide\":") || json.contains("\"side\":"),
+        json.contains("\"StrokeColor\":"),
+    ]
 }
 
 #[cfg(test)]
@@ -597,9 +727,10 @@ mod tests {
     /// reads the stored bytes and not the engine's own idea of what it admitted.
     fn ahead_of_the_old_reader(tx: &Tx) -> bool {
         let json = serde_json::to_string(tx).expect("json");
-        ["\"More\":", "\"SceneState\":", "\"more\":"].iter().any(|key| json.contains(key))
+        ["\"More\":", "\"SceneState\":", "\"more\":"]
+            .iter()
+            .any(|key| json.contains(key))
     }
-
 
     /// The behaviours fill a hero's lists to the record's cap, so an undo meets a record with
     /// no room for what it puts back. Admitted, such undos are logged (skipped, with every
@@ -610,13 +741,33 @@ mod tests {
     fn an_undo_that_no_longer_fits_is_met_and_logged_only_where_admitted() {
         let count = |admit: Admit| -> usize {
             (0..40).fold(0, |n, seed| {
-                let (_, genesis, log) = run_logged(seed, &Config { admit, ..Config::default() }).unwrap_or_else(|f| panic!("{f}"));
+                let (_, genesis, log) = run_logged(
+                    seed,
+                    &Config {
+                        admit,
+                        ..Config::default()
+                    },
+                )
+                .unwrap_or_else(|f| panic!("{f}"));
                 n + unfit_undos(&genesis, &log)
             })
         };
-        assert!(count(Admit::READS) > 0, "no seed met an undo that no longer fits: the behaviours don't reach F4");
-        assert!(count(Admit::DEPLOYED) > 0, "the server as built admits them (`UNFIT_UNDO` is live)");
-        assert_eq!(count(Admit { unfit_undo: mapcro_schema::Status::Ahead, ..Admit::READS }), 0, "a server that refuses them logged one");
+        assert!(
+            count(Admit::READS) > 0,
+            "no seed met an undo that no longer fits: the behaviours don't reach F4"
+        );
+        assert!(
+            count(Admit::DEPLOYED) > 0,
+            "the server as built admits them (`UNFIT_UNDO` is live)"
+        );
+        assert_eq!(
+            count(Admit {
+                unfit_undo: mapcro_schema::Status::Ahead,
+                ..Admit::READS
+            }),
+            0,
+            "a server that refuses them logged one"
+        );
     }
 
     /// What `ahead_of_v10` counts (it reads the stored bytes for `reader-check`'s dump and the
@@ -624,25 +775,132 @@ mod tests {
     /// stroke's colour as a field; nothing else.
     #[test]
     fn ahead_of_v10_finds_each_gated_field_and_nothing_else() {
-        use mapcro_schema::{Callout, FieldValue, Op, OrderKey, Record, RecordId, Scene, Side, TxKind, WorldPos};
-        let tx = |ops: Vec<Op>| Tx { client: mapcro_schema::ClientId(1), cseq: 0, kind: TxKind::Edit, ops };
+        use mapcro_schema::{
+            Callout, FieldValue, Op, OrderKey, Record, RecordId, Scene, Side, TxKind, WorldPos,
+        };
+        let tx = |ops: Vec<Op>| Tx {
+            client: mapcro_schema::ClientId(1),
+            cseq: 0,
+            kind: TxKind::Edit,
+            ops,
+        };
         let id = RecordId(5);
         let name = |n: usize| FieldValue::SceneName("é".repeat(n));
-        let scene = |n: usize| Record::Scene(Scene { name: "é".repeat(n), order: OrderKey::first(), clock: None, source: None, live: false, parent: None });
-        let comment = |side| Record::Callout(Callout { scene: id, pos: WorldPos::default(), text: "x".into(), color: None, side });
-        let (fits, long) = (mapcro_schema::LIMITS.max_name, mapcro_schema::LIMITS.max_name + 1);
+        let scene = |n: usize| {
+            Record::Scene(Scene {
+                name: "é".repeat(n),
+                order: OrderKey::first(),
+                clock: None,
+                source: None,
+                live: false,
+                parent: None,
+            })
+        };
+        let comment = |side| {
+            Record::Callout(Callout {
+                scene: id,
+                pos: WorldPos::default(),
+                text: "x".into(),
+                color: None,
+                side,
+            })
+        };
+        let (fits, long) = (
+            mapcro_schema::LIMITS.max_name,
+            mapcro_schema::LIMITS.max_name + 1,
+        );
         for (what, ops, found) in [
-            ("a name that fits", vec![Op::Set { id, value: name(fits) }], [false, false, false]),
-            ("a long name", vec![Op::Set { id, value: name(long) }], [true, false, false]),
-            ("an undo to a long name", vec![Op::SetIf { id, expect: name(fits), value: name(long) }], [true, false, false]),
-            ("an undo from a long name", vec![Op::SetIf { id, expect: name(long), value: name(fits) }], [true, false, false]),
-            ("an undo between names that fit", vec![Op::SetIf { id, expect: name(fits), value: name(fits) }], [false, false, false]),
-            ("a scene made with a long name", vec![Op::Create { id, record: scene(long) }], [true, false, false]),
-            ("a scene made with a name that fits", vec![Op::Create { id, record: scene(fits) }], [false, false, false]),
-            ("a side", vec![Op::Set { id, value: FieldValue::CalloutSide(Side::Above) }], [false, true, false]),
-            ("a comment made on a side", vec![Op::Create { id, record: comment(Side::Left) }], [false, true, false]),
-            ("a comment made above", vec![Op::Create { id, record: comment(Side::Above) }], [false, false, false]),
-            ("a stroke's colour", vec![Op::Set { id, value: FieldValue::StrokeColor(3) }], [false, false, true]),
+            (
+                "a name that fits",
+                vec![Op::Set {
+                    id,
+                    value: name(fits),
+                }],
+                [false, false, false],
+            ),
+            (
+                "a long name",
+                vec![Op::Set {
+                    id,
+                    value: name(long),
+                }],
+                [true, false, false],
+            ),
+            (
+                "an undo to a long name",
+                vec![Op::SetIf {
+                    id,
+                    expect: name(fits),
+                    value: name(long),
+                }],
+                [true, false, false],
+            ),
+            (
+                "an undo from a long name",
+                vec![Op::SetIf {
+                    id,
+                    expect: name(long),
+                    value: name(fits),
+                }],
+                [true, false, false],
+            ),
+            (
+                "an undo between names that fit",
+                vec![Op::SetIf {
+                    id,
+                    expect: name(fits),
+                    value: name(fits),
+                }],
+                [false, false, false],
+            ),
+            (
+                "a scene made with a long name",
+                vec![Op::Create {
+                    id,
+                    record: scene(long),
+                }],
+                [true, false, false],
+            ),
+            (
+                "a scene made with a name that fits",
+                vec![Op::Create {
+                    id,
+                    record: scene(fits),
+                }],
+                [false, false, false],
+            ),
+            (
+                "a side",
+                vec![Op::Set {
+                    id,
+                    value: FieldValue::CalloutSide(Side::Above),
+                }],
+                [false, true, false],
+            ),
+            (
+                "a comment made on a side",
+                vec![Op::Create {
+                    id,
+                    record: comment(Side::Left),
+                }],
+                [false, true, false],
+            ),
+            (
+                "a comment made above",
+                vec![Op::Create {
+                    id,
+                    record: comment(Side::Above),
+                }],
+                [false, false, false],
+            ),
+            (
+                "a stroke's colour",
+                vec![Op::Set {
+                    id,
+                    value: FieldValue::StrokeColor(3),
+                }],
+                [false, false, true],
+            ),
         ] {
             assert_eq!(ahead_of_v10(&tx(ops)), found, "{what}");
         }
@@ -659,22 +917,43 @@ mod tests {
     fn steps_re_decided_from_the_view_are_logged_and_every_property_holds() {
         let (mut whole, mut decided, mut carried) = (0, 0, 0);
         for seed in 0..40 {
-            let (_, _, log) = run_logged(seed, &Config::default()).unwrap_or_else(|f| panic!("{f}"));
-            for tx in log.iter().filter(|t| !matches!(t.kind, mapcro_schema::TxKind::Edit)) {
+            let (_, _, log) =
+                run_logged(seed, &Config::default()).unwrap_or_else(|f| panic!("{f}"));
+            for tx in log
+                .iter()
+                .filter(|t| !matches!(t.kind, mapcro_schema::TxKind::Edit))
+            {
                 decided += 1;
-                whole += usize::from(tx.ops.iter().any(|o| matches!(o, mapcro_schema::Op::Set { .. })));
+                whole += usize::from(
+                    tx.ops
+                        .iter()
+                        .any(|o| matches!(o, mapcro_schema::Op::Set { .. })),
+                );
                 carried += usize::from(tx.ops.iter().any(|o| matches!(o, mapcro_schema::Op::SetIf { expect, value, .. } if expect == value)));
             }
         }
-        assert!(whole > 0, "no undo or redo was written whole ({decided} logged)");
-        assert!(carried > 0, "no carried assertion was sent by a plain undo or redo");
+        assert!(
+            whole > 0,
+            "no undo or redo was written whole ({decided} logged)"
+        );
+        assert!(
+            carried > 0,
+            "no carried assertion was sent by a plain undo or redo"
+        );
     }
 
     #[test]
     fn the_gated_typed_fields_are_written_when_admitted_and_never_logged_while_ahead() {
         let count = |admit: Admit| -> [usize; 3] {
             (0..12).fold([0; 3], |mut n, seed| {
-                let (_, _, log) = run_logged(seed, &Config { admit, ..Config::default() }).unwrap_or_else(|f| panic!("{f}"));
+                let (_, _, log) = run_logged(
+                    seed,
+                    &Config {
+                        admit,
+                        ..Config::default()
+                    },
+                )
+                .unwrap_or_else(|f| panic!("{f}"));
                 for tx in &log {
                     for (total, hit) in n.iter_mut().zip(ahead_of_v10(tx)) {
                         *total += usize::from(hit);
@@ -684,21 +963,49 @@ mod tests {
             })
         };
         let written = count(Admit::READS);
-        assert!(written.iter().all(|n| *n >= 3), "the behaviours write each gated field when it is admitted: {written:?}");
+        assert!(
+            written.iter().all(|n| *n >= 3),
+            "the behaviours write each gated field when it is admitted: {written:?}"
+        );
         // Rarer: someone's last edit was one of them, and they undid it. The first seed that
         // does is enough.
         let undone = (0..300).any(|seed| {
-            let (_, _, log) = run_logged(seed, &Config { admit: Admit::READS, ..Config::default() }).unwrap_or_else(|f| panic!("{f}"));
-            log.iter().any(|tx| matches!(tx.kind, mapcro_schema::TxKind::Undo { .. }) && ahead_of_v10(tx).iter().any(|hit| *hit))
+            let (_, _, log) = run_logged(
+                seed,
+                &Config {
+                    admit: Admit::READS,
+                    ..Config::default()
+                },
+            )
+            .unwrap_or_else(|f| panic!("{f}"));
+            log.iter().any(|tx| {
+                matches!(tx.kind, mapcro_schema::TxKind::Undo { .. })
+                    && ahead_of_v10(tx).iter().any(|hit| *hit)
+            })
         });
         assert!(undone, "no seed undid a write of a gated field");
         let logged = count(Admit::DEPLOYED);
-        let statuses = [mapcro_schema::LONG_SCENE_NAME, mapcro_schema::CALLOUT_SIDE, mapcro_schema::STROKE_COLOR];
-        for ((field, logged), status) in ["a long scene name", "a comment's side", "a stroke's colour"].iter().zip(logged).zip(statuses) {
+        let statuses = [
+            mapcro_schema::LONG_SCENE_NAME,
+            mapcro_schema::CALLOUT_SIDE,
+            mapcro_schema::STROKE_COLOR,
+        ];
+        for ((field, logged), status) in
+            ["a long scene name", "a comment's side", "a stroke's colour"]
+                .iter()
+                .zip(logged)
+                .zip(statuses)
+        {
             if status == mapcro_schema::Status::Ahead {
-                assert_eq!(logged, 0, "{field} is ahead, and the server as built logged it");
+                assert_eq!(
+                    logged, 0,
+                    "{field} is ahead, and the server as built logged it"
+                );
             } else {
-                assert!(logged > 0, "{field} is live, and the server as built logged none");
+                assert!(
+                    logged > 0,
+                    "{field} is live, and the server as built logged none"
+                );
             }
         }
         assert_eq!(count(Admit::AHEAD), [0; 3]);
@@ -710,9 +1017,21 @@ mod tests {
     /// storage, or the client restarts at 0 after a server restart (seed 0x29 found it).
     #[test]
     fn a_client_whose_every_write_was_refused_keeps_its_place_across_a_restart() {
-        let reader = Admit { row: |_| mapcro_schema::Status::Ahead, scene_state: mapcro_schema::Status::Ahead, unfit_undo: mapcro_schema::Status::Ahead, ..Admit::AHEAD };
+        let reader = Admit {
+            row: |_| mapcro_schema::Status::Ahead,
+            scene_state: mapcro_schema::Status::Ahead,
+            unfit_undo: mapcro_schema::Status::Ahead,
+            ..Admit::AHEAD
+        };
         for seed in 0..60 {
-            run(seed, &Config { admit: reader, ..Config::default() }).unwrap_or_else(|f| panic!("{f}"));
+            run(
+                seed,
+                &Config {
+                    admit: reader,
+                    ..Config::default()
+                },
+            )
+            .unwrap_or_else(|f| panic!("{f}"));
         }
     }
 
@@ -724,21 +1043,39 @@ mod tests {
     fn the_server_as_built_logs_nothing_a_rollback_could_not_load() {
         let seeds = 0..12;
         let run_with = |admit: Admit| -> (usize, usize) {
-            let config = Config { admit, ..Config::default() };
+            let config = Config {
+                admit,
+                ..Config::default()
+            };
             seeds.clone().fold((0, 0), |(ahead, rejected), seed| {
                 let (stats, _, log) = run_logged(seed, &config).unwrap_or_else(|f| panic!("{f}"));
-                (ahead + log.iter().filter(|tx| ahead_of_the_old_reader(tx)).count(), rejected + stats.rejected)
+                (
+                    ahead + log.iter().filter(|tx| ahead_of_the_old_reader(tx)).count(),
+                    rejected + stats.rejected,
+                )
             })
         };
         let (written, rejected_when_admitted) = run_with(Admit::READS);
-        assert!(written > 100, "the behaviours write registry values when they are admitted: {written}");
-        let ahead = mapcro_schema::RowId::all().any(|r| r.row().status == mapcro_schema::Status::Ahead);
+        assert!(
+            written > 100,
+            "the behaviours write registry values when they are admitted: {written}"
+        );
+        let ahead =
+            mapcro_schema::RowId::all().any(|r| r.row().status == mapcro_schema::Status::Ahead);
         let (logged, rejected) = run_with(Admit::DEPLOYED);
         if ahead {
-            assert!(rejected > rejected_when_admitted, "{rejected} against {rejected_when_admitted}");
+            assert!(
+                rejected > rejected_when_admitted,
+                "{rejected} against {rejected_when_admitted}"
+            );
         }
-        if mapcro_schema::RowId::all().all(|r| r.row().status == mapcro_schema::Status::Ahead) && mapcro_schema::SCENE_STATE == mapcro_schema::Status::Ahead {
-            assert_eq!(logged, 0, "with every row and SceneState ahead, none is logged");
+        if mapcro_schema::RowId::all().all(|r| r.row().status == mapcro_schema::Status::Ahead)
+            && mapcro_schema::SCENE_STATE == mapcro_schema::Status::Ahead
+        {
+            assert_eq!(
+                logged, 0,
+                "with every row and SceneState ahead, none is logged"
+            );
         }
     }
 }

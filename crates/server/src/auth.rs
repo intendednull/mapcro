@@ -194,7 +194,11 @@ pub async fn resolve(
             Ok(Access {
                 role,
                 link_hash: g.link_hash,
-                via: Some(Via { session_hash, session: session.clone(), session_role: s.role }),
+                via: Some(Via {
+                    session_hash,
+                    session: session.clone(),
+                    session_role: s.role,
+                }),
                 kind: RoomKind::Board,
             })
         }

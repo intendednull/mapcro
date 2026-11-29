@@ -194,7 +194,9 @@ pub fn tips(abilities: &Value, names: &BTreeMap<String, String>) -> BTreeMap<u32
 
 /// Every tooltip record's [`Values`]; `records` is `(name, definition)` (the install's vdata, or a
 /// boon-data snapshot's `records[].definition`).
-pub fn values<'a>(records: impl IntoIterator<Item = (&'a str, &'a Value)>) -> BTreeMap<u32, Values> {
+pub fn values<'a>(
+    records: impl IntoIterator<Item = (&'a str, &'a Value)>,
+) -> BTreeMap<u32, Values> {
     let mut out = BTreeMap::new();
     for (name, d) in records {
         if d.get("_not_pickable").is_some() || !wants_tip(d) {
@@ -215,7 +217,12 @@ pub fn values<'a>(records: impl IntoIterator<Item = (&'a str, &'a Value)>) -> BT
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter_map(|b| Some((b["m_strPropertyName"].as_str()?.to_owned(), number(&b["m_strBonus"])?)))
+                    .filter_map(|b| {
+                        Some((
+                            b["m_strPropertyName"].as_str()?.to_owned(),
+                            number(&b["m_strBonus"])?,
+                        ))
+                    })
                     .collect()
             })
             .collect();
@@ -261,7 +268,10 @@ pub fn overlay(
         let mut changed = false;
         for i in 0..tiers {
             let empty = BTreeMap::new();
-            let (bt, pt) = (b.upgrades.get(i).unwrap_or(&empty), p.upgrades.get(i).unwrap_or(&empty));
+            let (bt, pt) = (
+                b.upgrades.get(i).unwrap_or(&empty),
+                p.upgrades.get(i).unwrap_or(&empty),
+            );
             let mut tier = BTreeMap::new();
             for key in bt.keys().chain(pt.keys()).collect::<BTreeSet<_>>() {
                 let new = pt.get(key).map_or("0", String::as_str);
@@ -298,9 +308,18 @@ fn shown_props(tip: &Tip) -> BTreeSet<String> {
     for u in &tip.upgrades {
         text(&u.text);
     }
-    let aliased: Vec<String> = keys.iter().filter_map(|k| tip.aliases.get(k).cloned()).collect();
+    let aliased: Vec<String> = keys
+        .iter()
+        .filter_map(|k| tip.aliases.get(k).cloned())
+        .collect();
     keys.extend(aliased);
-    for p in tip.header.iter().chain(tip.sections.iter().flat_map(|s| s.cooldown.iter().chain(s.blocks.iter().flat_map(|b| b.important.iter().chain(&b.basic))))) {
+    for p in tip.header.iter().chain(tip.sections.iter().flat_map(|s| {
+        s.cooldown.iter().chain(
+            s.blocks
+                .iter()
+                .flat_map(|b| b.important.iter().chain(&b.basic)),
+        )
+    })) {
         keys.insert(p.key.clone());
     }
     keys
@@ -327,14 +346,20 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
     let prop = |key: &str| property(key, &props[key], names);
     let loc = |key: &str| {
         let key = key.trim().trim_start_matches('#');
-        (!key.is_empty()).then(|| names.get(&key.to_ascii_lowercase()).cloned()).flatten()
+        (!key.is_empty())
+            .then(|| names.get(&key.to_ascii_lowercase()).cloned())
+            .flatten()
     };
     let item = d["m_eAbilityType"] == "EAbilityType_Item";
     let mut sections = Vec::new();
     let mut header = Vec::new();
 
     if item {
-        for s in d["m_vecTooltipSectionInfo"].as_array().into_iter().flatten() {
+        for s in d["m_vecTooltipSectionInfo"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             let kind = match s["m_eAbilitySectionType"].as_str() {
                 Some("EArea_Innate") => "innate",
                 Some("EArea_Passive") => "passive",
@@ -350,7 +375,9 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
                     .collect();
                 if kind != "innate"
                     && cooldown.is_none()
-                    && let Some(i) = basic.iter().position(|p| matches!(p.key.as_str(), "AbilityCooldown" | "ProcCooldown"))
+                    && let Some(i) = basic
+                        .iter()
+                        .position(|p| matches!(p.key.as_str(), "AbilityCooldown" | "ProcCooldown"))
                 {
                     cooldown = Some(basic.remove(i));
                 }
@@ -366,13 +393,21 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
                     requires: None,
                 });
             }
-            sections.push(Section { kind, cooldown, blocks });
+            sections.push(Section {
+                kind,
+                cooldown,
+                blocks,
+            });
         }
     } else {
         let details = &d["m_AbilityTooltipDetails"];
         header.extend(prop("AbilityCooldown"));
         header.extend(strings(&details["m_vecAdditionalHeaderProperties"]).filter_map(&prop));
-        for s in details["m_vecAbilityInfoSections"].as_array().into_iter().flatten() {
+        for s in details["m_vecAbilityInfoSections"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             let important = s["m_vecAbilityPropertiesBlock"]
                 .as_array()
                 .into_iter()
@@ -386,15 +421,31 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
                 blocks: vec![Block {
                     text: s["m_strLocString"].as_str().and_then(loc),
                     important,
-                    basic: strings(&s["m_vecBasicProperties"]).filter_map(&prop).collect(),
-                    requires: s["m_strAbilityPropertyUpgradeRequired"].as_str().filter(|r| !r.is_empty()).map(str::to_owned),
+                    basic: strings(&s["m_vecBasicProperties"])
+                        .filter_map(&prop)
+                        .collect(),
+                    requires: s["m_strAbilityPropertyUpgradeRequired"]
+                        .as_str()
+                        .filter(|r| !r.is_empty())
+                        .map(str::to_owned),
                 }],
             });
         }
     }
     // A record with no section of its own: its plain description, as the shop shows it.
-    if sections.iter().all(|s| s.blocks.iter().all(|b| b.text.is_none())) && let Some(text) = loc(&format!("{name}_desc")) {
-        sections.push(Section { kind: "info", cooldown: None, blocks: vec![Block { text: Some(text), ..Block::default() }] });
+    if sections
+        .iter()
+        .all(|s| s.blocks.iter().all(|b| b.text.is_none()))
+        && let Some(text) = loc(&format!("{name}_desc"))
+    {
+        sections.push(Section {
+            kind: "info",
+            cooldown: None,
+            blocks: vec![Block {
+                text: Some(text),
+                ..Block::default()
+            }],
+        });
     }
 
     let upgrades = d["m_vecAbilityUpgrades"]
@@ -415,7 +466,9 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
                 .into_iter()
                 .flatten()
                 .filter_map(|b| {
-                    let kind = b["m_eUpgradeType"].as_str().filter(|k| *k != "EAddToBase")?;
+                    let kind = b["m_eUpgradeType"]
+                        .as_str()
+                        .filter(|k| *k != "EAddToBase")?;
                     Some((b["m_strPropertyName"].as_str()?.to_owned(), kind.to_owned()))
                 })
                 .collect(),
@@ -425,12 +478,26 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
         .as_object()
         .into_iter()
         .flatten()
-        .filter_map(|(k, p)| Some((p["m_strLocTokenOverride"].as_str().filter(|o| !o.is_empty() && o != k)?.to_owned(), k.clone())))
+        .filter_map(|(k, p)| {
+            Some((
+                p["m_strLocTokenOverride"]
+                    .as_str()
+                    .filter(|o| !o.is_empty() && o != k)?
+                    .to_owned(),
+                k.clone(),
+            ))
+        })
         .collect();
     let upgrades = if item { Vec::new() } else { upgrades };
     let existing: BTreeSet<&str> = header
         .iter()
-        .chain(sections.iter().flat_map(|s| s.cooldown.iter().chain(s.blocks.iter().flat_map(|b| b.important.iter().chain(&b.basic)))))
+        .chain(sections.iter().flat_map(|s| {
+            s.cooldown.iter().chain(
+                s.blocks
+                    .iter()
+                    .flat_map(|b| b.important.iter().chain(&b.basic)),
+            )
+        }))
         .map(|p| p.key.as_str())
         .collect();
     let mut upgrade_props = BTreeMap::new();
@@ -445,7 +512,14 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
         }
     }
     let stack_label = d["m_sCustomStackLabel"].as_str().and_then(loc);
-    Tip { header, sections, upgrades, upgrade_props, aliases, stack_label }
+    Tip {
+        header,
+        sections,
+        upgrades,
+        upgrade_props,
+        aliases,
+        stack_label,
+    }
 }
 
 /// `values` cut to what `tip` shows or substitutes (the rest of `m_mapAbilityProperties` is
@@ -453,7 +527,12 @@ fn tip(name: &str, d: &Value, names: &BTreeMap<String, String>) -> Tip {
 pub fn trim(tip: &Tip, values: &Values) -> Values {
     let shown = shown_props(tip);
     Values {
-        props: values.props.iter().filter(|(k, _)| shown.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        props: values
+            .props
+            .iter()
+            .filter(|(k, _)| shown.contains(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
         upgrades: values.upgrades.clone(),
     }
 }
@@ -468,8 +547,15 @@ fn property(key: &str, p: &Value, names: &BTreeMap<String, String>) -> Option<Pr
     if !p.is_object() || p["m_bIsHidden"] == true {
         return None;
     }
-    let token = p["m_strLocTokenOverride"].as_str().filter(|s| !s.is_empty()).unwrap_or(key);
-    let text = |suffix: &str| names.get(&format!("{token}_{suffix}").to_ascii_lowercase()).map(|s| s.trim().to_owned());
+    let token = p["m_strLocTokenOverride"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(key);
+    let text = |suffix: &str| {
+        names
+            .get(&format!("{token}_{suffix}").to_ascii_lowercase())
+            .map(|s| s.trim().to_owned())
+    };
     let label = text("label").filter(|s| !s.is_empty())?;
     let scale = &p["m_subclassScaleFunction"];
     Some(Prop {
@@ -481,8 +567,18 @@ fn property(key: &str, p: &Value, names: &BTreeMap<String, String>) -> Option<Pr
         scale: scale["m_flStatScale"]
             .as_f64()
             .filter(|f| *f != 0.0)
-            .map(|f| (scale["m_eSpecificStatScaleType"].as_str().unwrap_or("").to_owned(), f)),
-        conditional: p["m_eStatsUsageFlags"].as_str().is_some_and(|f| f.contains("ConditionallyApplied")),
+            .map(|f| {
+                (
+                    scale["m_eSpecificStatScaleType"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_owned(),
+                    f,
+                )
+            }),
+        conditional: p["m_eStatsUsageFlags"]
+            .as_str()
+            .is_some_and(|f| f.contains("ConditionallyApplied")),
         negative: p["m_bIsNegativeAttribute"] == true,
     })
 }
@@ -494,7 +590,11 @@ fn upgrade_property(key: &str, p: &Value, names: &BTreeMap<String, String>) -> O
     if p.is_object() {
         return property(key, p, names);
     }
-    let text = |suffix: &str| names.get(&format!("{key}_{suffix}").to_ascii_lowercase()).map(|s| s.trim().to_owned());
+    let text = |suffix: &str| {
+        names
+            .get(&format!("{key}_{suffix}").to_ascii_lowercase())
+            .map(|s| s.trim().to_owned())
+    };
     let label = text("label").filter(|s| !s.is_empty())?;
     Some(Prop {
         key: key.to_owned(),
@@ -518,7 +618,9 @@ pub fn number(v: &Value) -> Option<String> {
             let s = s.trim();
             let end = s
                 .char_indices()
-                .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+'))))
+                .find(|&(i, c)| {
+                    !(c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+')))
+                })
                 .map_or(s.len(), |(i, _)| i);
             match s[..end].parse::<f64>() {
                 Ok(n) => n,
@@ -530,15 +632,23 @@ pub fn number(v: &Value) -> Option<String> {
     };
     let s = format!("{:.2}", (n * 100.0).round() / 100.0);
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    Some(if s == "-0" { "0".to_owned() } else { s.to_owned() })
+    Some(if s == "-0" {
+        "0".to_owned()
+    } else {
+        s.to_owned()
+    })
 }
 
 /// The `@define name: value;` palette of a vcss text (`citadel_base_styles.vcss`).
 pub fn defines(css: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for part in css.split("@define").skip(1) {
-        let Some((name, rest)) = part.split_once(':') else { continue };
-        let Some((value, _)) = rest.split_once(';') else { continue };
+        let Some((name, rest)) = part.split_once(':') else {
+            continue;
+        };
+        let Some((value, _)) = rest.split_once(';') else {
+            continue;
+        };
         out.insert(name.trim().to_owned(), value.trim().to_owned());
     }
     out
@@ -549,7 +659,9 @@ pub fn defines(css: &str) -> BTreeMap<String, String> {
 pub fn colour(raw: &str, palette: &BTreeMap<String, String>) -> Option<String> {
     let raw = raw.trim();
     let (name, alpha) = match raw.split_once('&') {
-        Some((n, a)) if a.len() == 2 && a.bytes().all(|b| b.is_ascii_hexdigit()) => (n.trim(), Some(a)),
+        Some((n, a)) if a.len() == 2 && a.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            (n.trim(), Some(a))
+        }
         _ => (raw, None),
     };
     let base = if name.starts_with('#') {
@@ -573,29 +685,51 @@ pub fn colour(raw: &str, palette: &BTreeMap<String, String>) -> Option<String> {
     if !hex.bytes().all(|b| b.is_ascii_hexdigit()) || !matches!(hex.len(), 3 | 6 | 8) {
         return None;
     }
-    let hex = if hex.len() == 3 { hex.chars().flat_map(|c| [c, c]).collect() } else { hex.to_owned() };
-    Some(format!("#{}{}", hex.to_ascii_uppercase(), alpha.map(str::to_ascii_uppercase).unwrap_or_default()))
+    let hex = if hex.len() == 3 {
+        hex.chars().flat_map(|c| [c, c]).collect()
+    } else {
+        hex.to_owned()
+    };
+    Some(format!(
+        "#{}{}",
+        hex.to_ascii_uppercase(),
+        alpha.map(str::to_ascii_uppercase).unwrap_or_default()
+    ))
 }
 
 /// What a vcss text says for the selectors `pick` accepts: `pick(selector)` returns the name to
 /// file the rule under (`healing` for `.prop_healing .ImportantStatImage`). Later rules override
 /// earlier ones property by property, as CSS does.
-pub fn icon_rules(css: &str, palette: &BTreeMap<String, String>, pick: impl Fn(&str) -> Option<String>) -> BTreeMap<String, IconRule> {
+pub fn icon_rules(
+    css: &str,
+    palette: &BTreeMap<String, String>,
+    pick: impl Fn(&str) -> Option<String>,
+) -> BTreeMap<String, IconRule> {
     let mut out: BTreeMap<String, IconRule> = BTreeMap::new();
     for rule in css.split('}') {
-        let Some((selectors, body)) = rule.rsplit_once('{') else { continue };
-        let names: Vec<String> = selectors.split(',').filter_map(|s| pick(s.trim())).collect();
+        let Some((selectors, body)) = rule.rsplit_once('{') else {
+            continue;
+        };
+        let names: Vec<String> = selectors
+            .split(',')
+            .filter_map(|s| pick(s.trim()))
+            .collect();
         if names.is_empty() {
             continue;
         }
         for decl in body.split(';') {
-            let Some((prop, value)) = decl.split_once(':') else { continue };
+            let Some((prop, value)) = decl.split_once(':') else {
+                continue;
+            };
             let (prop, value) = (prop.trim(), value.trim());
             for name in &names {
                 let r = out.entry(name.clone()).or_default();
                 match prop {
                     "background-image" => {
-                        if let Some(path) = value.strip_prefix("url(\"s2r://").and_then(|v| v.strip_suffix("\")")) {
+                        if let Some(path) = value
+                            .strip_prefix("url(\"s2r://")
+                            .and_then(|v| v.strip_suffix("\")"))
+                        {
                             r.image = Some(path.to_owned());
                         }
                     }
@@ -615,13 +749,17 @@ pub fn prop_class(selector: &str) -> Option<String> {
     let rest = selector.strip_prefix(".prop_")?;
     let class = rest.split(['.', ' ', '#']).next()?;
     let tail = &rest[class.len()..];
-    (!class.is_empty() && matches!(tail, ".AbilityPropertyIcon" | " .ImportantStatImage")).then(|| class.to_owned())
+    (!class.is_empty() && matches!(tail, ".AbilityPropertyIcon" | " .ImportantStatImage"))
+        .then(|| class.to_owned())
 }
 
 /// `citadel_base_styles.vcss`'s `.InlineAttributeIcon.<Name>` (the icon) and
 /// `.InlineAttributeName.<Name>` (the word's colour), filed as `icon:<Name>` and `name:<Name>`.
 pub fn inline_class(selector: &str) -> Option<String> {
-    for (prefix, tag) in [(".InlineAttributeIcon.", "icon"), (".InlineAttributeName.", "name")] {
+    for (prefix, tag) in [
+        (".InlineAttributeIcon.", "icon"),
+        (".InlineAttributeName.", "name"),
+    ] {
         if let Some(name) = selector.strip_prefix(prefix)
             && !name.is_empty()
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -636,10 +774,14 @@ pub fn inline_class(selector: &str) -> Option<String> {
 /// a texture or SVG under `panorama/images/`.
 pub fn image_entry(path: &str) -> Option<String> {
     let path = path.strip_prefix("panorama/images/")?;
-    if path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains('\\')) {
+    if path
+        .split('/')
+        .any(|p| p.is_empty() || p == "." || p == ".." || p.contains('\\'))
+    {
         return None;
     }
-    (path.ends_with(".vtex") || path.ends_with(".vsvg")).then(|| format!("panorama/images/{path}_c"))
+    (path.ends_with(".vtex") || path.ends_with(".vsvg"))
+        .then(|| format!("panorama/images/{path}_c"))
 }
 
 #[cfg(test)]
@@ -649,7 +791,10 @@ mod tests {
 
     fn names() -> BTreeMap<String, String> {
         [
-            ("upgrade_test_desc", "Gain <span class=\"highlight\">Spirit Power</span>."),
+            (
+                "upgrade_test_desc",
+                "Gain <span class=\"highlight\">Spirit Power</span>.",
+            ),
             ("TechPower_label", "Spirit Power"),
             ("TechPower_prefix", "{s:sign}"),
             ("BonusSpirit_label", "Spirit Power"),
@@ -659,7 +804,10 @@ mod tests {
             ("AbilityDuration_postfix", "s"),
             ("TechResist_label", "Spirit Resist"),
             ("TechResist_postfix", "%"),
-            ("ability_test_desc", "Deals {g:citadel_inline_attribute:'SpiritDamage'}."),
+            (
+                "ability_test_desc",
+                "Deals {g:citadel_inline_attribute:'SpiritDamage'}.",
+            ),
             ("ability_test_t1_desc", "+{s:MaxStacks} Max Marks"),
             ("DMarkMaxMarks_label", "Max Marks"),
             ("ProcDamageBase_label", "Base Damage"),
@@ -713,43 +861,86 @@ mod tests {
     fn an_items_sections_follow_its_tooltip_section_info() {
         let t = tip("upgrade_test", &item(), &names());
         assert!(t.header.is_empty() && t.upgrades.is_empty());
-        let [innate, active] = &t.sections[..] else { panic!("{:?}", t.sections) };
+        let [innate, active] = &t.sections[..] else {
+            panic!("{:?}", t.sections)
+        };
         assert_eq!(innate.kind, "innate");
         // Unlabelled and hidden properties aren't shown; the order is the game's.
-        let keys: Vec<&str> = innate.blocks[0].basic.iter().map(|p| p.key.as_str()).collect();
+        let keys: Vec<&str> = innate.blocks[0]
+            .basic
+            .iter()
+            .map(|p| p.key.as_str())
+            .collect();
         assert_eq!(keys, ["TechResist", "TechPower"]);
         assert_eq!(innate.blocks[0].basic[0].postfix, "%");
         assert_eq!(innate.blocks[0].basic[1].prefix, "{s:sign}");
         assert_eq!(innate.blocks[0].basic[1].css, "tech_damage");
         assert_eq!(active.kind, "active");
         // The section's cooldown row goes to its header.
-        assert_eq!(active.cooldown.as_ref().map(|p| p.key.as_str()), Some("AbilityCooldown"));
-        assert_eq!(active.blocks[0].basic.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), ["AbilityDuration"]);
-        assert_eq!(active.blocks[0].text.as_deref(), Some("Gain <span class=\"highlight\">Spirit Power</span>."));
+        assert_eq!(
+            active.cooldown.as_ref().map(|p| p.key.as_str()),
+            Some("AbilityCooldown")
+        );
+        assert_eq!(
+            active.blocks[0]
+                .basic
+                .iter()
+                .map(|p| p.key.as_str())
+                .collect::<Vec<_>>(),
+            ["AbilityDuration"]
+        );
+        assert_eq!(
+            active.blocks[0].text.as_deref(),
+            Some("Gain <span class=\"highlight\">Spirit Power</span>.")
+        );
         assert!(active.blocks[0].important[0].conditional);
     }
 
     #[test]
     fn an_ability_has_its_header_sections_and_upgrade_tiers() {
         let t = tip("ability_test", &ability(), &names());
-        assert_eq!(t.header.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), ["AbilityCooldown"]);
+        assert_eq!(
+            t.header.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(),
+            ["AbilityCooldown"]
+        );
         let important = &t.sections[0].blocks[0].important;
         assert_eq!(important[0].scale, Some(("ETechPower".to_owned(), 0.35)));
         // m_strLocTokenOverride names the label.
         assert_eq!(important[1].label, "Max Marks");
-        assert_eq!(t.sections[1].blocks[0].requires.as_deref(), Some("MaxStacks"));
+        assert_eq!(
+            t.sections[1].blocks[0].requires.as_deref(),
+            Some("MaxStacks")
+        );
         assert_eq!(t.upgrades.len(), 2);
-        assert_eq!(t.upgrades[0].text.as_deref(), Some("+{s:MaxStacks} Max Marks"));
-        assert_eq!(t.upgrades[1].props, ["AbilityCooldown", "ProcDamageBase", "MaxStacks"]);
+        assert_eq!(
+            t.upgrades[0].text.as_deref(),
+            Some("+{s:MaxStacks} Max Marks")
+        );
+        assert_eq!(
+            t.upgrades[1].props,
+            ["AbilityCooldown", "ProcDamageBase", "MaxStacks"]
+        );
         // Only a bonus that isn't added to the base carries its kind.
-        assert_eq!(t.upgrades[1].kinds, BTreeMap::from([("ProcDamageBase".to_owned(), "EAddToScale".to_owned())]));
+        assert_eq!(
+            t.upgrades[1].kinds,
+            BTreeMap::from([("ProcDamageBase".to_owned(), "EAddToScale".to_owned())])
+        );
         assert_eq!(t.upgrades[1].text, None);
-        assert_eq!(t.aliases, BTreeMap::from([("DMarkMaxMarks".to_owned(), "MaxStacks".to_owned())]));
+        assert_eq!(
+            t.aliases,
+            BTreeMap::from([("DMarkMaxMarks".to_owned(), "MaxStacks".to_owned())])
+        );
         // Trimmed values keep what the tip shows, the aliased property included.
         let mut d = ability();
         d["m_mapAbilityProperties"]["Internal"] = json!({"m_strValue": "9"});
-        let v = trim(&t, &values([("ability_test", &d)])[&crate::token("ability_test")]);
-        assert_eq!(v.props.keys().map(String::as_str).collect::<Vec<_>>(), ["AbilityCooldown", "MaxStacks", "ProcDamageBase"]);
+        let v = trim(
+            &t,
+            &values([("ability_test", &d)])[&crate::token("ability_test")],
+        );
+        assert_eq!(
+            v.props.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["AbilityCooldown", "MaxStacks", "ProcDamageBase"]
+        );
         assert_eq!(v.upgrades.len(), 2);
     }
 
@@ -757,10 +948,16 @@ mod tests {
     fn a_tip_carries_the_words_for_the_stacks_held_on_it() {
         let mut a = ability();
         a["m_sCustomStackLabel"] = json!("#nurse_leech_pickups_stacklabel");
-        assert_eq!(tip("ability_test", &a, &names()).stack_label.as_deref(), Some("Leeches Collected:"));
+        assert_eq!(
+            tip("ability_test", &a, &names()).stack_label.as_deref(),
+            Some("Leeches Collected:")
+        );
         let mut i = item();
         i["m_sCustomStackLabel"] = json!("#CurrentStacks_label");
-        assert_eq!(tip("upgrade_test", &i, &names()).stack_label.as_deref(), Some("Current Stacks:"));
+        assert_eq!(
+            tip("upgrade_test", &i, &names()).stack_label.as_deref(),
+            Some("Current Stacks:")
+        );
         // None set, or a key with no words: no label.
         assert_eq!(tip("ability_test", &ability(), &names()).stack_label, None);
         a["m_sCustomStackLabel"] = json!("#no_such_label");
@@ -794,7 +991,10 @@ mod tests {
         older["m_vecAbilityUpgrades"][0]["m_vecPropertyUpgrades"][0]["m_strBonus"] = json!("2");
         let patch = values([("ability_test", &older)]);
         let o = overlay(&tips, &base, &patch);
-        assert_eq!(o[&id].props, BTreeMap::from([("ProcDamageBase".to_owned(), "9".to_owned())]));
+        assert_eq!(
+            o[&id].props,
+            BTreeMap::from([("ProcDamageBase".to_owned(), "9".to_owned())])
+        );
         assert_eq!(o[&id].upgrades.len(), 2);
         assert_eq!(o[&id].upgrades[0]["MaxStacks"], "2");
         assert!(o[&id].upgrades[1].is_empty());
@@ -807,15 +1007,34 @@ mod tests {
         let d = json!({"m_eAbilityType": "EAbilityType_Ultimate", "m_mapAbilityProperties": {}});
         let t = tip("ability_test", &d, &names());
         assert_eq!(t.sections.len(), 1);
-        assert_eq!(t.sections[0].blocks[0].text.as_deref(), Some("Deals {g:citadel_inline_attribute:'SpiritDamage'}."));
+        assert_eq!(
+            t.sections[0].blocks[0].text.as_deref(),
+            Some("Deals {g:citadel_inline_attribute:'SpiritDamage'}.")
+        );
         // Weapons, melee and innates get no tip.
-        assert!(tips(&json!({"w": {"m_eAbilityType": "EAbilityType_Weapon"}, "a": d}), &names()).contains_key(&crate::token("a")));
-        assert_eq!(tips(&json!({"w": {"m_eAbilityType": "EAbilityType_Weapon"}}), &names()).len(), 0);
+        assert!(
+            tips(
+                &json!({"w": {"m_eAbilityType": "EAbilityType_Weapon"}, "a": d}),
+                &names()
+            )
+            .contains_key(&crate::token("a"))
+        );
+        assert_eq!(
+            tips(
+                &json!({"w": {"m_eAbilityType": "EAbilityType_Weapon"}}),
+                &names()
+            )
+            .len(),
+            0
+        );
     }
 
     #[test]
     fn substitutions_name_properties_not_the_sign() {
-        assert_eq!(substitutions("<span>{s:A}%</span> and {s:sign}{s:B_c}s {s:"), ["A", "B_c"]);
+        assert_eq!(
+            substitutions("<span>{s:A}%</span> and {s:sign}{s:B_c}s {s:"),
+            ["A", "B_c"]
+        );
     }
 
     #[test]
@@ -828,12 +1047,25 @@ mod tests {
             .InlineAttributeName.Spirit{color: #e1a0ff;}";
         let props = icon_rules(css, &palette, prop_class);
         assert_eq!(props.len(), 2);
-        assert_eq!(props["healing"].image.as_deref(), Some("panorama/images/icons/properties/heal.vsvg"));
+        assert_eq!(
+            props["healing"].image.as_deref(),
+            Some("panorama/images/icons/properties/heal.vsvg")
+        );
         assert_eq!(props["healing"].wash.as_deref(), Some("#00FF99"));
-        assert_eq!(props["health"].image.as_deref(), Some("panorama/images/a_psd.vtex"));
-        assert_eq!(props["health"].wash.as_deref(), Some("#00FF9980"), "the later rule wins");
+        assert_eq!(
+            props["health"].image.as_deref(),
+            Some("panorama/images/a_psd.vtex")
+        );
+        assert_eq!(
+            props["health"].wash.as_deref(),
+            Some("#00FF9980"),
+            "the later rule wins"
+        );
         let inline = icon_rules(css, &palette, inline_class);
-        assert_eq!(inline["icon:SpiritDamage"].image.as_deref(), Some("panorama/images/b.vsvg"));
+        assert_eq!(
+            inline["icon:SpiritDamage"].image.as_deref(),
+            Some("panorama/images/b.vsvg")
+        );
         assert_eq!(inline["name:Spirit"].color.as_deref(), Some("#E1A0FF"));
         assert_eq!(colour("none", &palette), None);
         assert_eq!(colour("#abc", &palette).as_deref(), Some("#AABBCC"));
@@ -843,8 +1075,14 @@ mod tests {
 
     #[test]
     fn image_paths_become_vpk_entries_under_panorama_images_only() {
-        assert_eq!(image_entry("panorama/images/icons/properties/heal.vsvg").as_deref(), Some("panorama/images/icons/properties/heal.vsvg_c"));
-        assert_eq!(image_entry("panorama/images/upgrades/property_cast_psd.vtex").as_deref(), Some("panorama/images/upgrades/property_cast_psd.vtex_c"));
+        assert_eq!(
+            image_entry("panorama/images/icons/properties/heal.vsvg").as_deref(),
+            Some("panorama/images/icons/properties/heal.vsvg_c")
+        );
+        assert_eq!(
+            image_entry("panorama/images/upgrades/property_cast_psd.vtex").as_deref(),
+            Some("panorama/images/upgrades/property_cast_psd.vtex_c")
+        );
         assert_eq!(image_entry("panorama/images/../scripts/x.vtex"), None);
         assert_eq!(image_entry("panorama/layout/x.vtex"), None);
         assert_eq!(image_entry("panorama/images/x.png"), None);
@@ -861,9 +1099,12 @@ mod tests {
         n.insert("inheritedonly_label".to_owned(), "Inherited".to_owned());
         n.insert("inheritedonly_postfix".to_owned(), "m".to_owned());
         let mut a = ability();
-        a["m_mapAbilityProperties"]["AbilityCharges"] = json!({"m_strValue": "0", "m_strCSSClass": "charges"});
-        a["m_mapAbilityProperties"]["AbilityDuration"] = json!({"m_strValue": "5", "m_strCSSClass": "duration"});
-        a["m_mapAbilityProperties"]["CustomBonus"] = json!({"m_strValue": "0", "m_strLocTokenOverride": "OverrideToken"});
+        a["m_mapAbilityProperties"]["AbilityCharges"] =
+            json!({"m_strValue": "0", "m_strCSSClass": "charges"});
+        a["m_mapAbilityProperties"]["AbilityDuration"] =
+            json!({"m_strValue": "5", "m_strCSSClass": "duration"});
+        a["m_mapAbilityProperties"]["CustomBonus"] =
+            json!({"m_strValue": "0", "m_strLocTokenOverride": "OverrideToken"});
         a["m_mapAbilityProperties"]["HiddenProp"] = json!({"m_strValue": "0", "m_bIsHidden": true});
         a["m_mapAbilityProperties"]["UnlabelledProp"] = json!({"m_strValue": "0"});
         // Tier 1 has text (ability_test_t1_desc); Tier 2 has no text.
@@ -885,7 +1126,13 @@ mod tests {
         // Only properties referenced by text-less tiers and absent from header/sections go in
         // upgrade_props: AbilityCooldown is in header, AbilityDuration is only in a text tier,
         // HiddenProp is hidden, UnlabelledProp has no label.
-        assert_eq!(t.upgrade_props.keys().map(String::as_str).collect::<Vec<_>>(), ["AbilityCharges", "CustomBonus", "InheritedOnly"]);
+        assert_eq!(
+            t.upgrade_props
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["AbilityCharges", "CustomBonus", "InheritedOnly"]
+        );
         assert_eq!(t.upgrade_props["AbilityCharges"].label, "Charges");
         assert_eq!(t.upgrade_props["CustomBonus"].label, "Bonus");
         assert_eq!(t.upgrade_props["CustomBonus"].prefix, "{s:sign}");
@@ -893,7 +1140,8 @@ mod tests {
         assert_eq!(t.upgrade_props["InheritedOnly"].label, "Inherited");
         assert_eq!(t.upgrade_props["InheritedOnly"].postfix, "m");
         // Empty upgrade_props is omitted from serialized JSON (backwards-compatible format 1).
-        let item_json = serde_json::to_value(tip("upgrade_test", &item(), &n)).expect("serialize Tip");
+        let item_json =
+            serde_json::to_value(tip("upgrade_test", &item(), &n)).expect("serialize Tip");
         assert!(item_json.get("upgrade_props").is_none());
         // Patch overlays still carry changed bonus values for property-only tiers.
         let id = crate::token("ability_test");

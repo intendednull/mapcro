@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use crate::pack::{Icon, SkippedIcon};
-use crate::{decode_vtex, format_label, panorama, resource, sha256_hex, write_png, Error, Result, Vpk};
+use crate::{
+    Error, Result, Vpk, decode_vtex, format_label, panorama, resource, sha256_hex, write_png,
+};
 
 /// Extract every icon directly under `panorama/images/minimap/`, every texture under
 /// `panorama/images/minimap/base/`, and the SVG resources beside them.
@@ -81,14 +83,7 @@ pub fn extract(
                 let text = std::str::from_utf8(text).map_err(|_| Error::InvalidUtf8)?;
                 std::fs::write(out_dir.join(&file), text.as_bytes())?;
                 let sha256 = sha256_hex(text.as_bytes());
-                pack.add_blob_with_mime(
-                    key.clone(),
-                    file.clone(),
-                    sha256,
-                    0,
-                    0,
-                    "image/svg+xml",
-                );
+                pack.add_blob_with_mime(key.clone(), file.clone(), sha256, 0, 0, "image/svg+xml");
                 pack.add_source(
                     entry.archive_name(vpk.dir_name()),
                     entry.path.clone(),

@@ -33,22 +33,36 @@ pub fn child_main(args: &[OsString]) -> Option<i32> {
     if args.get(1).and_then(|a| a.to_str()) != Some(CHILD_ARG) {
         return None;
     }
-    let (Some(demo), Some(out), Some(id)) = (args.get(2), args.get(3), args.get(4).and_then(|a| a.to_str()?.parse::<u64>().ok())) else {
+    let (Some(demo), Some(out), Some(id)) = (
+        args.get(2),
+        args.get(3),
+        args.get(4).and_then(|a| a.to_str()?.parse::<u64>().ok()),
+    ) else {
         return Some(2);
     };
-    Some(match mapcro_replay::worker::job(Path::new(demo), Path::new(out), id, MAX_DEM_BYTES) {
-        Ok(()) => 0,
-        Err(why) => {
-            println!("{why}");
-            1
-        }
-    })
+    Some(
+        match mapcro_replay::worker::job(Path::new(demo), Path::new(out), id, MAX_DEM_BYTES) {
+            Ok(()) => 0,
+            Err(why) => {
+                println!("{why}");
+                1
+            }
+        },
+    )
 }
 
 /// Parse match `id`'s demo at `demo` in a child (`exe` with [`CHILD_ARG`]), using `scratch` for
 /// its output; the timeline, checked and gzipped, or a reason code.
-pub fn parse(exe: &Path, demo: &Path, id: u64, scratch: &Path, timeout: Duration) -> Result<Vec<u8>, &'static str> {
-    let len = std::fs::metadata(demo).map_err(|_| reason::PARSE_FAILED)?.len();
+pub fn parse(
+    exe: &Path,
+    demo: &Path,
+    id: u64,
+    scratch: &Path,
+    timeout: Duration,
+) -> Result<Vec<u8>, &'static str> {
+    let len = std::fs::metadata(demo)
+        .map_err(|_| reason::PARSE_FAILED)?
+        .len();
     if len > MAX_DEM_BYTES {
         return Err(reason::TOO_LARGE);
     }
@@ -61,9 +75,21 @@ pub fn parse(exe: &Path, demo: &Path, id: u64, scratch: &Path, timeout: Duration
     result.and_then(|json| gzip(&json))
 }
 
-fn run_child(exe: &Path, demo: &Path, out: &Path, id: u64, timeout: Duration) -> Result<(), &'static str> {
+fn run_child(
+    exe: &Path,
+    demo: &Path,
+    out: &Path,
+    id: u64,
+    timeout: Duration,
+) -> Result<(), &'static str> {
     let mut cmd = Command::new(exe);
-    cmd.arg(CHILD_ARG).arg(demo).arg(out).arg(id.to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.arg(CHILD_ARG)
+        .arg(demo)
+        .arg(out)
+        .arg(id.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     quiet(&mut cmd);
     let mut child = cmd.spawn().map_err(|_| reason::PARSE_FAILED)?;
     let started = Instant::now();
@@ -86,7 +112,11 @@ fn run_child(exe: &Path, demo: &Path, out: &Path, id: u64, timeout: Duration) ->
     if status.success() {
         return Ok(());
     }
-    Err(reason::ALL.iter().copied().find(|r| *r == said.trim()).unwrap_or(reason::PARSE_FAILED))
+    Err(reason::ALL
+        .iter()
+        .copied()
+        .find(|r| *r == said.trim())
+        .unwrap_or(reason::PARSE_FAILED))
 }
 
 /// A child of the app's: no console window, and (Windows) below-normal priority, so a game in
@@ -106,7 +136,9 @@ pub(crate) fn quiet(cmd: &mut Command) {
 fn read_timeline(out: &Path, id: u64) -> Result<Vec<u8>, &'static str> {
     let f = std::fs::File::open(out).map_err(|_| reason::PARSE_FAILED)?;
     let mut json = Vec::new();
-    f.take(timeline::MAX_BYTES + 1).read_to_end(&mut json).map_err(|_| reason::PARSE_FAILED)?;
+    f.take(timeline::MAX_BYTES + 1)
+        .read_to_end(&mut json)
+        .map_err(|_| reason::PARSE_FAILED)?;
     if json.len() as u64 > timeline::MAX_BYTES {
         return Err(reason::TOO_LARGE);
     }
@@ -119,7 +151,10 @@ fn read_timeline(out: &Path, id: u64) -> Result<Vec<u8>, &'static str> {
 
 /// Gzip, as the upload sends it (`content-encoding: gzip`).
 pub fn gzip(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
-    let mut e = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 3), flate2::Compression::default());
+    let mut e = flate2::write::GzEncoder::new(
+        Vec::with_capacity(bytes.len() / 3),
+        flate2::Compression::default(),
+    );
     e.write_all(bytes).map_err(|_| reason::PARSE_FAILED)?;
     e.finish().map_err(|_| reason::PARSE_FAILED)
 }
@@ -134,7 +169,10 @@ mod tests {
         assert_eq!(child_main(&a(&["app"])), None);
         assert_eq!(child_main(&a(&["app", "--other"])), None);
         assert_eq!(child_main(&a(&["app", CHILD_ARG, "d.dem"])), Some(2));
-        assert_eq!(child_main(&a(&["app", CHILD_ARG, "d.dem", "o.json", "x"])), Some(2));
+        assert_eq!(
+            child_main(&a(&["app", CHILD_ARG, "d.dem", "o.json", "x"])),
+            Some(2)
+        );
     }
 
     #[test]
@@ -143,7 +181,13 @@ mod tests {
         let demo = t.path().join("1.dem");
         std::fs::write(&demo, b"not a demo at all").expect("write");
         let out = t.path().join("o.json");
-        let args: Vec<OsString> = vec!["app".into(), CHILD_ARG.into(), demo.into(), out.clone().into(), "1".into()];
+        let args: Vec<OsString> = vec![
+            "app".into(),
+            CHILD_ARG.into(),
+            demo.into(),
+            out.clone().into(),
+            "1".into(),
+        ];
         assert_eq!(child_main(&args), Some(1));
         assert!(!out.exists());
     }
@@ -154,7 +198,9 @@ mod tests {
         let z = gzip(b"{\"a\":1}").expect("gzip");
         assert_eq!(&z[..2], &[0x1f, 0x8b]);
         let mut back = String::new();
-        flate2::read::GzDecoder::new(&z[..]).read_to_string(&mut back).expect("gunzip");
+        flate2::read::GzDecoder::new(&z[..])
+            .read_to_string(&mut back)
+            .expect("gunzip");
         assert_eq!(back, "{\"a\":1}");
     }
 
@@ -167,7 +213,11 @@ mod tests {
         fn child(dir: &Path, body: &str) -> std::path::PathBuf {
             let p = dir.join("child.sh");
             // $1 is CHILD_ARG, $2 the demo, $3 the out path, $4 the match id.
-            std::fs::write(&p, format!("#!/bin/sh\n[ \"$1\" = {CHILD_ARG} ] || exit 9\n{body}\n")).expect("script");
+            std::fs::write(
+                &p,
+                format!("#!/bin/sh\n[ \"$1\" = {CHILD_ARG} ] || exit 9\n{body}\n"),
+            )
+            .expect("script");
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
             p
         }
@@ -181,12 +231,21 @@ mod tests {
         fn a_reason_from_the_child_comes_back() {
             let t = tempfile::tempdir().expect("tempdir");
             let exe = child(t.path(), "echo brawl; exit 1");
-            assert_eq!(parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT), Err(reason::BRAWL));
+            assert_eq!(
+                parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT),
+                Err(reason::BRAWL)
+            );
             let exe = child(t.path(), "echo something else; exit 1");
-            assert_eq!(parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT), Err(reason::PARSE_FAILED));
+            assert_eq!(
+                parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT),
+                Err(reason::PARSE_FAILED)
+            );
             // Killed (as a crash would end it): no reason, parse_failed.
             let exe = child(t.path(), "kill -9 $$");
-            assert_eq!(parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT), Err(reason::PARSE_FAILED));
+            assert_eq!(
+                parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT),
+                Err(reason::PARSE_FAILED)
+            );
         }
 
         #[test]
@@ -194,7 +253,16 @@ mod tests {
             let t = tempfile::tempdir().expect("tempdir");
             let exe = child(t.path(), "exec sleep 30");
             let started = Instant::now();
-            assert_eq!(parse(&exe, &demo(t.path()), 5, &t.path().join("s"), Duration::from_millis(300)), Err(reason::TIMEOUT));
+            assert_eq!(
+                parse(
+                    &exe,
+                    &demo(t.path()),
+                    5,
+                    &t.path().join("s"),
+                    Duration::from_millis(300)
+                ),
+                Err(reason::TIMEOUT)
+            );
             assert!(started.elapsed() < Duration::from_secs(10));
         }
 
@@ -202,9 +270,17 @@ mod tests {
         fn output_that_is_not_a_timeline_for_this_match_is_refused() {
             let t = tempfile::tempdir().expect("tempdir");
             let exe = child(t.path(), "echo '{\"not\":\"a timeline\"}' > \"$3\"");
-            assert_eq!(parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT), Err(reason::PARSE_FAILED));
+            assert_eq!(
+                parse(&exe, &demo(t.path()), 5, &t.path().join("s"), TIMEOUT),
+                Err(reason::PARSE_FAILED)
+            );
             // Nothing left behind in the scratch folder.
-            assert_eq!(std::fs::read_dir(t.path().join("s")).expect("scratch").count(), 0);
+            assert_eq!(
+                std::fs::read_dir(t.path().join("s"))
+                    .expect("scratch")
+                    .count(),
+                0
+            );
         }
     }
 }

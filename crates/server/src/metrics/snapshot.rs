@@ -6,7 +6,10 @@ use super::{Family, Kind, Value};
 use std::collections::HashMap;
 
 pub fn unix_now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// Rows are minutes (`MINUTE`) for 7 days, then hours (`HOUR`) for 400.
@@ -49,7 +52,11 @@ impl Row {
                 self.sum = Some(sum);
                 self.n = Some(n);
                 self.value = sum / n as f64;
-                self.max = Some(self.max.unwrap_or(self.value).max(other.max.unwrap_or(other.value)));
+                self.max = Some(
+                    self.max
+                        .unwrap_or(self.value)
+                        .max(other.max.unwrap_or(other.value)),
+                );
             }
             Kind::Histogram => {
                 self.value += other.value;
@@ -99,7 +106,18 @@ impl Snapshotter {
             for r in f.read(true) {
                 let key = (f.name(), r.labels.clone());
                 let prev = self.last.get(&key);
-                let row = |value, sum, n, max, buckets| Row { res: MINUTE, t, name: f.name().to_owned(), labels: r.labels.clone(), kind: f.kind(), value, sum, n, max, buckets };
+                let row = |value, sum, n, max, buckets| Row {
+                    res: MINUTE,
+                    t,
+                    name: f.name().to_owned(),
+                    labels: r.labels.clone(),
+                    kind: f.kind(),
+                    value,
+                    sum,
+                    n,
+                    max,
+                    buckets,
+                };
                 match &r.value {
                     Value::Counter(now) => {
                         let before = match prev {
@@ -115,15 +133,35 @@ impl Snapshotter {
                         let peak = self.held.get(&key).map_or(*peak, |h| h.max(*peak));
                         out.push(row(*now, Some(*now), Some(1), Some(peak), None))
                     }
-                    Value::Histogram { bounds, buckets, count, sum } => {
+                    Value::Histogram {
+                        bounds,
+                        buckets,
+                        count,
+                        sum,
+                    } => {
                         let (pb, pc, ps) = match prev {
-                            Some(Value::Histogram { buckets: b, count: c, sum: s, .. }) => (b.clone(), *c, *s),
+                            Some(Value::Histogram {
+                                buckets: b,
+                                count: c,
+                                sum: s,
+                                ..
+                            }) => (b.clone(), *c, *s),
                             _ => (vec![0; buckets.len()], 0, 0.0),
                         };
                         let dc = count.saturating_sub(pc);
                         if dc > 0 {
-                            let db: Vec<u64> = buckets.iter().zip(pb.iter().chain(std::iter::repeat(&0))).map(|(a, b)| a.saturating_sub(*b)).collect();
-                            out.push(row(dc as f64, Some(sum - ps), None, None, Some(super::sparse(bounds, &db))));
+                            let db: Vec<u64> = buckets
+                                .iter()
+                                .zip(pb.iter().chain(std::iter::repeat(&0)))
+                                .map(|(a, b)| a.saturating_sub(*b))
+                                .collect();
+                            out.push(row(
+                                dc as f64,
+                                Some(sum - ps),
+                                None,
+                                None,
+                                Some(super::sparse(bounds, &db)),
+                            ));
                         }
                     }
                 }
@@ -179,8 +217,15 @@ mod tests {
         let rows = s.rows_committed(&[&c, &g, &h], 60);
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].value, 3.0);
-        assert_eq!((rows[1].value, rows[1].max), (2.0, Some(5.0)), "a gauge's value and its peak");
-        assert_eq!(rows[2].buckets, Some(vec![(0.0, Some(1.0), 1), (1.0, Some(10.0), 1)]));
+        assert_eq!(
+            (rows[1].value, rows[1].max),
+            (2.0, Some(5.0)),
+            "a gauge's value and its peak"
+        );
+        assert_eq!(
+            rows[2].buckets,
+            Some(vec![(0.0, Some(1.0), 1), (1.0, Some(10.0), 1)])
+        );
         c.add((), 1);
         h.observe((), 50.0);
         let rows = s.rows_committed(&[&c, &g, &h], 120);
@@ -194,13 +239,42 @@ mod tests {
 
     #[test]
     fn merging_sums_counts_and_averages_gauges() {
-        let base = Row { res: MINUTE, t: 0, name: "g".into(), labels: String::new(), kind: Kind::Gauge, value: 2.0, sum: Some(2.0), n: Some(1), max: Some(3.0), buckets: None };
+        let base = Row {
+            res: MINUTE,
+            t: 0,
+            name: "g".into(),
+            labels: String::new(),
+            kind: Kind::Gauge,
+            value: 2.0,
+            sum: Some(2.0),
+            n: Some(1),
+            max: Some(3.0),
+            buckets: None,
+        };
         let mut a = base.clone();
-        a.merge(&Row { value: 4.0, sum: Some(4.0), max: Some(9.0), ..base.clone() });
+        a.merge(&Row {
+            value: 4.0,
+            sum: Some(4.0),
+            max: Some(9.0),
+            ..base.clone()
+        });
         assert_eq!((a.value, a.n, a.max), (3.0, Some(2), Some(9.0)));
-        let h = Row { kind: Kind::Histogram, value: 2.0, sum: Some(3.0), n: None, max: None, buckets: Some(vec![(0.0, Some(1.0), 2)]), ..base.clone() };
+        let h = Row {
+            kind: Kind::Histogram,
+            value: 2.0,
+            sum: Some(3.0),
+            n: None,
+            max: None,
+            buckets: Some(vec![(0.0, Some(1.0), 2)]),
+            ..base.clone()
+        };
         let mut b = h.clone();
-        b.merge(&Row { value: 1.0, sum: Some(7.0), buckets: Some(vec![(5.0, None, 1)]), ..h.clone() });
+        b.merge(&Row {
+            value: 1.0,
+            sum: Some(7.0),
+            buckets: Some(vec![(5.0, None, 1)]),
+            ..h.clone()
+        });
         b.merge(&h);
         assert_eq!(b.value, 5.0);
         assert_eq!(b.sum, Some(13.0));

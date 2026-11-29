@@ -142,7 +142,10 @@ fn print_attribute(attribute: &Value, out: &mut String) -> Result<()> {
 }
 
 fn attribute_value(value: &Value) -> Result<String> {
-    let name = value.get("name").and_then(Value::as_str).unwrap_or_default();
+    let name = value
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let value_type = value
         .get("eType")
         .and_then(Value::as_str)

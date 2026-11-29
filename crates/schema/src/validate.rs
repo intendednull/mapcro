@@ -106,7 +106,9 @@ impl Limits {
             ("max_more_bytes", self.max_more_bytes),
             ("max_more_ints", self.max_more_ints),
         ];
-        let mut out = String::from("// Generated from crates/schema/src/validate.rs `LIMITS` by `just ts`. Do not edit.\n\n/** The schema's limits, in characters (Unicode scalar values) where they're text. */\nexport const LIMITS = {\n");
+        let mut out = String::from(
+            "// Generated from crates/schema/src/validate.rs `LIMITS` by `just ts`. Do not edit.\n\n/** The schema's limits, in characters (Unicode scalar values) where they're text. */\nexport const LIMITS = {\n",
+        );
         for (k, v) in fields {
             out.push_str(&format!("  {k}: {v},\n"));
         }
@@ -123,14 +125,19 @@ mod limits_ts {
     #[cfg(feature = "ts")]
     #[test]
     fn export_bindings_limits() {
-        std::fs::create_dir_all(std::path::Path::new(PATH).parent().expect("dir")).expect("gen dir");
+        std::fs::create_dir_all(std::path::Path::new(PATH).parent().expect("dir"))
+            .expect("gen dir");
         std::fs::write(PATH, LIMITS.to_ts()).expect("write limits.ts");
     }
 
     #[cfg(not(feature = "ts"))]
     #[test]
     fn the_web_client_has_these_limits() {
-        assert_eq!(std::fs::read_to_string(PATH).expect("web/src/gen/limits.ts"), LIMITS.to_ts(), "stale: run `just ts`");
+        assert_eq!(
+            std::fs::read_to_string(PATH).expect("web/src/gen/limits.ts"),
+            LIMITS.to_ts(),
+            "stale: run `just ts`"
+        );
     }
 }
 
@@ -224,7 +231,11 @@ pub(crate) fn check_line(s: &str, max: usize) -> Result<(), Reject> {
 
 pub(crate) fn check_pos(p: WorldPos) -> Result<(), Reject> {
     let m = LIMITS.max_coord;
-    if (-m..=m).contains(&p.x) && (-m..=m).contains(&p.y) { Ok(()) } else { Err(Reject::OutOfBounds) }
+    if (-m..=m).contains(&p.x) && (-m..=m).contains(&p.y) {
+        Ok(())
+    } else {
+        Err(Reject::OutOfBounds)
+    }
 }
 
 fn check_value(v: &FieldValue) -> Result<(), Reject> {
@@ -232,32 +243,97 @@ fn check_value(v: &FieldValue) -> Result<(), Reject> {
     match v {
         V::Title(s) | V::SessionTitle(s) => check_line(s, LIMITS.max_title),
         V::TabName(s) => check_line(s, LIMITS.max_name),
-        V::TabOrder(k) => if k.is_valid() { Ok(()) } else { Err(Reject::BadOrderKey) },
+        V::TabOrder(k) => {
+            if k.is_valid() {
+                Ok(())
+            } else {
+                Err(Reject::BadOrderKey)
+            }
+        }
         V::RosterName(s) => check_text(s, LIMITS.max_name),
         V::SceneName(s) => check_text(s, LIMITS.max_scene_name),
         V::CalloutText(s) => check_text(s, LIMITS.max_callout),
         V::NoteText(s) => check_text(s, LIMITS.max_note),
-        V::SceneOrder(k) => if k.is_valid() { Ok(()) } else { Err(Reject::BadOrderKey) },
+        V::SceneOrder(k) => {
+            if k.is_valid() {
+                Ok(())
+            } else {
+                Err(Reject::BadOrderKey)
+            }
+        }
         V::PlayerPos(p) | V::ArrowFrom(p) | V::ArrowTo(p) | V::CalloutPos(p) => check_pos(*p),
         // A palette index, like a stroke's colour.
-        V::ArrowColor(c) | V::CalloutColor(c) => if c.is_none_or(|c| c < 16) { Ok(()) } else { Err(Reject::OutOfBounds) },
-        V::StrokeColor(c) => if *c < 16 { Ok(()) } else { Err(Reject::OutOfBounds) },
+        V::ArrowColor(c) | V::CalloutColor(c) => {
+            if c.is_none_or(|c| c < 16) {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
+        }
+        V::StrokeColor(c) => {
+            if *c < 16 {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
+        }
         // A shift, not a place: at most the board's width either way.
         V::StrokeOffset(d) => {
             let m = 2 * LIMITS.max_coord;
-            if (-m..=m).contains(&d.x) && (-m..=m).contains(&d.y) { Ok(()) } else { Err(Reject::OutOfBounds) }
+            if (-m..=m).contains(&d.x) && (-m..=m).contains(&d.y) {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
         }
         // A match clock up to four hours; souls up to a million.
-        V::WavePos(t) => if *t <= crate::records::WAVE_T_MAX { Ok(()) } else { Err(Reject::OutOfBounds) },
-        V::SceneClock(c) => if c.is_none_or(|c| c <= 4 * 3600) { Ok(()) } else { Err(Reject::OutOfBounds) },
-        V::PlayerSouls(n) => if n.is_none_or(|n| n <= 1_000_000) { Ok(()) } else { Err(Reject::OutOfBounds) },
-        V::PlayerUltCooldown(p) => if p.is_none_or(|p| p <= 100) { Ok(()) } else { Err(Reject::OutOfBounds) },
+        V::WavePos(t) => {
+            if *t <= crate::records::WAVE_T_MAX {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
+        }
+        V::SceneClock(c) => {
+            if c.is_none_or(|c| c <= 4 * 3600) {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
+        }
+        V::PlayerSouls(n) => {
+            if n.is_none_or(|n| n <= 1_000_000) {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
+        }
+        V::PlayerUltCooldown(p) => {
+            if p.is_none_or(|p| p <= 100) {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
+        }
         // A respawn timer up to ten minutes.
-        V::PlayerRespawn(s) => if s.is_none_or(|s| s <= 600) { Ok(()) } else { Err(Reject::OutOfBounds) },
+        V::PlayerRespawn(s) => {
+            if s.is_none_or(|s| s <= 600) {
+                Ok(())
+            } else {
+                Err(Reject::OutOfBounds)
+            }
+        }
         // A scene's parent is checked against the board (`check_parent`).
         // A registry value is checked against its row; clearing one needs no check.
         V::More { key, value } => value.as_ref().map_or(Ok(()), |v| v.check(key.row())),
-        V::RosterHero(_) | V::PlayerAlive(_) | V::PlayerPlaced(_) | V::PlayerVisible(_) | V::ObjectiveStatus(_) | V::ArrowTeam(_) | V::SceneParent(_) | V::CalloutSide(_) => Ok(()),
+        V::RosterHero(_)
+        | V::PlayerAlive(_)
+        | V::PlayerPlaced(_)
+        | V::PlayerVisible(_)
+        | V::ObjectiveStatus(_)
+        | V::ArrowTeam(_)
+        | V::SceneParent(_)
+        | V::CalloutSide(_) => Ok(()),
     }
 }
 
@@ -274,7 +350,9 @@ fn check_record(doc: &Doc, r: &Record) -> Result<(), Reject> {
     }
     match r {
         // Board metadata and the roster exist from genesis and are never created by an edit.
-        Record::BoardMeta(_) | Record::RosterSlot(_) | Record::SessionMeta(_) => Err(Reject::Immutable),
+        Record::BoardMeta(_) | Record::RosterSlot(_) | Record::SessionMeta(_) => {
+            Err(Reject::Immutable)
+        }
         Record::Tab(t) => {
             // Shape only: whether the board and grant exist is the server's question, asked on
             // open (sessions spec §3.4); a made-up one is a tab that reads "No access".
@@ -282,13 +360,20 @@ fn check_record(doc: &Doc, r: &Record) -> Result<(), Reject> {
                 return Err(Reject::BadText);
             }
             check_line(&t.name, LIMITS.max_name)?;
-            if t.order.is_valid() { Ok(()) } else { Err(Reject::BadOrderKey) }
+            if t.order.is_valid() {
+                Ok(())
+            } else {
+                Err(Reject::BadOrderKey)
+            }
         }
         Record::Scene(s) => {
             check_text(&s.name, LIMITS.max_scene_name)?;
             check_value(&FieldValue::SceneClock(s.clock))?;
             if let Some(src) = &s.source
-                && (src.match_id == 0 || src.match_id >= 1_000_000_000_000 || src.t > 86_400 || !(src.tier == "replay" || src.tier == "metadata"))
+                && (src.match_id == 0
+                    || src.match_id >= 1_000_000_000_000
+                    || src.t > 86_400
+                    || !(src.tier == "replay" || src.tier == "metadata"))
             {
                 return Err(Reject::OutOfBounds);
             }
@@ -297,7 +382,11 @@ fn check_record(doc: &Doc, r: &Record) -> Result<(), Reject> {
             {
                 return Err(Reject::NoSuchScene);
             }
-            if s.order.is_valid() { Ok(()) } else { Err(Reject::BadOrderKey) }
+            if s.order.is_valid() {
+                Ok(())
+            } else {
+                Err(Reject::BadOrderKey)
+            }
         }
         Record::PlayerState(p) => {
             if !live_scene(p.scene) {
@@ -317,7 +406,11 @@ fn check_record(doc: &Doc, r: &Record) -> Result<(), Reject> {
                 return Err(Reject::NoSuchScene);
             }
             o.more.check(Entity::Marker)?;
-            if o.key.is_valid() { Ok(()) } else { Err(Reject::BadObjectiveKey) }
+            if o.key.is_valid() {
+                Ok(())
+            } else {
+                Err(Reject::BadObjectiveKey)
+            }
         }
         Record::SceneState(s) => {
             if !live_scene(s.scene) {
@@ -347,7 +440,11 @@ fn check_record(doc: &Doc, r: &Record) -> Result<(), Reject> {
             }
             check_value(&FieldValue::WavePos(w.t))?;
             w.more.check(Entity::Lane)?;
-            if w.lane.is_valid() { Ok(()) } else { Err(Reject::BadObjectiveKey) }
+            if w.lane.is_valid() {
+                Ok(())
+            } else {
+                Err(Reject::BadObjectiveKey)
+            }
         }
         Record::Note(n) => {
             if !live_scene(n.scene) {
@@ -374,7 +471,9 @@ fn check_record(doc: &Doc, r: &Record) -> Result<(), Reject> {
 /// A scene nesting under `parent`: the parent must be a live scene, and not the scene itself or
 /// one of its descendants (the walk up goes through deleted scenes too, which keep their parent).
 fn check_parent(doc: &Doc, id: RecordId, value: &FieldValue) -> Result<(), Reject> {
-    let FieldValue::SceneParent(Some(parent)) = value else { return Ok(()) };
+    let FieldValue::SceneParent(Some(parent)) = value else {
+        return Ok(());
+    };
     if !matches!(doc.live(*parent), Some(Record::Scene(_))) {
         return Err(Reject::NoSuchScene);
     }
@@ -400,8 +499,16 @@ fn check_parent(doc: &Doc, id: RecordId, value: &FieldValue) -> Result<(), Rejec
 /// `max_more_bytes` with it. (The value itself is already checked against its row.) Counted on
 /// a copy, before anything is written; clearing a key can only shrink the map.
 fn check_more_fits(record: &Record, value: &FieldValue) -> Result<(), Reject> {
-    let FieldValue::More { key, value: Some(v) } = value else { return Ok(()) };
-    let Some((_, more)) = record.more() else { return Ok(()) };
+    let FieldValue::More {
+        key,
+        value: Some(v),
+    } = value
+    else {
+        return Ok(());
+    };
+    let Some((_, more)) = record.more() else {
+        return Ok(());
+    };
     let mut with = more.clone();
     with.put(*key, Some(v.clone()));
     with.check_size()
@@ -456,7 +563,11 @@ pub(crate) fn apply_op(doc: &mut Doc, op: &Op, unfit_skips: bool) -> Result<OpOu
             // like one whose expectation failed, not refused with the rest of its transaction.
             // A plain `Set` that doesn't fit is still refused: its writer can see the record.
             if let Err(full) = check_more_fits(&entry.record, value) {
-                return if unfit_skips { Ok(OpOutcome::Skipped) } else { Err(full) };
+                return if unfit_skips {
+                    Ok(OpOutcome::Skipped)
+                } else {
+                    Err(full)
+                };
             }
             entry.record.set(value.clone());
             Ok(OpOutcome::Applied)
@@ -465,7 +576,10 @@ pub(crate) fn apply_op(doc: &mut Doc, op: &Op, unfit_skips: bool) -> Result<OpOu
             let entry = doc.entry_mut(*id).ok_or(Reject::NoSuchRecord)?;
             match entry.record.kind() {
                 // Player states live and die with their scene.
-                RecordKind::BoardMeta | RecordKind::RosterSlot | RecordKind::PlayerState | RecordKind::SessionMeta => Err(Reject::Immutable),
+                RecordKind::BoardMeta
+                | RecordKind::RosterSlot
+                | RecordKind::PlayerState
+                | RecordKind::SessionMeta => Err(Reject::Immutable),
                 _ if entry.deleted => Ok(OpOutcome::Skipped),
                 _ => {
                     entry.deleted = true;
@@ -530,7 +644,9 @@ pub(crate) fn check_invariants(doc: &Doc) -> Result<(), Reject> {
     let mut waves = BTreeSet::new();
     let mut states = BTreeSet::new();
     for (_, entry) in doc.iter() {
-        let Some(scene) = entry.record.scene() else { continue };
+        let Some(scene) = entry.record.scene() else {
+            continue;
+        };
         // Children of a deleted scene are hidden with it, but keep their structure for Restore.
         match &entry.record {
             Record::PlayerState(p) => {
@@ -593,8 +709,8 @@ fn check_session(doc: &Doc) -> Result<(), Reject> {
 #[cfg(test)]
 mod sessions {
     use crate::{
-        BoardId, ClientId, DocKind, FieldValue, GrantId, Op, OrderKey, Record, RecordId, Reject, SessionMeta, Tab, Tx, TxKind,
-        apply_tx, genesis, session_genesis, validate_doc, LIMITS,
+        BoardId, ClientId, DocKind, FieldValue, GrantId, LIMITS, Op, OrderKey, Record, RecordId,
+        Reject, SessionMeta, Tab, Tx, TxKind, apply_tx, genesis, session_genesis, validate_doc,
     };
 
     fn ids(from: u128) -> impl FnMut() -> RecordId {
@@ -606,15 +722,33 @@ mod sessions {
     }
 
     fn tab(name: &str) -> Record {
-        Record::Tab(Tab { board: BoardId("b".repeat(22)), grant: GrantId("g".repeat(22)), name: name.into(), order: OrderKey::first() })
+        Record::Tab(Tab {
+            board: BoardId("b".repeat(22)),
+            grant: GrantId("g".repeat(22)),
+            name: name.into(),
+            order: OrderKey::first(),
+        })
     }
 
     fn tx(ops: Vec<Op>) -> Tx {
-        Tx { client: ClientId(1), cseq: 0, kind: TxKind::Edit, ops }
+        Tx {
+            client: ClientId(1),
+            cseq: 0,
+            kind: TxKind::Edit,
+            ops,
+        }
     }
 
     fn session() -> crate::Doc {
-        session_genesis(ids(0), "Scrims", &[(BoardId("a".repeat(22)), GrantId("c".repeat(22)), "Game 1".into())])
+        session_genesis(
+            ids(0),
+            "Scrims",
+            &[(
+                BoardId("a".repeat(22)),
+                GrantId("c".repeat(22)),
+                "Game 1".into(),
+            )],
+        )
     }
 
     #[test]
@@ -622,7 +756,8 @@ mod sessions {
         let s = session();
         assert_eq!(s.kind(), DocKind::Session);
         validate_doc(&s).expect("a fresh session is valid");
-        let back: crate::Doc = serde_json::from_str(&serde_json::to_string(&s).expect("json")).expect("doc");
+        let back: crate::Doc =
+            serde_json::from_str(&serde_json::to_string(&s).expect("json")).expect("doc");
         assert_eq!(back.kind(), DocKind::Session);
         assert_eq!(back, s);
         assert_eq!(genesis(ids(100), "b").kind(), DocKind::Board);
@@ -632,55 +767,253 @@ mod sessions {
     fn tabs_are_added_renamed_reordered_removed_and_restored() {
         let mut s = session();
         let t = RecordId(50);
-        apply_tx(&mut s, &tx(vec![Op::Create { id: t, record: tab("Game 2") }])).expect("add");
-        apply_tx(&mut s, &tx(vec![Op::Set { id: t, value: FieldValue::TabName("Final".into()) }])).expect("rename");
-        apply_tx(&mut s, &tx(vec![Op::Set { id: t, value: FieldValue::TabOrder(OrderKey("a".into())) }])).expect("reorder");
+        apply_tx(
+            &mut s,
+            &tx(vec![Op::Create {
+                id: t,
+                record: tab("Game 2"),
+            }]),
+        )
+        .expect("add");
+        apply_tx(
+            &mut s,
+            &tx(vec![Op::Set {
+                id: t,
+                value: FieldValue::TabName("Final".into()),
+            }]),
+        )
+        .expect("rename");
+        apply_tx(
+            &mut s,
+            &tx(vec![Op::Set {
+                id: t,
+                value: FieldValue::TabOrder(OrderKey("a".into())),
+            }]),
+        )
+        .expect("reorder");
         apply_tx(&mut s, &tx(vec![Op::Delete { id: t }])).expect("remove");
         assert!(s.live(t).is_none());
         apply_tx(&mut s, &tx(vec![Op::Restore { id: t }])).expect("undo restores");
-        let Some(Record::Tab(back)) = s.live(t) else { panic!("tab back") };
-        assert_eq!((back.name.as_str(), back.board.0.as_str(), back.grant.0.as_str()), ("Final", "b".repeat(22).as_str(), "g".repeat(22).as_str()));
-        let meta = s.iter_live().find(|(_, r)| matches!(r, Record::SessionMeta(_))).map(|(id, _)| id).expect("meta");
-        apply_tx(&mut s, &tx(vec![Op::Set { id: meta, value: FieldValue::SessionTitle("Block B".into()) }])).expect("retitle");
+        let Some(Record::Tab(back)) = s.live(t) else {
+            panic!("tab back")
+        };
+        assert_eq!(
+            (
+                back.name.as_str(),
+                back.board.0.as_str(),
+                back.grant.0.as_str()
+            ),
+            ("Final", "b".repeat(22).as_str(), "g".repeat(22).as_str())
+        );
+        let meta = s
+            .iter_live()
+            .find(|(_, r)| matches!(r, Record::SessionMeta(_)))
+            .map(|(id, _)| id)
+            .expect("meta");
+        apply_tx(
+            &mut s,
+            &tx(vec![Op::Set {
+                id: meta,
+                value: FieldValue::SessionTitle("Block B".into()),
+            }]),
+        )
+        .expect("retitle");
     }
 
     #[test]
     fn each_kind_of_document_refuses_the_others_records() {
         let mut board = genesis(ids(0), "b");
-        let scene = board.iter_live().find(|(_, r)| matches!(r, Record::Scene(_))).map(|(id, _)| id).expect("scene");
-        assert_eq!(apply_tx(&mut board, &tx(vec![Op::Create { id: RecordId(900), record: tab("x") }])), Err(Reject::WrongDocKind));
-        let meta = Record::SessionMeta(SessionMeta { title: "s".into(), version: 1 });
-        assert_eq!(apply_tx(&mut board, &tx(vec![Op::Create { id: RecordId(901), record: meta.clone() }])), Err(Reject::Immutable));
-        assert_eq!(board.kind(), DocKind::Board, "a refused SessionMeta leaves a board a board");
+        let scene = board
+            .iter_live()
+            .find(|(_, r)| matches!(r, Record::Scene(_)))
+            .map(|(id, _)| id)
+            .expect("scene");
+        assert_eq!(
+            apply_tx(
+                &mut board,
+                &tx(vec![Op::Create {
+                    id: RecordId(900),
+                    record: tab("x")
+                }])
+            ),
+            Err(Reject::WrongDocKind)
+        );
+        let meta = Record::SessionMeta(SessionMeta {
+            title: "s".into(),
+            version: 1,
+        });
+        assert_eq!(
+            apply_tx(
+                &mut board,
+                &tx(vec![Op::Create {
+                    id: RecordId(901),
+                    record: meta.clone()
+                }])
+            ),
+            Err(Reject::Immutable)
+        );
+        assert_eq!(
+            board.kind(),
+            DocKind::Board,
+            "a refused SessionMeta leaves a board a board"
+        );
 
         let mut s = session();
-        let note = Record::Note(crate::Note { scene, text: "n".into() });
-        let stroke = Record::Stroke(crate::Stroke { scene, points: vec![Default::default(); 2], color: 0, width: 10, offset: Default::default() });
-        let scene_rec = Record::Scene(crate::Scene { name: String::new(), order: OrderKey::first(), clock: None, source: None, live: false, parent: None });
+        let note = Record::Note(crate::Note {
+            scene,
+            text: "n".into(),
+        });
+        let stroke = Record::Stroke(crate::Stroke {
+            scene,
+            points: vec![Default::default(); 2],
+            color: 0,
+            width: 10,
+            offset: Default::default(),
+        });
+        let scene_rec = Record::Scene(crate::Scene {
+            name: String::new(),
+            order: OrderKey::first(),
+            clock: None,
+            source: None,
+            live: false,
+            parent: None,
+        });
         for r in [note, stroke, scene_rec] {
-            assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(902), record: r }])), Err(Reject::WrongDocKind));
+            assert_eq!(
+                apply_tx(
+                    &mut s,
+                    &tx(vec![Op::Create {
+                        id: RecordId(902),
+                        record: r
+                    }])
+                ),
+                Err(Reject::WrongDocKind)
+            );
         }
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(903), record: meta }])), Err(Reject::Immutable));
-        let smeta = s.iter_live().find(|(_, r)| matches!(r, Record::SessionMeta(_))).map(|(id, _)| id).expect("meta");
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Delete { id: smeta }])), Err(Reject::Immutable));
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Create {
+                    id: RecordId(903),
+                    record: meta
+                }])
+            ),
+            Err(Reject::Immutable)
+        );
+        let smeta = s
+            .iter_live()
+            .find(|(_, r)| matches!(r, Record::SessionMeta(_)))
+            .map(|(id, _)| id)
+            .expect("meta");
+        assert_eq!(
+            apply_tx(&mut s, &tx(vec![Op::Delete { id: smeta }])),
+            Err(Reject::Immutable)
+        );
         // A board's field on a session's record, and the other way round.
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Set { id: smeta, value: FieldValue::Title("t".into()) }])), Err(Reject::WrongField));
-        let bmeta = board.iter_live().find(|(_, r)| matches!(r, Record::BoardMeta(_))).map(|(id, _)| id).expect("meta");
-        assert_eq!(apply_tx(&mut board, &tx(vec![Op::Set { id: bmeta, value: FieldValue::SessionTitle("t".into()) }])), Err(Reject::WrongField));
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Set {
+                    id: smeta,
+                    value: FieldValue::Title("t".into())
+                }])
+            ),
+            Err(Reject::WrongField)
+        );
+        let bmeta = board
+            .iter_live()
+            .find(|(_, r)| matches!(r, Record::BoardMeta(_)))
+            .map(|(id, _)| id)
+            .expect("meta");
+        assert_eq!(
+            apply_tx(
+                &mut board,
+                &tx(vec![Op::Set {
+                    id: bmeta,
+                    value: FieldValue::SessionTitle("t".into())
+                }])
+            ),
+            Err(Reject::WrongField)
+        );
     }
 
     #[test]
     fn a_tab_is_checked_for_shape() {
         let mut s = session();
-        let bad_board = Record::Tab(Tab { board: BoardId("short".into()), grant: GrantId("g".repeat(22)), name: "x".into(), order: OrderKey::first() });
-        let bad_grant = Record::Tab(Tab { board: BoardId("b".repeat(22)), grant: GrantId("g/".repeat(11)), name: "x".into(), order: OrderKey::first() });
-        let long = Record::Tab(Tab { board: BoardId("b".repeat(22)), grant: GrantId("g".repeat(22)), name: "n".repeat(LIMITS.max_name + 1), order: OrderKey::first() });
-        let bad_order = Record::Tab(Tab { board: BoardId("b".repeat(22)), grant: GrantId("g".repeat(22)), name: "x".into(), order: OrderKey("i0".into()) });
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(60), record: bad_board }])), Err(Reject::BadText));
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(60), record: bad_grant }])), Err(Reject::BadText));
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(60), record: long }])), Err(Reject::TextTooLong));
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(60), record: bad_order }])), Err(Reject::BadOrderKey));
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(60), record: tab("a\nb") }])), Err(Reject::BadText));
+        let bad_board = Record::Tab(Tab {
+            board: BoardId("short".into()),
+            grant: GrantId("g".repeat(22)),
+            name: "x".into(),
+            order: OrderKey::first(),
+        });
+        let bad_grant = Record::Tab(Tab {
+            board: BoardId("b".repeat(22)),
+            grant: GrantId("g/".repeat(11)),
+            name: "x".into(),
+            order: OrderKey::first(),
+        });
+        let long = Record::Tab(Tab {
+            board: BoardId("b".repeat(22)),
+            grant: GrantId("g".repeat(22)),
+            name: "n".repeat(LIMITS.max_name + 1),
+            order: OrderKey::first(),
+        });
+        let bad_order = Record::Tab(Tab {
+            board: BoardId("b".repeat(22)),
+            grant: GrantId("g".repeat(22)),
+            name: "x".into(),
+            order: OrderKey("i0".into()),
+        });
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Create {
+                    id: RecordId(60),
+                    record: bad_board
+                }])
+            ),
+            Err(Reject::BadText)
+        );
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Create {
+                    id: RecordId(60),
+                    record: bad_grant
+                }])
+            ),
+            Err(Reject::BadText)
+        );
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Create {
+                    id: RecordId(60),
+                    record: long
+                }])
+            ),
+            Err(Reject::TextTooLong)
+        );
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Create {
+                    id: RecordId(60),
+                    record: bad_order
+                }])
+            ),
+            Err(Reject::BadOrderKey)
+        );
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Create {
+                    id: RecordId(60),
+                    record: tab("a\nb")
+                }])
+            ),
+            Err(Reject::BadText)
+        );
     }
 
     #[test]
@@ -694,13 +1027,32 @@ mod sessions {
                 .map(|_| {
                     next += 1;
                     created.push(RecordId(next));
-                    Op::Create { id: RecordId(next), record: tab("t") }
+                    Op::Create {
+                        id: RecordId(next),
+                        record: tab("t"),
+                    }
                 })
                 .collect();
             apply_tx(&mut s, &tx(ops)).expect("under the cap");
         }
         // Removing tabs doesn't make room: tombstones count.
-        apply_tx(&mut s, &tx(created[..10].iter().map(|id| Op::Delete { id: *id }).collect())).expect("remove");
-        assert_eq!(apply_tx(&mut s, &tx(vec![Op::Create { id: RecordId(999_999), record: tab("one more") }])), Err(Reject::SessionFull));
+        apply_tx(
+            &mut s,
+            &tx(created[..10]
+                .iter()
+                .map(|id| Op::Delete { id: *id })
+                .collect()),
+        )
+        .expect("remove");
+        assert_eq!(
+            apply_tx(
+                &mut s,
+                &tx(vec![Op::Create {
+                    id: RecordId(999_999),
+                    record: tab("one more")
+                }])
+            ),
+            Err(Reject::SessionFull)
+        );
     }
 }

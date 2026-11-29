@@ -59,7 +59,8 @@ pub fn locate() -> Result<PathBuf, Missing> {
 
 /// The replays folder for the Steam install at `root`.
 pub fn replays_in(root: &Path) -> Result<PathBuf, Missing> {
-    let vdf = read_small(&root.join("steamapps").join("libraryfolders.vdf")).ok_or(Missing::NoLibraries)?;
+    let vdf = read_small(&root.join("steamapps").join("libraryfolders.vdf"))
+        .ok_or(Missing::NoLibraries)?;
     let libs = libraries(&vdf).ok_or(Missing::NoLibraries)?;
     // The library whose `apps` lists Deadlock; else (a stale vdf) the first whose manifest exists,
     // tested by name rather than by listing the folder.
@@ -67,15 +68,26 @@ pub fn replays_in(root: &Path) -> Result<PathBuf, Missing> {
         .iter()
         .find(|l| l.has_deadlock)
         .map(|l| l.path.clone())
-        .or_else(|| libs.iter().map(|l| l.path.clone()).find(|p| manifest_path(p).is_file()))
+        .or_else(|| {
+            libs.iter()
+                .map(|l| l.path.clone())
+                .find(|p| manifest_path(p).is_file())
+        })
         .ok_or(Missing::NotInstalled)?;
     let acf = read_small(&manifest_path(&lib)).ok_or(Missing::BadManifest)?;
     let dir = install_dir(&acf).ok_or(Missing::BadManifest)?;
-    Ok(lib.join("steamapps").join("common").join(dir).join("game").join("citadel").join("replays"))
+    Ok(lib
+        .join("steamapps")
+        .join("common")
+        .join(dir)
+        .join("game")
+        .join("citadel")
+        .join("replays"))
 }
 
 fn manifest_path(lib: &Path) -> PathBuf {
-    lib.join("steamapps").join(format!("appmanifest_{DEADLOCK}.acf"))
+    lib.join("steamapps")
+        .join(format!("appmanifest_{DEADLOCK}.acf"))
 }
 
 fn read_small(p: &Path) -> Option<String> {
@@ -107,11 +119,17 @@ pub fn libraries(src: &str) -> Option<Vec<Library>> {
         .iter()
         .filter(|(k, _)| k.bytes().all(|b| b.is_ascii_digit()))
         .filter_map(|(_, lib)| match lib {
-            Kv::Str(p) => Some(Library { path: PathBuf::from(p), has_deadlock: false }),
+            Kv::Str(p) => Some(Library {
+                path: PathBuf::from(p),
+                has_deadlock: false,
+            }),
             Kv::Obj(_) => {
                 let path = lib.get("path")?.str()?;
                 let has_deadlock = lib.get("apps").is_some_and(|a| a.get(&id).is_some());
-                Some(Library { path: PathBuf::from(path), has_deadlock })
+                Some(Library {
+                    path: PathBuf::from(path),
+                    has_deadlock,
+                })
             }
         })
         .filter(|l| !l.path.as_os_str().is_empty())
@@ -127,7 +145,8 @@ pub fn install_dir(src: &str) -> Option<String> {
         return None;
     }
     let dir = v.get("installdir")?.str()?;
-    let plain = !dir.is_empty() && dir != "." && dir != ".." && !dir.contains(['/', '\\', ':', '\0']);
+    let plain =
+        !dir.is_empty() && dir != "." && dir != ".." && !dir.contains(['/', '\\', ':', '\0']);
     plain.then(|| dir.to_owned())
 }
 
@@ -190,8 +209,14 @@ mod tests {
         assert_eq!(
             libs,
             vec![
-                Library { path: PathBuf::from(r"C:\Program Files (x86)\Steam"), has_deadlock: false },
-                Library { path: PathBuf::from(r"D:\SteamLibrary"), has_deadlock: true },
+                Library {
+                    path: PathBuf::from(r"C:\Program Files (x86)\Steam"),
+                    has_deadlock: false
+                },
+                Library {
+                    path: PathBuf::from(r"D:\SteamLibrary"),
+                    has_deadlock: true
+                },
             ]
         );
     }
@@ -199,7 +224,13 @@ mod tests {
     #[test]
     fn the_old_libraryfolders_layout_and_other_roots() {
         let old = "\"LibraryFolders\"\n{\n\t\"TimeNextStatsReport\"\t\"1\"\n\t\"ContentStatsID\"\t\"2\"\n\t\"1\"\t\"/mnt/games/steam\"\n}\n";
-        assert_eq!(libraries(old), Some(vec![Library { path: PathBuf::from("/mnt/games/steam"), has_deadlock: false }]));
+        assert_eq!(
+            libraries(old),
+            Some(vec![Library {
+                path: PathBuf::from("/mnt/games/steam"),
+                has_deadlock: false
+            }])
+        );
         assert_eq!(libraries(MANIFEST), None);
         assert_eq!(libraries("not vdf {"), None);
     }
@@ -208,7 +239,10 @@ mod tests {
     fn manifest_gives_a_plain_install_dir_only() {
         assert_eq!(install_dir(MANIFEST).as_deref(), Some("Deadlock"));
         for bad in ["..", "../..", "a/b", r"a\b", "C:x", ""] {
-            let src = MANIFEST.replace("\"installdir\"\t\t\"Deadlock\"", &format!("\"installdir\" \"{}\"", bad.replace('\\', "\\\\")));
+            let src = MANIFEST.replace(
+                "\"installdir\"\t\t\"Deadlock\"",
+                &format!("\"installdir\" \"{}\"", bad.replace('\\', "\\\\")),
+            );
             assert_eq!(install_dir(&src), None, "{bad:?}");
         }
         assert_eq!(install_dir(LIBRARYFOLDERS), None);
@@ -221,14 +255,22 @@ mod tests {
         let lib = t.path().join("Library");
         std::fs::create_dir_all(root.join("steamapps")).expect("root");
         std::fs::create_dir_all(lib.join("steamapps")).expect("lib");
-        let apps = if listed { format!("\"apps\" {{ \"{DEADLOCK}\" \"1\" }}") } else { String::new() };
+        let apps = if listed {
+            format!("\"apps\" {{ \"{DEADLOCK}\" \"1\" }}")
+        } else {
+            String::new()
+        };
         let vdf = format!(
             "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" \"apps\" {{ \"228980\" \"1\" }} }} \"1\" {{ \"path\" \"{}\" {apps} }} }}",
             esc(&root),
             esc(&lib)
         );
         std::fs::write(root.join("steamapps/libraryfolders.vdf"), vdf).expect("vdf");
-        std::fs::write(lib.join(format!("steamapps/appmanifest_{DEADLOCK}.acf")), MANIFEST).expect("acf");
+        std::fs::write(
+            lib.join(format!("steamapps/appmanifest_{DEADLOCK}.acf")),
+            MANIFEST,
+        )
+        .expect("acf");
         (t, lib)
     }
     fn esc(p: &Path) -> String {
@@ -240,7 +282,11 @@ mod tests {
         for listed in [true, false] {
             let (t, lib) = steam_with_deadlock_in_second_library(listed);
             let got = replays_in(&t.path().join("Steam")).expect("found");
-            assert_eq!(got, lib.join("steamapps/common/Deadlock/game/citadel/replays"), "listed: {listed}");
+            assert_eq!(
+                got,
+                lib.join("steamapps/common/Deadlock/game/citadel/replays"),
+                "listed: {listed}"
+            );
         }
     }
 
@@ -249,10 +295,17 @@ mod tests {
         let t = tempfile::tempdir().expect("tempdir");
         assert_eq!(replays_in(t.path()), Err(Missing::NoLibraries));
         std::fs::create_dir_all(t.path().join("steamapps")).expect("dir");
-        let vdf = format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}", esc(t.path()));
+        let vdf = format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}",
+            esc(t.path())
+        );
         std::fs::write(t.path().join("steamapps/libraryfolders.vdf"), &vdf).expect("vdf");
         assert_eq!(replays_in(t.path()), Err(Missing::NotInstalled));
-        std::fs::write(manifest_path(t.path()), "\"AppState\" { \"installdir\" \"..\" }").expect("acf");
+        std::fs::write(
+            manifest_path(t.path()),
+            "\"AppState\" { \"installdir\" \"..\" }",
+        )
+        .expect("acf");
         assert_eq!(replays_in(t.path()), Err(Missing::BadManifest));
     }
 }

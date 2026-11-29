@@ -32,11 +32,15 @@ pub fn link_id(hash: &str) -> &str {
 
 /// Cheap shape check before touching the database: base64url, 43 chars for 32 bytes.
 pub fn plausible_token(t: &str) -> bool {
-    t.len() == 43 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    t.len() == 43
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 pub fn plausible_board_id(b: &str) -> bool {
-    b.len() == 22 && b.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    b.len() == 22
+        && b.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
 #[cfg(test)]

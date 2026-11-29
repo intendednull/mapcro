@@ -32,7 +32,12 @@ pub fn day_of(unix: i64) -> i64 {
 
 impl Users {
     pub fn new(now: i64) -> Users {
-        Users { day: day_of(now), salt: fresh_salt(), seen: HashSet::new(), ended: None }
+        Users {
+            day: day_of(now),
+            salt: fresh_salt(),
+            seen: HashSet::new(),
+            ended: None,
+        }
     }
 
     /// A new UTC day: keep the old day's count for the snapshot, forget its salt and set.
@@ -81,7 +86,8 @@ impl Users {
 }
 
 fn users() -> &'static Mutex<Users> {
-    static U: std::sync::LazyLock<Mutex<Users>> = std::sync::LazyLock::new(|| Mutex::new(Users::new(crate::metrics::snapshot::unix_now())));
+    static U: std::sync::LazyLock<Mutex<Users>> =
+        std::sync::LazyLock::new(|| Mutex::new(Users::new(crate::metrics::snapshot::unix_now())));
     &U
 }
 
@@ -90,11 +96,16 @@ pub fn saw(key: IpAddr) {
     let now = crate::metrics::snapshot::unix_now();
     let mut u = users().lock().unwrap_or_else(|e| e.into_inner());
     u.saw(key, now);
-    crate::metrics::get().users_today.set((), u.seen.len() as f64);
+    crate::metrics::get()
+        .users_today
+        .set((), u.seen.len() as f64);
 }
 
 pub fn counts(now: i64) -> Vec<(i64, u64)> {
-    users().lock().unwrap_or_else(|e| e.into_inner()).counts(now)
+    users()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .counts(now)
 }
 
 #[cfg(test)]
@@ -127,7 +138,11 @@ mod tests {
         u.saw(a, day + 86_400 + 5);
         assert_ne!(u.salt(), salt, "the salt is replaced at midnight");
         assert_eq!(u.counts(day + 86_400 + 60), vec![(20_400, 2), (20_401, 1)]);
-        assert_eq!(u.counts(day + 86_400 + 120), vec![(20_401, 1)], "the ended day is written once");
+        assert_eq!(
+            u.counts(day + 86_400 + 120),
+            vec![(20_401, 1)],
+            "the ended day is written once"
+        );
     }
 
     #[test]
@@ -143,7 +158,13 @@ mod tests {
 
     fn gauge() -> f64 {
         use crate::metrics::{Family, Value};
-        match crate::metrics::get().users_today.read(false).into_iter().next().map(|r| r.value) {
+        match crate::metrics::get()
+            .users_today
+            .read(false)
+            .into_iter()
+            .next()
+            .map(|r| r.value)
+        {
             Some(Value::Gauge { now, .. }) => now,
             _ => f64::NAN,
         }

@@ -34,26 +34,38 @@ pub fn child_main(args: &[OsString]) -> Option<i32> {
     if args.get(1).and_then(|a| a.to_str()) != Some(CHILD_ARG) {
         return None;
     }
-    let (Some(demo), Some(id)) = (args.get(2), args.get(3).and_then(|a| a.to_str()?.parse::<u64>().ok())) else {
+    let (Some(demo), Some(id)) = (
+        args.get(2),
+        args.get(3).and_then(|a| a.to_str()?.parse::<u64>().ok()),
+    ) else {
         return Some(2);
     };
-    Some(match mapcro_replay::preview::read(Path::new(demo), id).and_then(|p| serde_json::to_string(&p).map_err(|_| reason::PARSE_FAILED)) {
-        Ok(json) => {
-            println!("{json}");
-            0
-        }
-        Err(why) => {
-            println!("{why}");
-            1
-        }
-    })
+    Some(
+        match mapcro_replay::preview::read(Path::new(demo), id)
+            .and_then(|p| serde_json::to_string(&p).map_err(|_| reason::PARSE_FAILED))
+        {
+            Ok(json) => {
+                println!("{json}");
+                0
+            }
+            Err(why) => {
+                println!("{why}");
+                1
+            }
+        },
+    )
 }
 
 /// Match `id`'s preview from the demo at `demo`, read in a child (`exe` with [`CHILD_ARG`]): the
 /// preview, checked, or a reason code.
 pub fn read(exe: &Path, demo: &Path, id: u64, timeout: Duration) -> Result<Preview, &'static str> {
     let mut cmd = Command::new(exe);
-    cmd.arg(CHILD_ARG).arg(demo).arg(id.to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.arg(CHILD_ARG)
+        .arg(demo)
+        .arg(id.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     crate::parse::quiet(&mut cmd);
     let mut child = cmd.spawn().map_err(|_| reason::PARSE_FAILED)?;
     // Read while it runs, so a full pipe can't stall it.
@@ -78,8 +90,14 @@ pub fn read(exe: &Path, demo: &Path, id: u64, timeout: Duration) -> Result<Previ
     };
     let said = reader.join().map_err(|_| reason::PARSE_FAILED)?;
     if !status.success() {
-        let code = String::from_utf8_lossy(&said[..said.len().min(64)]).trim().to_owned();
-        return Err(reason::ALL.iter().copied().find(|r| *r == code).unwrap_or(reason::PARSE_FAILED));
+        let code = String::from_utf8_lossy(&said[..said.len().min(64)])
+            .trim()
+            .to_owned();
+        return Err(reason::ALL
+            .iter()
+            .copied()
+            .find(|r| *r == code)
+            .unwrap_or(reason::PARSE_FAILED));
     }
     checked(&said, id)
 }
@@ -90,9 +108,21 @@ pub fn checked(json: &[u8], id: u64) -> Result<Preview, &'static str> {
         return Err(reason::PARSE_FAILED);
     }
     let p: Preview = serde_json::from_slice(json).map_err(|_| reason::PARSE_FAILED)?;
-    let shaped = p.match_id == id && p.teams.len() == 2 && p.teams.iter().zip(["amber", "sapphire"]).all(|(t, name)| t.team == name && t.heroes.len() <= 12);
-    let winner_ok = p.winner.as_deref().is_none_or(|w| w == "amber" || w == "sapphire");
-    if shaped && winner_ok { Ok(p) } else { Err(reason::PARSE_FAILED) }
+    let shaped = p.match_id == id
+        && p.teams.len() == 2
+        && p.teams
+            .iter()
+            .zip(["amber", "sapphire"])
+            .all(|(t, name)| t.team == name && t.heroes.len() <= 12);
+    let winner_ok = p
+        .winner
+        .as_deref()
+        .is_none_or(|w| w == "amber" || w == "sapphire");
+    if shaped && winner_ok {
+        Ok(p)
+    } else {
+        Err(reason::PARSE_FAILED)
+    }
 }
 
 /// One file's preview, for the file as it was (size, time in ms), or why it has none.
@@ -122,18 +152,42 @@ impl Cache {
 
     /// The cached answer for match `id`'s file at this size and time.
     pub fn get(&self, id: &str, size: u64, modified: u64) -> Option<&Result<Preview, String>> {
-        self.entries.get(id).filter(|e| e.size == size && e.modified == modified).map(|e| &e.result)
+        self.entries
+            .get(id)
+            .filter(|e| e.size == size && e.modified == modified)
+            .map(|e| &e.result)
     }
 
     /// Keep an answer. A timeout isn't kept (the machine may only have been busy).
-    pub fn put(&mut self, id: &str, size: u64, modified: u64, result: Result<Preview, &'static str>) {
+    pub fn put(
+        &mut self,
+        id: &str,
+        size: u64,
+        modified: u64,
+        result: Result<Preview, &'static str>,
+    ) {
         if result == Err(reason::TIMEOUT) {
             return;
         }
         self.next += 1;
-        self.entries.insert(id.to_owned(), Entry { size, modified, result: result.map_err(str::to_owned), n: self.next });
+        self.entries.insert(
+            id.to_owned(),
+            Entry {
+                size,
+                modified,
+                result: result.map_err(str::to_owned),
+                n: self.next,
+            },
+        );
         while self.entries.len() > Self::MAX {
-            let Some(oldest) = self.entries.iter().min_by_key(|(_, e)| e.n).map(|(k, _)| k.clone()) else { break };
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| e.n)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
             self.entries.remove(&oldest);
         }
     }
@@ -148,7 +202,9 @@ impl Cache {
 
     /// The cache in `dir`, or an empty one (missing, unreadable or not ours).
     pub fn load(dir: &Path) -> Cache {
-        let Ok(f) = std::fs::File::open(dir.join(Self::FILE)) else { return Cache::default() };
+        let Ok(f) = std::fs::File::open(dir.join(Self::FILE)) else {
+            return Cache::default();
+        };
         let mut json = Vec::new();
         if f.take(8 << 20).read_to_end(&mut json).is_err() {
             return Cache::default();
@@ -160,7 +216,10 @@ impl Cache {
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let tmp = dir.join(format!("{}.{}.tmp", Self::FILE, std::process::id()));
-        std::fs::write(&tmp, serde_json::to_vec(self).map_err(std::io::Error::other)?)?;
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec(self).map_err(std::io::Error::other)?,
+        )?;
         std::fs::rename(&tmp, dir.join(Self::FILE))
     }
 }
@@ -171,15 +230,32 @@ mod tests {
     use mapcro_replay::preview::{EndPlayer, teams};
 
     fn preview(id: u64) -> Preview {
-        let p = |index, team, hero_id| EndPlayer { index, team, hero_id, kills: 2, souls: 1000 };
-        Preview { match_id: id, start_time: 0, duration_s: 1800, game_mode: 1, winner: Some("amber".into()), teams: teams(&[p(1, 2, 7), p(2, 3, 13)]), build: Some(6839) }
+        let p = |index, team, hero_id| EndPlayer {
+            index,
+            team,
+            hero_id,
+            kills: 2,
+            souls: 1000,
+        };
+        Preview {
+            match_id: id,
+            start_time: 0,
+            duration_s: 1800,
+            game_mode: 1,
+            winner: Some("amber".into()),
+            teams: teams(&[p(1, 2, 7), p(2, 3, 13)]),
+            build: Some(6839),
+        }
     }
 
     #[test]
     fn only_the_child_argument_makes_a_child() {
         let a = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(child_main(&a(&["app"])), None);
-        assert_eq!(child_main(&a(&["app", crate::parse::CHILD_ARG, "d.dem", "o", "1"])), None);
+        assert_eq!(
+            child_main(&a(&["app", crate::parse::CHILD_ARG, "d.dem", "o", "1"])),
+            None
+        );
         assert_eq!(child_main(&a(&["app", CHILD_ARG, "d.dem"])), Some(2));
         assert_eq!(child_main(&a(&["app", CHILD_ARG, "d.dem", "x"])), Some(2));
     }
@@ -201,9 +277,18 @@ mod tests {
         assert_eq!(checked(b"{\"not\":1}", 5), Err(reason::PARSE_FAILED));
         let mut p = preview(5);
         p.teams.swap(0, 1);
-        assert_eq!(checked(&serde_json::to_vec(&p).expect("json"), 5), Err(reason::PARSE_FAILED));
-        let p = Preview { winner: Some("red".into()), ..preview(5) };
-        assert_eq!(checked(&serde_json::to_vec(&p).expect("json"), 5), Err(reason::PARSE_FAILED));
+        assert_eq!(
+            checked(&serde_json::to_vec(&p).expect("json"), 5),
+            Err(reason::PARSE_FAILED)
+        );
+        let p = Preview {
+            winner: Some("red".into()),
+            ..preview(5)
+        };
+        assert_eq!(
+            checked(&serde_json::to_vec(&p).expect("json"), 5),
+            Err(reason::PARSE_FAILED)
+        );
     }
 
     #[test]
@@ -248,13 +333,19 @@ mod tests {
         let t = tempfile::tempdir().expect("tempdir");
         let child = |body: &str| {
             let p = t.path().join("child.sh");
-            std::fs::write(&p, format!("#!/bin/sh\n[ \"$1\" = {CHILD_ARG} ] || exit 9\n{body}\n")).expect("script");
+            std::fs::write(
+                &p,
+                format!("#!/bin/sh\n[ \"$1\" = {CHILD_ARG} ] || exit 9\n{body}\n"),
+            )
+            .expect("script");
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
             // A parallel test's fork can still hold the script's write fd for a moment, and exec
             // then fails with "Text file busy" (ETXTBSY); wait until it runs (it exits 9 here).
             for _ in 0..200 {
                 match Command::new(&p).arg("probe").status() {
-                    Err(e) if e.raw_os_error() == Some(26) => std::thread::sleep(Duration::from_millis(10)),
+                    Err(e) if e.raw_os_error() == Some(26) => {
+                        std::thread::sleep(Duration::from_millis(10))
+                    }
                     _ => break,
                 }
             }
@@ -262,11 +353,31 @@ mod tests {
         };
         let demo = t.path().join("5.dem");
         let json = serde_json::to_string(&preview(5)).expect("json");
-        assert_eq!(read(&child(&format!("echo '{json}'")), &demo, 5, TIMEOUT), Ok(preview(5)));
-        assert_eq!(read(&child("echo corrupt; exit 1"), &demo, 5, TIMEOUT), Err(reason::CORRUPT));
-        assert_eq!(read(&child("echo what; exit 1"), &demo, 5, TIMEOUT), Err(reason::PARSE_FAILED));
-        assert_eq!(read(&child("exec sleep 30"), &demo, 5, Duration::from_millis(200)), Err(reason::TIMEOUT));
+        assert_eq!(
+            read(&child(&format!("echo '{json}'")), &demo, 5, TIMEOUT),
+            Ok(preview(5))
+        );
+        assert_eq!(
+            read(&child("echo corrupt; exit 1"), &demo, 5, TIMEOUT),
+            Err(reason::CORRUPT)
+        );
+        assert_eq!(
+            read(&child("echo what; exit 1"), &demo, 5, TIMEOUT),
+            Err(reason::PARSE_FAILED)
+        );
+        assert_eq!(
+            read(
+                &child("exec sleep 30"),
+                &demo,
+                5,
+                Duration::from_millis(200)
+            ),
+            Err(reason::TIMEOUT)
+        );
         // A child that won't stop talking is cut off and refused.
-        assert_eq!(read(&child("yes"), &demo, 5, Duration::from_secs(5)), Err(reason::PARSE_FAILED));
+        assert_eq!(
+            read(&child("yes"), &demo, 5, Duration::from_secs(5)),
+            Err(reason::PARSE_FAILED)
+        );
     }
 }

@@ -49,9 +49,7 @@ pub fn decode_vtex(data: &[u8]) -> Result<Texture> {
         .offset
         .checked_add(block.data.len())
         .ok_or(Error::TruncatedResource)?;
-    let pixels = data
-        .get(pixel_start..)
-        .ok_or(Error::TruncatedResource)?;
+    let pixels = data.get(pixel_start..).ok_or(Error::TruncatedResource)?;
     parse_texture(block.data, pixels)
 }
 
@@ -414,9 +412,7 @@ fn parse_extra_data(
     }
 
     let table = 32usize
-        .checked_add(
-            usize::try_from(extra_data_offset).map_err(|_| Error::ExtraDataOutOfBounds)?,
-        )
+        .checked_add(usize::try_from(extra_data_offset).map_err(|_| Error::ExtraDataOutOfBounds)?)
         .ok_or(Error::ExtraDataOutOfBounds)?;
     let table_len = usize::try_from(extra_data_count)
         .map_err(|_| Error::ExtraDataOutOfBounds)?
@@ -473,7 +469,8 @@ fn parse_compressed_mips(payload: &[u8], mip_count: u8) -> Result<CompressedMips
         return Err(Error::CompressedMipTable);
     }
     let method = u32_at(payload, 0)?;
-    let table_offset = usize::try_from(u32_at(payload, 4)?).map_err(|_| Error::CompressedMipTable)?;
+    let table_offset =
+        usize::try_from(u32_at(payload, 4)?).map_err(|_| Error::CompressedMipTable)?;
     let count = u32_at(payload, 8)?;
     if count != u32::from(mip_count) {
         return Err(Error::CompressedMipCount);
@@ -490,7 +487,11 @@ fn parse_compressed_mips(payload: &[u8], mip_count: u8) -> Result<CompressedMips
         return Err(Error::CompressedMipTable);
     }
 
-    let mut sizes = Vec::with_capacity(usize::try_from(count).map_err(|_| Error::CompressedMipTable)?.min(32));
+    let mut sizes = Vec::with_capacity(
+        usize::try_from(count)
+            .map_err(|_| Error::CompressedMipTable)?
+            .min(32),
+    );
     for index in 0..count {
         let position = table_offset
             .checked_add(
@@ -551,21 +552,13 @@ fn decompress_mip(input: &[u8], expected: usize, method: u32) -> Result<Vec<u8>>
 }
 
 fn u16_at(data: &[u8], offset: usize) -> Result<u16> {
-    let end = offset
-        .checked_add(2)
-        .ok_or(Error::TextureHeaderTooSmall)?;
-    let bytes = data
-        .get(offset..end)
-        .ok_or(Error::TextureHeaderTooSmall)?;
+    let end = offset.checked_add(2).ok_or(Error::TextureHeaderTooSmall)?;
+    let bytes = data.get(offset..end).ok_or(Error::TextureHeaderTooSmall)?;
     Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
 fn u32_at(data: &[u8], offset: usize) -> Result<u32> {
-    let end = offset
-        .checked_add(4)
-        .ok_or(Error::TextureHeaderTooSmall)?;
-    let bytes = data
-        .get(offset..end)
-        .ok_or(Error::TextureHeaderTooSmall)?;
+    let end = offset.checked_add(4).ok_or(Error::TextureHeaderTooSmall)?;
+    let bytes = data.get(offset..end).ok_or(Error::TextureHeaderTooSmall)?;
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }

@@ -45,8 +45,11 @@ pub fn build_fixture(entries: &[FixtureEntry], map_entries: &[FixtureEntry]) -> 
     tree.push(0);
 
     std::fs::write(game.join("pak01_000.vpk"), &chunk).expect("write chunk");
-    std::fs::write(game.join("pak01_dir.vpk"), vpk_dir(&tree, chunk.len() as u32))
-        .expect("write dir vpk");
+    std::fs::write(
+        game.join("pak01_dir.vpk"),
+        vpk_dir(&tree, chunk.len() as u32),
+    )
+    .expect("write dir vpk");
 
     let mut map_chunk = Vec::new();
     let mut map_tree = Vec::new();
@@ -61,12 +64,7 @@ pub fn build_fixture(entries: &[FixtureEntry], map_entries: &[FixtureEntry]) -> 
     Fixture { _dir: dir, game }
 }
 
-fn append_tree_entry(
-    tree: &mut Vec<u8>,
-    entry: &FixtureEntry,
-    chunk: &mut Vec<u8>,
-    archive: u16,
-) {
+fn append_tree_entry(tree: &mut Vec<u8>, entry: &FixtureEntry, chunk: &mut Vec<u8>, archive: u16) {
     let (extension, folder, name) = split_vpk_path(&entry.path);
     let offset = chunk.len() as u32;
     let crc = entry

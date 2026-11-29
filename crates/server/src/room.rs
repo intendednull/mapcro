@@ -56,20 +56,38 @@ pub enum RoomCmd {
         want_base: bool,
         reply: oneshot::Sender<Result<Joined, CloseReason>>,
     },
-    Msg { conn: ConnId, msg: ClientMsg },
+    Msg {
+        conn: ConnId,
+        msg: ClientMsg,
+    },
     /// Boxed as it arrives (`WireIn::Presence`): several times the other commands' size.
-    Presence { conn: ConnId, state: Box<Presence> },
-    Leave { conn: ConnId },
+    Presence {
+        conn: ConnId,
+        state: Box<Presence>,
+    },
+    Leave {
+        conn: ConnId,
+    },
     /// The board as it is now (for cloning).
-    Snapshot { reply: oneshot::Sender<mapcro_schema::Doc> },
+    Snapshot {
+        reply: oneshot::Sender<mapcro_schema::Doc>,
+    },
     /// The board's size as JSON now, or `None` if it's over `SNAPSHOT_MAX_BYTES` (for a
     /// download, before anything is copied: boardfile.rs).
-    DocBytes { reply: oneshot::Sender<Option<usize>> },
+    DocBytes {
+        reply: oneshot::Sender<Option<usize>>,
+    },
     /// Close every connection that came in through this link, or through a session by it.
-    Revoke { link_hash: String },
+    Revoke {
+        link_hash: String,
+    },
     /// A session's room: whether it has a live tab for this board through this grant (sessions
     /// spec §3.4, check 4).
-    TabLive { board: String, grant: String, reply: oneshot::Sender<bool> },
+    TabLive {
+        board: String,
+        grant: String,
+        reply: oneshot::Sender<bool>,
+    },
     /// Unload now if nobody is in the room (the server is at its open-room or memory cap).
     Unload,
 }
@@ -88,8 +106,12 @@ const MAX_BATCH_BYTES: usize = 256 * 1024;
 #[cfg(feature = "failpoints")]
 fn failpoint(name: &str) {
     static HITS: AtomicUsize = AtomicUsize::new(0);
-    let Ok(spec) = std::env::var("MAPCRO_FAILPOINT") else { return };
-    let Some((at, n)) = spec.split_once(':') else { return };
+    let Ok(spec) = std::env::var("MAPCRO_FAILPOINT") else {
+        return;
+    };
+    let Some((at, n)) = spec.split_once(':') else {
+        return;
+    };
     if at == name && HITS.fetch_add(1, Ordering::SeqCst) + 1 == n.parse::<usize>().unwrap_or(0) {
         eprintln!("failpoint {name} hit {n} times: aborting");
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -106,7 +128,10 @@ fn failpoint(_: &str) {}
 fn record_commit(messages: usize, writes: usize) {
     use std::io::Write as _;
     if let Some(path) = std::env::var_os("MAPCRO_COMMIT_STATS")
-        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+        && let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
     {
         let _ = writeln!(f, "{messages} {writes}");
     }
@@ -173,7 +198,11 @@ fn session_role_for(peer: Option<&Via>, reader: Option<&Via>) -> Option<LinkRole
 /// the reader isn't in (`session_role_for`): then nobody. A board's own people would otherwise
 /// see a session's tie ("following", "presenting") beside someone the board says is view only.
 /// `viewers`: this board room's view-role peers, with the session each came through.
-fn following_for(following: Option<u64>, viewers: &HashMap<u64, Option<Via>>, reader: Option<&Via>) -> Option<u64> {
+fn following_for(
+    following: Option<u64>,
+    viewers: &HashMap<u64, Option<Via>>,
+    reader: Option<&Via>,
+) -> Option<u64> {
     let t = following?;
     match viewers.get(&t) {
         Some(via) if session_role_for(via.as_ref(), reader).is_none() => None,
@@ -271,7 +300,13 @@ pub enum FreshBase {
 /// The counter is the outbox's queued bytes, which the socket task decrements as it sends. The
 /// `u64` is the log length when the room took the join (Ready's `head`); everything up to it is
 /// durable, as joins are handled between batches.
-pub type Joined = (ConnId, mpsc::Receiver<Out>, Arc<AtomicUsize>, Option<FreshBase>, u64);
+pub type Joined = (
+    ConnId,
+    mpsc::Receiver<Out>,
+    Arc<AtomicUsize>,
+    Option<FreshBase>,
+    u64,
+);
 
 /// Sessions per room. Beyond this, joins are refused (security review M1).
 pub const MAX_SESSIONS: usize = 64;
@@ -294,7 +329,9 @@ struct Handle {
 
 /// A room's memory estimate: its document, its tables, and a fixed base.
 fn weigh(a: &Authority) -> usize {
-    ROOM_BASE_BYTES + a.doc().approx_heap_bytes() + (a.clients_len() + a.rejections_len()) * ROW_BYTES
+    ROOM_BASE_BYTES
+        + a.doc().approx_heap_bytes()
+        + (a.clients_len() + a.rejections_len()) * ROW_BYTES
 }
 
 #[derive(Default)]
@@ -326,8 +363,16 @@ pub struct Compaction {
 
 impl Compaction {
     fn from_env() -> Compaction {
-        let num = |k: &str, d: u64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-        Compaction { every_ops: num("BOARD_COMPACT_OPS", 10_000), keep_ops: num("BOARD_KEEP_OPS", 2_000) as usize }
+        let num = |k: &str, d: u64| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        Compaction {
+            every_ops: num("BOARD_COMPACT_OPS", 10_000),
+            keep_ops: num("BOARD_KEEP_OPS", 2_000) as usize,
+        }
     }
 }
 
@@ -360,7 +405,13 @@ pub enum RoomError {
 
 impl Rooms {
     pub fn new(store: Store, idle: std::time::Duration, caps: Caps) -> Rooms {
-        Rooms { store, idle, caps, compaction: Compaction::from_env(), reg: Arc::default() }
+        Rooms {
+            store,
+            idle,
+            caps,
+            compaction: Compaction::from_env(),
+            reg: Arc::default(),
+        }
     }
 
     fn registry(&self) -> std::sync::MutexGuard<'_, Registry> {
@@ -369,14 +420,26 @@ impl Rooms {
 
     /// The open rooms' memory estimates, summed.
     fn resident(&self) -> usize {
-        self.registry().open.values().filter(|h| !h.tx.is_closed()).map(|h| h.weight.load(Ordering::Relaxed)).sum()
+        self.registry()
+            .open
+            .values()
+            .filter(|h| !h.tx.is_closed())
+            .map(|h| h.weight.load(Ordering::Relaxed))
+            .sum()
     }
 
     /// Ask one idle room to unload; true if there was one.
     fn nudge_idle(&self) -> Option<mpsc::Sender<RoomCmd>> {
         let reg = self.registry();
-        let victim = reg.open.values().find(|h| h.occupancy.load(Ordering::Relaxed) == 0 && !h.tx.is_closed())?;
-        victim.tx.try_send(RoomCmd::Unload).ok().map(|()| victim.tx.clone())
+        let victim = reg
+            .open
+            .values()
+            .find(|h| h.occupancy.load(Ordering::Relaxed) == 0 && !h.tx.is_closed())?;
+        victim
+            .tx
+            .try_send(RoomCmd::Unload)
+            .ok()
+            .map(|()| victim.tx.clone())
     }
 
     /// Room for one more board: free below the cap, else unload an idle room to make some
@@ -389,9 +452,15 @@ impl Rooms {
                 reg.open.retain(|_, h| !h.tx.is_closed());
                 if reg.open.len() + reg.loading < self.caps.max_open_rooms {
                     reg.loading += 1;
-                    return Ok(Reservation { reg: self.reg.clone(), held: true });
+                    return Ok(Reservation {
+                        reg: self.reg.clone(),
+                        held: true,
+                    });
                 }
-                reg.open.values().find(|h| h.occupancy.load(Ordering::Relaxed) == 0).map(|h| h.tx.clone())
+                reg.open
+                    .values()
+                    .find(|h| h.occupancy.load(Ordering::Relaxed) == 0)
+                    .map(|h| h.tx.clone())
             };
             let Some(victim) = victim else { break };
             if victim.try_send(RoomCmd::Unload).is_ok() {
@@ -408,8 +477,17 @@ impl Rooms {
         }
         let mut slot = self.reserve().await?;
         let q = self.caps.quota;
-        let caps = LoadCaps { ops: q.max_log_ops, bytes: q.max_log_bytes, clients: q.max_clients, rejections: q.max_rejections };
-        let stored = self.store.load_board(board.to_owned(), caps, q).await?.ok_or(RoomError::NotFound)?;
+        let caps = LoadCaps {
+            ops: q.max_log_ops,
+            bytes: q.max_log_bytes,
+            clients: q.max_clients,
+            rejections: q.max_rejections,
+        };
+        let stored = self
+            .store
+            .load_board(board.to_owned(), caps, q)
+            .await?
+            .ok_or(RoomError::NotFound)?;
         let weight = Arc::new(AtomicUsize::new(weigh(&stored.authority)));
         let base_seq = stored.base_seq;
         let mut room = Some(stored.authority);
@@ -423,8 +501,14 @@ impl Rooms {
                     drop(reg); // before `slot`, whose drop takes the lock
                     return Ok(tx);
                 }
-                let resident: usize = reg.open.values().map(|h| h.weight.load(Ordering::Relaxed)).sum();
-                if reg.open.is_empty() || resident + weight.load(Ordering::Relaxed) <= self.caps.room_memory_bytes {
+                let resident: usize = reg
+                    .open
+                    .values()
+                    .map(|h| h.weight.load(Ordering::Relaxed))
+                    .sum();
+                if reg.open.is_empty()
+                    || resident + weight.load(Ordering::Relaxed) <= self.caps.room_memory_bytes
+                {
                     let authority = room.take().ok_or(RoomError::Unavailable)?;
                     let tx = self.spawn(board, authority, base_seq, weight.clone(), &mut reg);
                     // The reservation became the open room in one step under the lock.
@@ -433,7 +517,10 @@ impl Rooms {
                     tracing::info!(board, "room opened");
                     return Ok(tx);
                 }
-                reg.open.values().find(|h| h.occupancy.load(Ordering::Relaxed) == 0).map(|h| h.tx.clone())
+                reg.open
+                    .values()
+                    .find(|h| h.occupancy.load(Ordering::Relaxed) == 0)
+                    .map(|h| h.tx.clone())
             };
             let Some(victim) = victim else { break };
             if victim.try_send(RoomCmd::Unload).is_ok() {
@@ -444,7 +531,14 @@ impl Rooms {
         Err(RoomError::Busy)
     }
 
-    fn spawn(&self, board: &str, authority: Authority, base_seq: u64, weight: Arc<AtomicUsize>, reg: &mut Registry) -> mpsc::Sender<RoomCmd> {
+    fn spawn(
+        &self,
+        board: &str,
+        authority: Authority,
+        base_seq: u64,
+        weight: Arc<AtomicUsize>,
+        reg: &mut Registry,
+    ) -> mpsc::Sender<RoomCmd> {
         let (tx, rx) = mpsc::channel(1024);
         let occupancy = Arc::new(AtomicUsize::new(0));
         let room = Room {
@@ -478,13 +572,24 @@ impl Rooms {
             registry.forget(&id, &sender);
             tracing::info!(board = id, "room closed");
         });
-        reg.open.insert(board.to_owned(), Handle { tx: tx.clone(), occupancy, weight });
+        reg.open.insert(
+            board.to_owned(),
+            Handle {
+                tx: tx.clone(),
+                occupancy,
+                weight,
+            },
+        );
         tx
     }
 
     /// The room if it's open, without loading it.
     pub fn lookup(&self, board: &str) -> Option<mpsc::Sender<RoomCmd>> {
-        self.registry().open.get(board).filter(|h| !h.tx.is_closed()).map(|h| h.tx.clone())
+        self.registry()
+            .open
+            .get(board)
+            .filter(|h| !h.tx.is_closed())
+            .map(|h| h.tx.clone())
     }
 
     /// Join a board's room. Retries if the room unloaded between lookup and join.
@@ -499,7 +604,13 @@ impl Rooms {
         for _ in 0..3 {
             let room = self.get(board).await?;
             let (reply, joined) = oneshot::channel();
-            let cmd = RoomCmd::Join { link_hash: link_hash.clone(), via: via.clone(), role, want_base, reply };
+            let cmd = RoomCmd::Join {
+                link_hash: link_hash.clone(),
+                via: via.clone(),
+                role,
+                want_base,
+                reply,
+            };
             if room.send(cmd).await.is_ok()
                 && let Ok(j) = joined.await
             {
@@ -551,11 +662,23 @@ impl Rooms {
 
     /// Whether `session`'s document has a live tab for `board` through `grant`, loading the
     /// session's room if needed (sessions spec §3.4, check 4).
-    pub async fn tab_live(&self, session: &str, board: &str, grant: &str) -> Result<bool, RoomError> {
+    pub async fn tab_live(
+        &self,
+        session: &str,
+        board: &str,
+        grant: &str,
+    ) -> Result<bool, RoomError> {
         for _ in 0..3 {
             let room = self.get(session).await?;
             let (reply, rx) = oneshot::channel();
-            if room.send(RoomCmd::TabLive { board: board.to_owned(), grant: grant.to_owned(), reply }).await.is_ok()
+            if room
+                .send(RoomCmd::TabLive {
+                    board: board.to_owned(),
+                    grant: grant.to_owned(),
+                    reply,
+                })
+                .await
+                .is_ok()
                 && let Ok(live) = rx.await
             {
                 return Ok(live);
@@ -570,7 +693,13 @@ impl Rooms {
     /// committed. Returns at once: each room is sent to by its own task, so neither a dropped
     /// request nor one room's full mailbox keeps the others from closing those connections.
     pub fn revoke_everywhere(&self, hashes: &[String]) {
-        let open: Vec<mpsc::Sender<RoomCmd>> = self.registry().open.values().filter(|h| !h.tx.is_closed()).map(|h| h.tx.clone()).collect();
+        let open: Vec<mpsc::Sender<RoomCmd>> = self
+            .registry()
+            .open
+            .values()
+            .filter(|h| !h.tx.is_closed())
+            .map(|h| h.tx.clone())
+            .collect();
         for room in open {
             send_revokes(room, hashes.to_vec());
         }
@@ -585,7 +714,11 @@ impl Rooms {
     }
 
     pub fn open_count(&self) -> usize {
-        self.registry().open.values().filter(|h| !h.tx.is_closed()).count()
+        self.registry()
+            .open
+            .values()
+            .filter(|h| !h.tx.is_closed())
+            .count()
     }
 }
 
@@ -634,7 +767,9 @@ impl Room {
         crate::metrics::failures::record(
             crate::metrics::failures::FailureKind::Storage,
             "room_closed",
-            &[crate::metrics::failures::Part::Word("a room's write failed; the room closed")],
+            &[crate::metrics::failures::Part::Word(
+                "a room's write failed; the room closed",
+            )],
         );
         let all: Vec<ConnId> = self.peers.keys().copied().collect();
         for conn in all {
@@ -644,7 +779,11 @@ impl Room {
 
     /// Handle one command; engine messages go in a batch with any queued behind them, and a
     /// command that ends a batch is handled right after it.
-    async fn dispatch(&mut self, cmd: RoomCmd, rx: &mut mpsc::Receiver<RoomCmd>) -> Result<(), StoreError> {
+    async fn dispatch(
+        &mut self,
+        cmd: RoomCmd,
+        rx: &mut mpsc::Receiver<RoomCmd>,
+    ) -> Result<(), StoreError> {
         let mut cmd = cmd;
         loop {
             if let RoomCmd::Msg { conn, msg } = cmd {
@@ -666,7 +805,13 @@ impl Room {
 
     async fn dispatch_one(&mut self, cmd: RoomCmd) -> Result<(), StoreError> {
         let result = match cmd {
-            RoomCmd::Join { link_hash, via, role, want_base, reply } => {
+            RoomCmd::Join {
+                link_hash,
+                via,
+                role,
+                want_base,
+                reply,
+            } => {
                 self.join(link_hash, via, role, want_base, reply);
                 Ok(())
             }
@@ -700,10 +845,18 @@ impl Room {
             }
             RoomCmd::DocBytes { reply } => {
                 self.snapshot_within(0);
-                let _ = reply.send(self.snapshot.as_ref().and_then(|(_, doc)| doc.as_ref().map(|d| d.len())));
+                let _ = reply.send(
+                    self.snapshot
+                        .as_ref()
+                        .and_then(|(_, doc)| doc.as_ref().map(|d| d.len())),
+                );
                 Ok(())
             }
-            RoomCmd::TabLive { board, grant, reply } => {
+            RoomCmd::TabLive {
+                board,
+                grant,
+                reply,
+            } => {
                 let live = self
                     .authority
                     .doc()
@@ -716,7 +869,10 @@ impl Room {
                 let gone: Vec<ConnId> = self
                     .peers
                     .iter()
-                    .filter(|(_, p)| p.link_hash == link_hash || p.via.as_ref().is_some_and(|v| v.session_hash == link_hash))
+                    .filter(|(_, p)| {
+                        p.link_hash == link_hash
+                            || p.via.as_ref().is_some_and(|v| v.session_hash == link_hash)
+                    })
                     .map(|(c, _)| *c)
                     .collect();
                 for conn in gone {
@@ -742,7 +898,10 @@ impl Room {
         if self.flush_at.is_none() {
             // Now, unless presence went out less than a batch ago: then when that batch ends.
             let now = tokio::time::Instant::now();
-            self.flush_at = Some(self.last_flush.map_or(now, |t| (t + PRESENCE_BATCH).max(now)));
+            self.flush_at = Some(
+                self.last_flush
+                    .map_or(now, |t| (t + PRESENCE_BATCH).max(now)),
+            );
         }
     }
 
@@ -776,12 +935,26 @@ impl Room {
         let entries: HashMap<u64, PeerPresence> = owed
             .iter()
             .map(|(id, role)| {
-                let state = self.peers.get(&ConnId(*id)).and_then(|p| p.presence.clone());
-                (*id, PeerPresence { peer: *id, role: *role, session_role: None, state })
+                let state = self
+                    .peers
+                    .get(&ConnId(*id))
+                    .and_then(|p| p.presence.clone());
+                (
+                    *id,
+                    PeerPresence {
+                        peer: *id,
+                        role: *role,
+                        session_role: None,
+                        state,
+                    },
+                )
             })
             .collect();
         // The session each of them came through, and its role there: stamped per reader.
-        let through: HashMap<u64, Via> = owed.iter().filter_map(|(id, _)| Some((*id, self.peers.get(&ConnId(*id))?.via.clone()?))).collect();
+        let through: HashMap<u64, Via> = owed
+            .iter()
+            .filter_map(|(id, _)| Some((*id, self.peers.get(&ConnId(*id))?.via.clone()?)))
+            .collect();
         let viewers = self.viewers();
         // Everyone gets the batch minus their own entry, plus anything they missed.
         let mut slow = Vec::new();
@@ -807,8 +980,15 @@ impl Room {
                 .filter_map(|id| entries.get(id).cloned())
                 .map(|e| {
                     let session_role = session_role_for(through.get(&e.peer), p.via.as_ref());
-                    let state = e.state.map(|s| Presence { following: following_for(s.following, &viewers, p.via.as_ref()), ..s });
-                    PeerPresence { session_role, state, ..e }
+                    let state = e.state.map(|s| Presence {
+                        following: following_for(s.following, &viewers, p.via.as_ref()),
+                        ..s
+                    });
+                    PeerPresence {
+                        session_role,
+                        state,
+                        ..e
+                    }
                 })
                 .collect();
             if !mine.is_empty() && !p.offer(Out::Frame(frame(&WireOut::Presence { peers: mine }))) {
@@ -830,7 +1010,11 @@ impl Room {
         if self.authority.doc().kind() == mapcro_schema::DocKind::Session {
             return HashMap::new();
         }
-        self.peers.iter().filter(|(_, p)| p.role == LinkRole::View).map(|(c, p)| (c.0, p.via.clone())).collect()
+        self.peers
+            .iter()
+            .filter(|(_, p)| p.role == LinkRole::View)
+            .map(|(c, p)| (c.0, p.via.clone()))
+            .collect()
     }
 
     fn join(
@@ -850,7 +1034,15 @@ impl Room {
         let conn = ConnId(self.next_conn);
         self.next_conn += 1;
         let (out, rx) = mpsc::channel(OUTBOX_DEPTH);
-        let peer = Peer { link_hash, via, role: link_role, out, queued: Arc::default(), presence: None, missed: Vec::new() };
+        let peer = Peer {
+            link_hash,
+            via,
+            role: link_role,
+            out,
+            queued: Arc::default(),
+            presence: None,
+            missed: Vec::new(),
+        };
         self.authority.connect(conn, role);
         // Everyone already here, so the newcomer sees the room at once.
         let viewers = self.viewers();
@@ -862,7 +1054,10 @@ impl Room {
                     peer: c.0,
                     role: p.role,
                     session_role: session_role_for(p.via.as_ref(), peer.via.as_ref()),
-                    state: Some(Presence { following: following_for(s.following, &viewers, peer.via.as_ref()), ..s }),
+                    state: Some(Presence {
+                        following: following_for(s.following, &viewers, peer.via.as_ref()),
+                        ..s
+                    }),
                 })
             })
             .collect();
@@ -909,7 +1104,11 @@ impl Room {
     /// produced. A batch stops at the first other command, which is returned to be handled
     /// after the commit: a join's snapshot, a clone or a catch-up range must never see what isn't
     /// on disk yet.
-    async fn batch(&mut self, first: (ConnId, ClientMsg), rx: &mut mpsc::Receiver<RoomCmd>) -> Result<Option<RoomCmd>, StoreError> {
+    async fn batch(
+        &mut self,
+        first: (ConnId, ClientMsg),
+        rx: &mut mpsc::Receiver<RoomCmd>,
+    ) -> Result<Option<RoomCmd>, StoreError> {
         let taken = std::time::Instant::now();
         let mut writes = Vec::new();
         let mut outboxes = Vec::new();
@@ -918,7 +1117,9 @@ impl Room {
         // A batch also ends once compaction is due, so it runs before the quota could bite.
         while outboxes.len() < MAX_BATCH && bytes < MAX_BATCH_BYTES && !self.compaction_due() {
             match rx.try_recv() {
-                Ok(RoomCmd::Msg { conn, msg }) => bytes += self.apply(conn, msg, &mut writes, &mut outboxes)?,
+                Ok(RoomCmd::Msg { conn, msg }) => {
+                    bytes += self.apply(conn, msg, &mut writes, &mut outboxes)?
+                }
                 Ok(other) => {
                     rest = Some(other);
                     break;
@@ -956,12 +1157,15 @@ impl Room {
         // The batch is committed; compaction is housekeeping. If it fails, say so and carry on:
         // the history caps are the backstop (review finding 5).
         if let Err(e) = self.maybe_compact().await {
-            self.compact_retry_at = self.authority.log_len() + (self.compaction.every_ops / 10).max(1);
+            self.compact_retry_at =
+                self.authority.log_len() + (self.compaction.every_ops / 10).max(1);
             tracing::error!(board = self.id, error = %e, retry_at = self.compact_retry_at, "compaction failed; continuing without it");
             crate::metrics::failures::record(
                 crate::metrics::failures::FailureKind::Storage,
                 "compaction",
-                &[crate::metrics::failures::Part::Word("compaction failed; continuing without it")],
+                &[crate::metrics::failures::Part::Word(
+                    "compaction failed; continuing without it",
+                )],
             );
         }
         self.publish_weight();
@@ -978,7 +1182,8 @@ impl Room {
         self.compaction.every_ops > 0
             && len >= self.compact_retry_at
             && len > self.base_seq
-            && (len - self.base_seq >= self.compaction.every_ops || self.authority.log_bytes() >= self.rooms.caps.quota.max_log_bytes / 2)
+            && (len - self.base_seq >= self.compaction.every_ops
+                || self.authority.log_bytes() >= self.rooms.caps.quota.max_log_bytes / 2)
     }
 
     async fn maybe_compact(&mut self) -> Result<(), StoreError> {
@@ -990,29 +1195,55 @@ impl Room {
         }
         let len = self.authority.log_len();
         let quota = self.rooms.caps.quota;
-        let json = serde_json::to_string(self.authority.doc()).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+        let json = serde_json::to_string(self.authority.doc())
+            .map_err(|e| StoreError::Corrupt(e.to_string()))?;
         let (codec, stored) = codec::encode(json.as_bytes());
         let seqs: Vec<_> = self.authority.client_seqs().collect();
         let keep_bytes = quota.max_log_bytes / 4;
-        let (floor, kept) = self.store.compact(self.id.clone(), codec, stored, len, self.compaction.keep_ops, keep_bytes, seqs).await?;
+        let (floor, kept) = self
+            .store
+            .compact(
+                self.id.clone(),
+                codec,
+                stored,
+                len,
+                self.compaction.keep_ops,
+                keep_bytes,
+                seqs,
+            )
+            .await?;
         self.authority.compacted(floor, kept);
         self.base_seq = len;
         // The new base is also a fresh joiner's snapshot.
-        self.snapshot = Some((len, (json.len() <= SNAPSHOT_MAX_BYTES).then(|| Arc::<str>::from(json))));
+        self.snapshot = Some((
+            len,
+            (json.len() <= SNAPSHOT_MAX_BYTES).then(|| Arc::<str>::from(json)),
+        ));
         tracing::info!(board = self.id, base = len, floor, kept, "compacted");
         Ok(())
     }
 
     /// One engine message, in memory: the authority's decision, and the durable writes it needs.
     /// Returns the submitted transaction's JSON size (0 for other messages), for the batch's cap.
-    fn apply(&mut self, conn: ConnId, msg: ClientMsg, writes: &mut Vec<Write>, outboxes: &mut Vec<mapcro_engine::Outbox>) -> Result<usize, StoreError> {
+    fn apply(
+        &mut self,
+        conn: ConnId,
+        msg: ClientMsg,
+        writes: &mut Vec<Write>,
+        outboxes: &mut Vec<mapcro_engine::Outbox>,
+    ) -> Result<usize, StoreError> {
         // Storage or memory full: refuse edits (`ServerFull`). Over the memory budget, ask an idle
         // room to make way, so the refusal lasts only until one has.
-        let over_memory = matches!(msg, ClientMsg::Submit(_)) && self.rooms.resident() > self.rooms.caps.room_memory_bytes;
+        let over_memory = matches!(msg, ClientMsg::Submit(_))
+            && self.rooms.resident() > self.rooms.caps.room_memory_bytes;
         if over_memory && self.rooms.nudge_idle().is_some() {
-            tracing::info!(board = self.id, "room memory budget reached; unloading an idle room");
+            tracing::info!(
+                board = self.id,
+                "room memory budget reached; unloading an idle room"
+            );
         }
-        self.authority.set_storage_full(over_memory || self.store.bytes() >= self.max_storage_bytes);
+        self.authority
+            .set_storage_full(over_memory || self.store.bytes() >= self.max_storage_bytes);
         // Encode a submitted transaction as it would be stored: its stored size is what counts
         // against the board's byte quota, and if it's logged, these are the bytes written.
         let mut encoded = None;
@@ -1021,12 +1252,14 @@ impl Room {
         let (outbox, effects) = match msg {
             ClientMsg::Submit(tx) => {
                 doomed = self.live_tabs_deleted_by(&tx);
-                let json = serde_json::to_vec(&tx).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+                let json =
+                    serde_json::to_vec(&tx).map_err(|e| StoreError::Corrupt(e.to_string()))?;
                 size = json.len();
                 let (codec, stored) = codec::encode(&json);
                 let len = stored.len();
                 encoded = Some((codec, stored));
-                self.authority.handle_stored(conn, ClientMsg::Submit(tx), len)
+                self.authority
+                    .handle_stored(conn, ClientMsg::Submit(tx), len)
             }
             other => self.authority.handle(conn, other),
         };
@@ -1034,7 +1267,9 @@ impl Room {
             writes.push(match effect {
                 Effect::Logged { seq, tx } => {
                     self.note_removed_tabs(&doomed);
-                    let (codec, stored) = encoded.take().ok_or_else(|| StoreError::Corrupt("logged without a submit".into()))?;
+                    let (codec, stored) = encoded
+                        .take()
+                        .ok_or_else(|| StoreError::Corrupt("logged without a submit".into()))?;
                     self.since_weighed += 1;
                     if self.since_weighed >= REWEIGH_EVERY {
                         self.since_weighed = 0;
@@ -1044,14 +1279,30 @@ impl Room {
                     }
                     Write::Op { seq, codec, stored }
                 }
-                Effect::Rejected { client, cseq, reason } => {
+                Effect::Rejected {
+                    client,
+                    cseq,
+                    reason,
+                } => {
                     crate::metrics::get().ops_rejected.inc(((&reason).into(),));
-                    Write::Rejection { client, cseq, reason }
+                    Write::Rejection {
+                        client,
+                        cseq,
+                        reason,
+                    }
                 }
-                Effect::ClientRegistered { client, secret_hash } => Write::Client { client, secret_hash },
-                Effect::RejectionsResolved { client, below } => {
-                    Write::PruneRejections { client, below, next_cseq: self.authority.next_cseq(client) }
-                }
+                Effect::ClientRegistered {
+                    client,
+                    secret_hash,
+                } => Write::Client {
+                    client,
+                    secret_hash,
+                },
+                Effect::RejectionsResolved { client, below } => Write::PruneRejections {
+                    client,
+                    below,
+                    next_cseq: self.authority.next_cseq(client),
+                },
             });
         }
         outboxes.push(outbox);
@@ -1069,7 +1320,11 @@ impl Room {
         tx.ops
             .iter()
             .filter_map(|op| match op {
-                mapcro_schema::Op::Delete { id } if matches!(doc.live(*id), Some(mapcro_schema::Record::Tab(_))) => Some(*id),
+                mapcro_schema::Op::Delete { id }
+                    if matches!(doc.live(*id), Some(mapcro_schema::Record::Tab(_))) =>
+                {
+                    Some(*id)
+                }
                 _ => None,
             })
             .collect()
@@ -1083,7 +1338,8 @@ impl Room {
                 && e.deleted
                 && let mapcro_schema::Record::Tab(t) = &e.record
             {
-                self.removed_tabs.push((t.board.0.clone(), t.grant.0.clone()));
+                self.removed_tabs
+                    .push((t.board.0.clone(), t.grant.0.clone()));
             }
         }
     }
@@ -1107,7 +1363,9 @@ impl Room {
         let mut last: Option<(ServerMsg, Arc<str>)> = None;
         for (to, out) in outbox {
             let (item, fatal) = match out {
-                Outgoing::Msg(msg @ ServerMsg::Rebase { .. }) => (Out::Large(frame(&WireOut::Msg { msg })), false),
+                Outgoing::Msg(msg @ ServerMsg::Rebase { .. }) => {
+                    (Out::Large(frame(&WireOut::Msg { msg })), false)
+                }
                 Outgoing::Msg(msg) => {
                     let fatal = matches!(msg, ServerMsg::Fatal(_));
                     let f = match &last {
@@ -1122,7 +1380,9 @@ impl Room {
                 }
                 Outgoing::CatchUp { from, to } => (Out::CatchUp { from, to }, false),
             };
-            let Some(peer) = self.peers.get(&to) else { continue };
+            let Some(peer) = self.peers.get(&to) else {
+                continue;
+            };
             if !peer.offer(item) {
                 self.close(to, CloseReason::TooSlow);
                 continue;
@@ -1136,12 +1396,18 @@ impl Room {
     /// Publish the room's weight: its document and tables, plus the largest outbox backlog
     /// (live entries are shared, so that's about what all the outboxes hold together).
     fn publish_weight(&self) {
-        let backlog = self.peers.values().map(|p| p.queued.load(Ordering::Relaxed)).max().unwrap_or(0);
+        let backlog = self
+            .peers
+            .values()
+            .map(|p| p.queued.load(Ordering::Relaxed))
+            .max()
+            .unwrap_or(0);
         let snapshot = match &self.snapshot {
             Some((_, Some(doc))) => doc.len(),
             _ => 0,
         };
-        self.weight.store(self.doc_weight + backlog + snapshot, Ordering::Relaxed);
+        self.weight
+            .store(self.doc_weight + backlog + snapshot, Ordering::Relaxed);
     }
 
     fn close(&mut self, conn: ConnId, reason: CloseReason) {
@@ -1167,7 +1433,12 @@ fn send_revokes(room: mpsc::Sender<RoomCmd>, hashes: Vec<String>) {
 /// Close the connections that came in through removed tabs' grants: each grant's links row is
 /// unique to its session, so `Revoke` with its hash closes exactly those (sessions spec §3.7).
 /// The grant itself stays, so undo (a restore) opens the tab again.
-async fn close_removed_tabs(store: Store, rooms: Rooms, session: String, removed: Vec<(String, String)>) {
+async fn close_removed_tabs(
+    store: Store,
+    rooms: Rooms,
+    session: String,
+    removed: Vec<(String, String)>,
+) {
     for (board, grant) in removed {
         if rooms.lookup(&board).is_none() {
             continue; // nobody is on it
@@ -1187,15 +1458,30 @@ mod tests {
     /// A room in the registry whose mailbox is `depth` deep, and its receiving end.
     fn fake_room(rooms: &Rooms, id: &str, depth: usize) -> mpsc::Receiver<RoomCmd> {
         let (tx, rx) = mpsc::channel(depth);
-        rooms.registry().open.insert(id.to_owned(), Handle { tx, occupancy: Arc::default(), weight: Arc::default() });
+        rooms.registry().open.insert(
+            id.to_owned(),
+            Handle {
+                tx,
+                occupancy: Arc::default(),
+                weight: Arc::default(),
+            },
+        );
         rx
     }
 
     fn rooms() -> (Rooms, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = Store::open(&dir.path().join("db")).expect("open");
-        let caps = Caps { quota: Quota::default(), max_open_rooms: 8, room_memory_bytes: 1 << 20, max_storage_bytes: u64::MAX };
-        (Rooms::new(store, std::time::Duration::from_secs(60), caps), dir)
+        let caps = Caps {
+            quota: Quota::default(),
+            max_open_rooms: 8,
+            room_memory_bytes: 1 << 20,
+            max_storage_bytes: u64::MAX,
+        };
+        (
+            Rooms::new(store, std::time::Duration::from_secs(60), caps),
+            dir,
+        )
     }
 
     /// Security review of sessions phase 1, finding 3: one room with a full mailbox doesn't hold
@@ -1204,18 +1490,34 @@ mod tests {
     async fn a_full_room_does_not_hold_up_revocation_elsewhere() {
         let (rooms, _dir) = rooms();
         let mut stuck = fake_room(&rooms, "stuck", 1);
-        rooms.lookup("stuck").expect("open").try_send(RoomCmd::Unload).expect("fills it");
+        rooms
+            .lookup("stuck")
+            .expect("open")
+            .try_send(RoomCmd::Unload)
+            .expect("fills it");
         // Several others, so whichever order the registry yields, most come after the stuck one.
-        let mut fine: Vec<_> = (0..15).map(|i| fake_room(&rooms, &format!("fine{i}"), 8)).collect();
+        let mut fine: Vec<_> = (0..15)
+            .map(|i| fake_room(&rooms, &format!("fine{i}"), 8))
+            .collect();
         let hashes = vec!["h".to_owned()];
-        tokio::time::timeout(std::time::Duration::from_secs(2), async { rooms.revoke_everywhere(&hashes) }).await.expect("returns at once");
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            rooms.revoke_everywhere(&hashes)
+        })
+        .await
+        .expect("returns at once");
         for rx in &mut fine {
-            let got = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv()).await.expect("every other room hears").expect("a command");
+            let got = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+                .await
+                .expect("every other room hears")
+                .expect("a command");
             assert!(matches!(got, RoomCmd::Revoke { link_hash } if link_hash == "h"));
         }
         // The stuck room gets it too, once it drains.
         assert!(matches!(stuck.recv().await, Some(RoomCmd::Unload)));
-        let got = tokio::time::timeout(std::time::Duration::from_secs(2), stuck.recv()).await.expect("delivered later").expect("a command");
+        let got = tokio::time::timeout(std::time::Duration::from_secs(2), stuck.recv())
+            .await
+            .expect("delivered later")
+            .expect("a command");
         assert!(matches!(got, RoomCmd::Revoke { .. }));
     }
 }

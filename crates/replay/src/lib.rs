@@ -59,15 +59,28 @@ pub mod reason {
     /// Street Brawl has its own label; any other mode is `unsupported_mode`.
     pub const UNSUPPORTED_MODE: &str = "unsupported_mode";
     pub const BRAWL: &str = "brawl";
-    pub const ALL: [&str; 8] = [OLD_MAP, NOT_A_REPLAY, TOO_LARGE, TIMEOUT, PARSE_FAILED, CORRUPT, UNSUPPORTED_MODE, BRAWL];
+    pub const ALL: [&str; 8] = [
+        OLD_MAP,
+        NOT_A_REPLAY,
+        TOO_LARGE,
+        TIMEOUT,
+        PARSE_FAILED,
+        CORRUPT,
+        UNSUPPORTED_MODE,
+        BRAWL,
+    ];
 }
 
 /// A queue job's name: `<match id>-<scope>`, `[0-9a-z-]`, at most 64 bytes (worker.rs).
 pub fn valid_job(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
-        && name.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-')
-        && name.split('-').next().is_some_and(|m| !m.is_empty() && m.len() <= 12 && m.bytes().all(|b| b.is_ascii_digit()))
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-')
+        && name.split('-').next().is_some_and(|m| {
+            !m.is_empty() && m.len() <= 12 && m.bytes().all(|b| b.is_ascii_digit())
+        })
 }
 
 /// The worker's record of one job (docs/specs/observability.md §2, per-job record): its phase
@@ -118,12 +131,20 @@ pub const ORDER_MAX_BYTES: u64 = 64 * 1024;
 /// The job names in an order file, in order: valid names only, each once.
 pub fn read_order(bytes: &[u8]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
-    String::from_utf8_lossy(bytes).lines().map(str::trim).filter(|j| valid_job(j) && seen.insert(j.to_string())).map(str::to_owned).collect()
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|j| valid_job(j) && seen.insert(j.to_string()))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The match id a job name starts with.
 pub fn job_match_id(job: &str) -> u64 {
-    job.split('-').next().and_then(|m| m.parse().ok()).unwrap_or(0)
+    job.split('-')
+        .next()
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(0)
 }
 
 /// The content build in a demo header's `game_directory` (`…/citadel_v6813/…`). The header's
@@ -140,7 +161,10 @@ mod tests {
 
     #[test]
     fn content_build_comes_from_the_game_directory() {
-        assert_eq!(content_build("/home/server/citadel_v6813/game/citadel"), Some(6813));
+        assert_eq!(
+            content_build("/home/server/citadel_v6813/game/citadel"),
+            Some(6813)
+        );
         assert_eq!(content_build("citadel_v6683"), Some(6683));
         assert_eq!(content_build("citadel"), None);
         assert_eq!(content_build("citadel_vX"), None);
