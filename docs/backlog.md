@@ -686,11 +686,11 @@ timelines and metadata 90 days after last opened, journald 30 days, a privacy no
 work out cheap bulk storage (e.g. object storage for timelines and board snapshots) so the caps
 can rise, when the prod watcher opens a `plan:<limit>` alert (60% of a cap, or the cap within 30
 days at the 7-day trend). Gaps found while wiring that alert:
-- `stats limits` shows no cap for the replay cache (deploy.md says 1 GiB) or the match cache, so
-  neither can alert. Report their caps.
-- `memory, server` peaked at 268.2 MB of its 268.4 MB cap in the 7 days to 2026-11-11, with no
+- ~~`stats limits` shows no cap for the replay cache (deploy.md says 1 GiB) or the match cache, so
+  neither can alert. Report their caps.~~ **Done (`bfe59496`, 2026-11-29):** `mapcro_cache_max_bytes{cache=replays|matches}` + `MATCH_MAX_CACHE_BYTES` (default 512 MiB) oldest-first trimming (`TD-17`) and `stats limits` caps are wired so `prod-watch` alerts on both caches.
+- ~~`memory, server` peaked at 268.2 MB of its 268.4 MB cap in the 7 days to 2026-11-11, with no
   OOM kill (likely reclaimable page cache counted in the cgroup). Confirm what it was before
-  raising the limit.
+  raising the limit.~~ **Confirmed (2026-11-25):** 100% reclaimable page cache (`anon` 26.2 MB peak, 0 OOM kills), and rebase fan-out is now bounded (`TD-4`, `bfe59496`).
 
 ## Sessions: several boards as game tabs (2026-11-10, operator; redirected 2026-11-11)
 
@@ -1017,13 +1017,9 @@ as it is. Two caveats:
   `icon_class`, and a non-empty `m_strHudIcon` if gen.py needs it exactly, which would mean
   keeping the raw path in the table.
 
-## Format 7 costs 3.4 s of parse time (2026-11-09, from match-data-v7)
+## Format 7 costs 3.4 s of parse time (2026-11-09, from match-data-v7): resolved
 
-On 129738985 the worker went from 8.7 s to 12.1 s (release, `nice -n 10`, load 8–9). Most of it isn't
-the new reads (`HeroTracker::tick` is ~7% of the profile): it's decoding the ~570 ability and
-item classes, plus every per-tick walk over all entities (`urn_tick`, `heal_tick`, `buff_tick`,
-`vision_tick`) now walking those entities too. Indexing each class's entities once per tick
-would win most of it back.
+Resolved (`82950834`, 2026-11-29; `TD-8`): `entity_index.rs` incremental `LiveEntities` + dirty-gated trackers + slimmed `Obs` cut `129738985.dem` `observe` wall time from `13.67 s` to `5.31–5.49 s` (~58–61% faster) and peak `RssAnon` from `30.5 MB` to `23.3 MB` with byte-identical output (`docs/research/parser-memory.md` §6).
 
 ## Casts without a cooldown end, and allies' CC (2026-11-09, from match-data-v7)
 
@@ -1206,11 +1202,9 @@ feedback e2e spec's Tab, inert and focus-return checks can be copied.
 The phone board (`PhoneBoard`) has no Feedback button; the landing's footer link works there.
 Add it to the phone top bar if phone users should reach it from a board.
 
-## Alert when the feedback token stops working (2026-11-09)
+## Alert when the feedback token stops working (2026-11-09): resolved
 
-A fine-grained token expires. When it does, every send is a 502 and `feedback_rejected
-{reason=github_error}` rises, with `github issues refused` rows in `failures`. Nothing alerts on
-it yet (observability spec §6); an alert on any `github_error` in a day would catch expiry.
+Resolved (`bfe59496`, 2026-11-29): `tools/prod-watch/watch.py` checks 24h `feedback_rejected{reason=github_error}` and `stats failures` (`github issues ...`), opening alert `"feedback_token"` (covered by `tools/prod-watch/test_watch.py`).
 
 ## Vision for objectives, camps and troopers (2026-11-09)
 
@@ -1390,7 +1384,4 @@ memory, so a restart allows one more refetch per match.
 
 - Presence relay is O(n²) in bytes per room (perf report finding 4). It's fine at our scale.
 - Base frames aren't chunked. A board over 8 MiB of JSON falls back to paged catch-up.
-- **Rebase fan-out isn't bounded** (sync review 2026-11-08, finding 4): each stale hello clones the
-  doc and builds its own JSON frame, and the outbox weight doesn't count it. 64 devices returning
-  to an 8 MB board after a compaction could exceed the service's 256M memory. The fix is to serialize
-  once per (doc, seq), splice in `decided_below`, and count it.
+- ~~**Rebase fan-out isn't bounded** (sync review 2026-11-08, finding 4)~~ — **Resolved (`bfe59496`, 2026-11-29; `TD-4`):** `Authority::hello` emits `Outgoing::Rebase { seq, decided_below }`, `Room::rebase_doc` shares one `Arc<String>` per `(doc, seq)` tracked in `room.weight`, and `ws.rs` splices `store::rebase_frame` only under `app.base_sends`.
