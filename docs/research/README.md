@@ -8,22 +8,23 @@ disagree, the code wins (noted inline). Most measurements are from one standard 
 ## Replay → timeline
 
 The timeline format is `crates/replay/src/timeline.rs` (field docs, `FORMAT`, the server's
-checks). Reads are in `parse.rs` (entities, rules, vision feed) and `parse_hero.rs` (format 7:
-messages, ability entities, modifiers). `derive.rs` and `hero_data.rs` turn them into fields.
-Ids are `CUtlStringToken`s: MurmurHash2 of the lower-cased name, seed `0x31415926`
+checks). Reads are in `parse.rs` (entities, rules, vision feed), `entity_index.rs` (incremental
+per-class entity index over `entity_changes()`), and `parse_hero.rs` (format 7: messages, ability
+entities, modifiers). `derive/` (`heroes`, `world`, `events`, `doors`) and `hero_data.rs` turn them
+into fields. Ids are `CUtlStringToken`s: MurmurHash2 of the lower-cased name, seed `0x31415926`
 (`timeline::token`).
 
 | Field | Demo source | Derived in | Doc |
 |---|---|---|---|
-| `x`, `y` (null while dead) | `CCitadelPlayerPawn` body origin `m_cell*` + `m_vec*` | derive.rs | [exploration](replay-parsing-exploration.md) §3, §8 |
-| `health` (percent) | pawn `m_iHealth` / `m_iMaxHealth` | derive.rs | exploration round 2 §2 |
-| `deaths`, `respawn` | pawn `m_lifeState`; `m_flRespawnTime` (the controller's is always 0). A 3 s revive in place isn't a death | derive.rs `revived`, `respawns` | exploration round 5 |
-| `souls` | controller `m_PlayerDataGlobal.m_iGoldNetWorth` | derive.rs | exploration §3 |
-| `ult` | controller `m_bUltimateTrained`, `m_flUltimateCooldownStart/End` | derive.rs `ult_percent` | exploration round 2 §7 |
-| `level`, `kills`, `assists` (format 8) | controller `m_PlayerDataGlobal.m_iLevel`, `m_iPlayerKills`, `m_iPlayerAssists` | derive.rs `scalar_change` | [scoreboard-values](scoreboard-values.md) |
-| `max_health` (format 8) | active pawn `m_iMaxHealth`. **Refreshes only at (re)spawn** (see dead ends) | derive.rs | scoreboard-values; stat-calc-spike |
-| `pickups` (format 9) | controller `m_PlayerDataGlobal.m_vecStatViewerModifierValues`: entries whose `m_SourceModifierID` is `<hp\|spirit\|wp\|bulletresist\|spiritresist>_permanent_pickup[_lv2\|_lv3]/modifier_permanent_pickup` and whose `m_eValType` is that stat (46, 169, 20, 36, 33); each entry is its source's running total | parse.rs `pickups`, derive.rs | [stat-calc-spike](stat-calc-spike.md) "Production plan"; scoreboard-values |
-| `seen` | `CCitadelTeam.m_vecFOWEntities[].m_bVisibleOnMap` (the enemy team's feed) | parse.rs `vision_tick`, derive.rs `seen_intervals` | [replay-vision](replay-vision.md) |
+| `x`, `y` (null while dead) | `CCitadelPlayerPawn` body origin `m_cell*` + `m_vec*` | derive/heroes.rs | [exploration](replay-parsing-exploration.md) §3, §8 |
+| `health` (percent) | pawn `m_iHealth` / `m_iMaxHealth` | derive/heroes.rs | exploration round 2 §2 |
+| `deaths`, `respawn` | pawn `m_lifeState`; `m_flRespawnTime` (the controller's is always 0). A 3 s revive in place isn't a death | derive/heroes.rs `revived`, `respawns` | exploration round 5 |
+| `souls` | controller `m_PlayerDataGlobal.m_iGoldNetWorth` | derive/heroes.rs | exploration §3 |
+| `ult` | controller `m_bUltimateTrained`, `m_flUltimateCooldownStart/End` | derive/heroes.rs `ult_percent` | exploration round 2 §7 |
+| `level`, `kills`, `assists` (format 8) | controller `m_PlayerDataGlobal.m_iLevel`, `m_iPlayerKills`, `m_iPlayerAssists` | derive/heroes.rs `scalar_change` | [scoreboard-values](scoreboard-values.md) |
+| `max_health` (format 8) | active pawn `m_iMaxHealth`. **Refreshes only at (re)spawn** (see dead ends) | derive/heroes.rs | scoreboard-values; stat-calc-spike |
+| `pickups` (format 9) | controller `m_PlayerDataGlobal.m_vecStatViewerModifierValues`: entries whose `m_SourceModifierID` is `<hp\|spirit\|wp\|bulletresist\|spiritresist>_permanent_pickup[_lv2\|_lv3]/modifier_permanent_pickup` and whose `m_eValType` is that stat (46, 169, 20, 36, 33); each entry is its source's running total | parse.rs `pickups`, derive/heroes.rs | [stat-calc-spike](stat-calc-spike.md) "Production plan"; scoreboard-values |
+| `seen` | `CCitadelTeam.m_vecFOWEntities[].m_bVisibleOnMap` (the enemy team's feed) | parse.rs `vision_tick`, derive/heroes.rs `seen_intervals` | [replay-vision](replay-vision.md) |
 | `height` | the hero's own team's FOW entry `m_eHeight` (0 level, 1 above, 2 below), held 2 s | hero_data.rs | [elevation](elevation.md) |
 | `zipline` | pawn `m_eZipLineLaneColor` | parse_hero.rs, hero_data.rs | elevation |
 | `items` | user msgs 309 `AbilitiesChanged` + 360 `ItemPurchaseNotification` (sells) | parse_hero.rs, hero_data.rs `item_kinds` | [abilities-and-items](abilities-and-items.md) §1 |
@@ -34,16 +35,16 @@ Ids are `CUtlStringToken`s: MurmurHash2 of the lower-cased name, seed `0x3141592
 | `cc` | pawn `m_pModifierProp.m_bvEnabledStateMask`; cause from a same-tick enemy modifier | hero_data.rs `cc` | [status-effects](status-effects.md) §1–2 |
 | `effects` | `ActiveModifiers` string table, filtered to icon-shown tokens (`modifiers.rs`, generated) | parse_hero.rs | status-effects §1, §3 |
 | `recaps` | msg 300 `CCitadelUserMessageDamage` over `RECAP_S` (10 s) before death, plus `cc`. A non-hero attacker's kind (`NPC_SRC` + `NPC_KINDS`, within format 9) from the message's `attacker_class` (4 trooper, 5 guardian, 6 neutral, 8 mid boss, 22 sentry, 29 walker, 30 base guardian, 31 patron; 1 a hero) and `attacker_subclass`, the token of the unit's vdata name (`trooper_medic`, `neutral_sinners_sacrifice`…); no entity tracking needed. No per-hit times: a death's first damage isn't in the timeline (event-starts) | hero_data.rs `recaps`, timeline.rs `npc_kind` | status-effects §4; `examples/recap_source_probe.rs` |
-| `objectives`, `objective_health` | `CNPC_TrooperBoss`, `CNPC_Boss_Tier2/3`, `CNPC_BarrackBoss`, `CNPC_MidBoss`, `CCitadel_Destroyable_Building` health; patron `m_ePhase`. Health goes back up (regeneration), so a first drop from full isn't a push's start (event-starts) | derive.rs | exploration §4 |
-| `camps`, `mid_boss` respawn | rules `m_vecNeutralCampNextSpawnTimes/TimerOrigins/TimerIsMidBoss` | derive.rs `camps` | exploration round 3 |
-| `rifts` | `CCitadelItemKothSpawner`; rules `m_timeKothCashInStarted`, `m_timeKothGiveUp`, `m_vecTeamKothStates[]` | derive.rs `rift_capture` | exploration §6, round 7; [timers audit](replay-timers-audit.md) |
-| `powerups` | `CCitadel_PickupItemSpawner`; `CCitadel_Pickup_Modifier.m_nSubclassID/m_bActive` (buff type) | derive.rs `powerup_spawns` | exploration round 7 |
-| `urn` | `CCitadelItemPickupIdol`, `CCitadelIdolReturnTrigger` | derive.rs `urn` | exploration round 6 |
-| `rejuv` | msg `k_EUserMsg_RejuvStatus` (4 taken, 5 used, 6 expired); rules `m_iAmber/SapphireRejuvCount` | derive.rs `rejuvs` | timers audit gap 1 |
-| `heals`, `crates` | `CCitadel_Pickup_Health`; `CCitadel_BreakableProp` with the tough-crate token | derive.rs `up_down_sites` | [map-objectives-audit](map-objectives-audit.md) |
-| `zips` | `CCitadelZipLineNode.m_iTeamNum` | derive.rs `zips` | exploration round 4 |
-| `troopers` | `CNPC_Trooper`, alive, max health above 1 (the one-health units waiting at the bases are left out). Bit 15 of the id (`RIFT_TROOPER`, within format 9) marks a rift's trooper: the unit carries `citadel_koth_cashin/kothtrooper` in `ActiveModifiers` | parse.rs `sample`, parse_hero.rs `rift_troopers`, derive.rs `troopers_at` | exploration §5, round 8 |
-| `doors` (format 11) | `CCitadel_DoorwayPortal` (`m_iTeamNum`, `m_hLinkedDoorway`, `m_flCreateTime`, body origin) + enemy `CCitadelTeam.m_vecFOWEntities[].m_bVisibleOnMap` matched strictly by live doorway entity index (not `m_eClass == 88`, which is shared) | parse.rs `door_tick`/`vision_tick`, derive.rs `doors` | [doorman-doors](doorman-doors.md); `examples/doorman_door_probe.rs` |
+| `objectives`, `objective_health` | `CNPC_TrooperBoss`, `CNPC_Boss_Tier2/3`, `CNPC_BarrackBoss`, `CNPC_MidBoss`, `CCitadel_Destroyable_Building` health; patron `m_ePhase`. Health goes back up (regeneration), so a first drop from full isn't a push's start (event-starts) | derive/world.rs `objectives`, `objective_health` | exploration §4 |
+| `camps`, `mid_boss` respawn | rules `m_vecNeutralCampNextSpawnTimes/TimerOrigins/TimerIsMidBoss` | derive/world.rs `camps` | exploration round 3 |
+| `rifts` | `CCitadelItemKothSpawner`; rules `m_timeKothCashInStarted`, `m_timeKothGiveUp`, `m_vecTeamKothStates[]` | derive/world.rs `rifts`, `rift_capture` | exploration §6, round 7; [timers audit](replay-timers-audit.md) |
+| `powerups` | `CCitadel_PickupItemSpawner`; `CCitadel_Pickup_Modifier.m_nSubclassID/m_bActive` (buff type) | derive/world.rs `powerups`, `powerup_spawns` | exploration round 7 |
+| `urn` | `CCitadelItemPickupIdol`, `CCitadelIdolReturnTrigger` | derive/events.rs `urn` | exploration round 6 |
+| `rejuv` | msg `k_EUserMsg_RejuvStatus` (4 taken, 5 used, 6 expired); rules `m_iAmber/SapphireRejuvCount` | derive/events.rs `rejuvs` | timers audit gap 1 |
+| `heals`, `crates` | `CCitadel_Pickup_Health`; `CCitadel_BreakableProp` with the tough-crate token | derive/world.rs `up_down_sites` | [map-objectives-audit](map-objectives-audit.md) |
+| `zips` | `CCitadelZipLineNode.m_iTeamNum` | derive/world.rs `zips` | exploration round 4 |
+| `troopers` | `CNPC_Trooper`, alive, max health above 1 (the one-health units waiting at the bases are left out). Bit 15 of the id (`RIFT_TROOPER`, within format 9) marks a rift's trooper: the unit carries `citadel_koth_cashin/kothtrooper` in `ActiveModifiers` | parse.rs `sample`, parse_hero.rs `rift_troopers`, derive/world.rs `troopers_at` | exploration §5, round 8 |
+| `doors` (format 11) | `CCitadel_DoorwayPortal` (`m_iTeamNum`, `m_hLinkedDoorway`, `m_flCreateTime`, body origin) + enemy `CCitadelTeam.m_vecFOWEntities[].m_bVisibleOnMap` matched strictly by live doorway entity index (not `m_eClass == 88`, which is shared) | parse.rs `door_tick`/`vision_tick`, derive/doors.rs `doors` | [doorman-doors](doorman-doors.md); `examples/doorman_door_probe.rs` |
 | clock, mode, build | rules `m_flGameStartTime`, `m_bGamePaused`, `m_nTotalPausedTicks`, `m_iWinningTeam`, `m_eGameMode`; build from `game_directory` | parse.rs, lib.rs | exploration "Clock correction"; timers audit "Clocks" |
 
 **Event starts** ([event-starts](event-starts.md)): each event's `t` is the instant for deaths, ults, powerups, urn and Rejuvenator events, and the **end** for objectives, the Mid-Boss, rift captures and souls swings. The client derives those starts from `objective_health` (the last push: the last ≥ 20 s quiet gap), the Mid-Boss's last full health, `rifts[].capture` (the first progress) and `players[].souls` (the lead's turn); no format change. A death keeps `t`: its recap has no per-hit times.
@@ -136,7 +137,12 @@ of wasm memory, 21 s). A job's VmHWM drops from ~540 MB to 37–40 MB, the anony
 33 MB, a download writes 1.9 MB instead of 506 MB, and wall time is unchanged. It parses under a
 34M cap; the mapped one is killed there. A stream can't see a later schema command ahead, so a run
 with a property filter that meets one fails (`Error::is_schema_change`) and `observe_stream` plays
-the demo again in full. A cdylib over the `parse` feature builds for wasm32 with no C code.
+the demo again in full. A cdylib over the `parse` feature builds for wasm32 with no C code. Branch
+`td8-td10-replay` (TD-8, [parser-memory](parser-memory.md) §6) replaces per-tick full-entity walks
+with `entity_index.rs` over `entity_changes()` and slims `Obs` (deduplicated `player_names`,
+change-only `ObjObs`, narrowed integers), cutting 129738985's streamed `observe` from 13.1–13.7 s
+to 5.3–5.5 s, max RssAnon from 30.5–30.8 MB to 23.3–23.9 MB, and VmHWM from 34.3 MB to 27.1–27.3 MB
+with the identical timeline SHA-256.
 
 **Client-parsed timelines** (`replays.rs` `client_timeline`; spec §6a "Timelines parsed on the
 user's machine"): a timeline sent by the desktop app is refused unless its `format` equals

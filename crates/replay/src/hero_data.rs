@@ -888,7 +888,7 @@ mod tests {
     #[test]
     fn derive_gives_each_player_their_own_reads_and_sources_by_index() {
         use crate::derive::{HeroObs, Obs, Sample, derive};
-        let hero = |id: i32, team: i64| HeroObs {
+        let hero = |id: i32, team: u8| HeroObs {
             id,
             team,
             hero_id: 10 + id as u32,

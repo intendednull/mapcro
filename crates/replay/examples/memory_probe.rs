@@ -83,17 +83,13 @@ fn v<T>(x: &Vec<T>) -> usize {
 
 fn obs_sizes(o: &mapcro_replay::derive::Obs) {
     let s = &o.seconds;
-    let heroes: usize = s
-        .iter()
-        .map(|x| {
-            v(&x.heroes)
-                + x.heroes
-                    .iter()
-                    .map(|h| h.name.as_ref().map_or(0, String::capacity))
-                    .sum::<usize>()
-        })
+    let names_bytes: usize = o
+        .player_names
+        .values()
+        .map(|n| size_of::<(i32, String)>() + n.capacity())
         .sum();
-    let objectives: usize = s.iter().map(|x| v(&x.objectives)).sum();
+    let heroes: usize = s.iter().map(|x| v(&x.heroes)).sum::<usize>() + names_bytes;
+    let objectives: usize = v(&o.objectives) + o.objectives.iter().map(|x| v(&x.at)).sum::<usize>();
     let troopers: usize = s.iter().map(|x| v(&x.troopers)).sum();
     let powerups: usize = s.iter().map(|x| v(&x.powerups)).sum();
     let abilities: usize = s

@@ -18,6 +18,13 @@ wasm peak is **about 35–40 MB**.
 bytes, a job's VmHWM falls from ~540 to 37–40 MB, downloads stop writing the expanded demo, and a
 wasm32 build of the parse ran in node in **30.7 MiB** of wasm memory with the same output.
 
+**Update (branch `td8-td10-replay`, §6):** wins 5 and 6 are built (`entity_index.rs` incremental
+per-class entity index over `entity_changes()`, dirty-gated trackers, cached tough-crate slots,
+allocation-free per-tick hero/vision lookups, and slimmer `Obs`). On 129738985, `memory_probe full`
+drops from **13.1–13.7 s to 5.3–5.5 s** (~58% faster, matching boon's own decode floor), max
+RssAnon drops from **30.5–30.8 MB to 23.3–23.9 MB**, VmHWM drops from **34.3 MB to 27.0–27.3 MB**,
+and both `full` and `full-mapped` emit the exact same 1,576,224-byte timeline.
+
 Probe: `crates/replay/examples/memory_probe.rs <mode> <demo> [out.json]`, release build. It
 prints sizes, counts and timings only, never names or ids. Modes: `full` (the worker's job, by
 phase), `boon`, `bytes`, `state`, `state-filtered`, `census` and `spliced`. The workspace forbids
@@ -147,8 +154,8 @@ Saving is anonymous peak on 129738985; effort is S under an hour or so, M about 
 | 2 | boon's property filter for troopers, breakable props and zipline nodes, and collect only the 5 message types read (`run_to_end_with_properties`) | ~5.6 MB of entity state; fewer event payload copies | S | **done on the branch** |
 | 3 | A streamed reader in vendored pbdems2 + boon (§2) | wasm: 481 MB → ~1 MB of demo bytes; server and app: no mmap, so no SIGBUS case and no 485 MB of file pages to reclaim | M | **done on `stream-parse`** (§5): VmHWM 540 → 37 MB, anon −1 MB |
 | 4 | Feed the CDN decoder (bz2/zstd) straight into the streamed parse: no 504 MB `work/` file, no dirty page cache, no disk write | the page cache and disk I/O of a fetched job; the decoder window stays | S after 3 | **done on `stream-parse`** (§5): 506 → 1.9 MB written |
-| 5 | Slimmer per-second `Obs`: the hero name once, not every second; objectives as changes; narrower types (`i64` → `i16`/`u8` for team, lane, phase) | ~14 → ~6 MB | M (derive.rs) | proposed |
-| 6 | Trackers on changed entities only (`entity_changes`/`updated_indices`), not a walk of every entity every tick | CPU: up to ~40% of parse time (TD-8), phones' main cost | M | proposed; exact if done by change, not by cadence |
+| 5 | Slimmer per-second `Obs`: the hero name once, not every second; objectives as changes; narrower types (`i64` → `i32`/`u16`/`u8`/`i8` for health, scoreboard scalars, team, lane, phase) | ~11.6 → ~5.4 MB (`max anon` −7 MB) | M (`derive/`) | **done on `td8-td10-replay`** (§6) |
+| 6 | Trackers on changed entities only (`entity_changes`), not a walk of every entity every tick | CPU: ~58% of parse time (TD-8), phones' main cost | M | **done on `td8-td10-replay`** (§6): 13.1–13.7 s → 5.3–5.5 s, exact SHA-256 |
 | 7 | Field maps keep the baseline's capacity after projection: breakable props still hold 3.1 MB for 2 fields (`state-filtered`) | ~4 MB | S upstream (shrink after projection) | upstream |
 | 8 | Write the timeline incrementally | ~0.7 MB | M | not worth it |
 
@@ -284,3 +291,52 @@ lib, tests, bins and this probe.
   compare like with like.
 - **`decompress_s` is gone from new records:** decompression streams into the parse, so it's in
   `parse_s` (stream-parse).
+
+## 6. Changed-entity trackers and slimmer `Obs` (2026-11-29, branch `td8-td10-replay`)
+
+**What was built (TD-8, plus TD-10 split of `derive/`).**
+- `entity_index.rs`: `LiveEntities` seeds once on tick 1 from `ctx.entities().iter()` (sign-on
+  entities precede playback `entity_changes()`, and `seed_marker` re-seeds if `ClassInfo` ever
+  changes, as in `memory_probe spliced`), then maintains sorted per-class slot lists and
+  `AbilityKeys` incrementally from `entity_changes()` (`Created`, `Updated`, `Reactivated`,
+  `LeftPvs`, `Deleted`). Tough crates (`TOUGH_CRATE_TOKEN`) are filtered on `CCitadel_BreakableProp`
+  changes rather than re-reading `m_nSubclassID` across ~709 props every tick.
+- `parse.rs` & `parse_hero.rs`: `camp_timers`, `urn_tick`, `buff_tick`, `heal_tick`, `crate_tick`,
+  `rejuv_tick` and `door_tick` run only when their class's dirty flag is set, walking only that
+  class's live slots. `PawnMap` rebuilds without heap allocation only when controller/pawn slots
+  change and reports whether `pawn -> (player, team)` actually changed, so `vision_tick` skips
+  `CCitadelTeam` entities when neither the team entity, pawn mapping, nor active doorways changed.
+  `parse_hero.rs` replaces per-tick `HashMap`/`Vec` allocations with `PawnMap`, fixed `[u16; 65]` /
+  `[u8; 65]` slot arrays, a stack `[u64; 8]` CC mask buffer, and an incremental 1 Hz ability map.
+- Slimmer `Obs` (`derive/`): player names live once in `Obs::player_names` (`NameTracker` skips
+  unchanged raw name bytes while keeping "last non-empty `clean_name`" semantics); objective states
+  are stored as change-only `(second, Option<ObjState>)` spans per `(index, serial)` in
+  `Obs::objectives` (`None` on PVS exit so base-guardian pair averaging and `last_positive` remain
+  exact); oversized `i64` fields in `Sample`, `HeroObs`, `TrooperObs`, `ZipNode`, `AbilityObs`,
+  `UrnObs`, `RejuvObs`, `RejuvCount` and `DoorObs` are narrowed to `i32`/`u16`/`u8`/`i8`.
+
+**Same output.** On 129738985 (`memory_probe full` and `memory_probe full-mapped`, match id 0,
+format 11), the output is **1,576,224 bytes**, SHA-256
+`519fe388b97474383d4ea192ea175983962fdb53f4e1d934dab633c06a9c2a6f` — byte-for-byte identical to
+`main` (`06857f2` / `539194be`).
+
+**Before and after** (`nice -n 10 target/release/examples/memory_probe full` on 129738985, 2,641
+seconds, load ~1–3):
+
+| Metric | Before (`539194be` / lead `06857f2`) | After (`td8-td10-replay`, 3 runs) |
+|---|---|---|
+| `observe` wall time | 13.07 s (lead: 13.67 s) | **5.49 s, 5.48 s, 5.31 s** (−58% to −61%) |
+| `derive` wall time | 0.04 s (lead: 0.05 s) | **0.03 s, 0.03 s, 0.03 s** |
+| Total wall time | 13.14 s (lead: 13.72 s) | **5.53 s, 5.53 s, 5.35 s** |
+| `observe` max RssAnon | 30.8 MB (lead: 30.5 MB) | **23.3 MB, 23.9 MB, 23.3 MB** (−6.6 to −7.5 MB) |
+| Peak max RssAnon (through `serialise`) | 30.8 MB | **23.4 MB, 23.9 MB, 23.4 MB** |
+| Peak VmHWM | 34.3 MB | **27.2 MB, 27.3 MB, 27.1 MB** (−7.0 to −7.2 MB) |
+| `observe` anon after (`Obs` + parser live) | 28.9 MB | **21.9 MB, 22.1 MB, 21.9 MB** (−7.0 MB) |
+| `Sample` / `HeroObs` / `TrooperObs` / `ObjObs` | 184 / 136 / 32 / 56 B | **152 / 84 / 16 / 40 B** (+ 28 B per obj change) |
+| `obs_sizes`: `seconds vec` | 0.7 MB | **0.6 MB** |
+| `obs_sizes`: `heroes` (incl. `player_names`) | 5.1 MB | **3.0 MB** |
+| `obs_sizes`: `objectives` | 3.3 MB | **0.0 MB** (< 0.05 MB) |
+| `obs_sizes`: `troopers` (45,971 rows) | 1.4 MB | **0.7 MB** |
+| `obs_sizes`: `zip_teams` / `abilities` / `powerups` | 0.8 / 0.2 / 0.1 MB | **0.8 / 0.2 / 0.1 MB** |
+| `full-mapped` (`observe` / max anon / VmHWM) | — | **5.45 s / 25.2 MB / 508.7 MB** (same SHA-256) |
+| `spliced` (47 stretches) | 13.0 s / 46.0 MB max anon | **5.88 s / 42.6 MB max anon** |

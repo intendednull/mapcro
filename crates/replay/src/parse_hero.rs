@@ -4,6 +4,7 @@
 //! the minimap feed `parse::vision_tick` already walks. Steam ids are never read: every message
 //! and field here names entities, slots or tokens.
 
+use crate::entity_index::{AbilityKeys, CONTROLLER, K, LiveEntities, PAWN, PawnMap};
 use crate::hero_data::{
     ApplyObs, CastObs, CcObs, ChargeObs, DamageObs, EffectObs, HeroData, ItemObs, LevelObs,
     SellObs, StackObs, StateObs,
@@ -13,10 +14,8 @@ use crate::timeline::{CC_STATES, token};
 use boon::entity::field_path::FieldPath;
 use boon::modifier_state::ModifierChangeKind;
 use prost::Message;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-const CONTROLLER: &str = "CCitadelPlayerController";
-const PAWN: &str = "CCitadelPlayerPawn";
 const ABILITIES_CHANGED: u32 = 309;
 const ITEM_PURCHASE: u32 = 360;
 const IMPORTANT_ABILITY_USED: u32 = 365;
@@ -31,13 +30,12 @@ pub const EVENT_TYPES: [u32; 4] = [
 /// The ability list's length cap (4 signature abilities plus a few granted ones on 129738985).
 const MAX_UPGRADE_STATES: usize = 32;
 /// Entity indices player controllers may take (slot + 1; 12 players use 1 to 12).
-const MAX_SLOTS: i32 = 64;
+pub(crate) const MAX_SLOTS: i32 = 64;
+const SLOT_ARRAY_LEN: usize = (MAX_SLOTS + 1) as usize;
 /// How long after a cast its ability entity may take to show the new cooldown (seconds).
 const CAST_WAIT_S: f64 = 1.5;
 /// A cast's cooldown start may read this much before the cast message.
 const CAST_EARLY_S: f32 = 0.3;
-
-type K = Option<u64>;
 
 /// The classes whose entities are abilities or items: each has a cooldown, a subclass and an
 /// owner (568 of 892 classes on 129738985 match by name; this keeps exactly the ones that work).
@@ -84,18 +82,7 @@ fn array_keys(s: &boon::Serializer, path: &str, n: usize) -> Vec<K> {
         .collect()
 }
 
-#[derive(Clone, Copy)]
-struct AbilityKeys {
-    owner: K,
-    sub: K,
-    cd_start: K,
-    cd_end: K,
-    charges: K,
-}
-
 struct Keys {
-    ctrl_pawn: K,
-    ctrl_team: K,
     upgrades: K,
     /// `m_vecAbilityUpgradeState.{i}`: `m_ItemID`, `m_nUpgradeInfo`.
     upgrade: Vec<[K; 2]>,
@@ -116,8 +103,6 @@ impl Keys {
             .unwrap_or(0)
             + 1;
         Keys {
-            ctrl_pawn: c("m_hPawn"),
-            ctrl_team: c("m_iTeamNum"),
             upgrades: c("m_PlayerDataGlobal.m_vecAbilityUpgradeState"),
             upgrade: (0..MAX_UPGRADE_STATES)
                 .map(|i| {
@@ -348,40 +333,57 @@ struct Pending {
 }
 
 /// Format 7's reads over the match. Call [`HeroTracker::modifiers`] on every tick (the modifier
-/// table is a delta stream) and [`HeroTracker::tick`] on every tick of the match.
-#[derive(Default)]
+/// table is a delta stream) and [`HeroTracker::tick_indexed`] on every tick of the match.
 pub struct HeroTracker {
     keys: Option<Keys>,
-    ability_keys: HashMap<String, Option<AbilityKeys>>,
     mods: Modifiers,
     changes: Vec<ModChange>,
     open: HashMap<u32, Open>,
     own: OwnStacks,
     pending: Vec<Pending>,
-    /// (player, token) → the ability entity's index and keys, refreshed once a second.
-    entity_of: HashMap<(i32, u32), (i32, AbilityKeys)>,
+    /// `(player, token)` → the ability entity's index and keys, ordered by `(player, token)` so
+    /// 10 Hz charge reads are deterministic without per-tenth allocation or sorting (TD-24).
+    entity_of: BTreeMap<(i32, u32), (i32, AbilityKeys)>,
     /// Tokens worth watching charges on, per player: bought, levelled or cast.
     tracked: HashSet<(i32, u32)>,
     charges: HashMap<i32, u32>,
-    cc_bits: HashMap<i32, u16>,
-    zip: HashMap<i32, u8>,
+    cc_bits: [u16; SLOT_ARRAY_LEN],
+    zip: [u8; SLOT_ARRAY_LEN],
     upgrade_info: HashMap<(i32, u32), u32>,
     last_s: i64,
     last_ds: i64,
     pub data: HeroData,
 }
 
+impl Default for HeroTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl HeroTracker {
     pub fn new() -> HeroTracker {
         HeroTracker {
+            keys: None,
+            mods: Modifiers::default(),
+            changes: Vec::new(),
+            open: HashMap::new(),
+            own: OwnStacks::default(),
+            pending: Vec::new(),
+            entity_of: BTreeMap::new(),
+            tracked: HashSet::new(),
+            charges: HashMap::new(),
+            cc_bits: [0; SLOT_ARRAY_LEN],
+            zip: [0; SLOT_ARRAY_LEN],
+            upgrade_info: HashMap::new(),
             last_s: -1,
             last_ds: -1,
-            ..Default::default()
+            data: HeroData::default(),
         }
     }
 
-    /// Merge this tick's modifier-table deltas, kept for the next [`HeroTracker::tick`] (those
-    /// before the match starts open there, at 0).
+    /// Merge this tick's modifier-table deltas, kept for the next [`HeroTracker::tick_indexed`]
+    /// (those before the match starts open there, at 0).
     pub fn modifiers(&mut self, ctx: &boon::Context) {
         self.mods.update(ctx, &mut self.changes);
     }
@@ -413,28 +415,21 @@ impl HeroTracker {
 
     /// One tick of the match at match-clock `game`; `start` is the game rules' start time (the
     /// abilities' cooldowns are on the server's clock).
-    pub fn tick(&mut self, ctx: &boon::Context, events: &[boon::GameEvent], game: f64, start: f64) {
+    pub(crate) fn tick_indexed(
+        &mut self,
+        ctx: &boon::Context,
+        events: &[boon::GameEvent],
+        live: &mut LiveEntities,
+        pawns: &PawnMap,
+        pawns_or_ctrls_dirty: bool,
+        (game, start): (f64, f64),
+    ) {
         let k = self.keys.get_or_insert_with(|| Keys::resolve(ctx));
         let ents = ctx.entities();
         let g = game as f32;
         self.data.end = g;
-        // Pawn index → (player, team).
-        let mut by_pawn: HashMap<i32, (i32, i64)> = HashMap::new();
-        // Controllers are the entities just past the world, one per player slot.
-        let controllers: Vec<&boon::Entity> = (1..=MAX_SLOTS)
-            .filter_map(|i| ents.get(i))
-            .filter(|e| e.class_name.as_ref() == CONTROLLER)
-            .collect();
-        for e in &controllers {
-            if let Some(p) = e
-                .get_handle(k.ctrl_pawn)
-                .and_then(|h| ents.get_by_handle(h))
-                .filter(|p| p.class_name.as_ref() == PAWN)
-            {
-                by_pawn.insert(p.index, (e.index, e.get_i64(k.ctrl_team)));
-            }
-        }
-        let hero_at = |idx: i32| by_pawn.get(&idx).copied();
+
+        let hero_at = |idx: i32| pawns.get_slot(idx, MAX_SLOTS);
         let hero_of = |h: Option<u32>| {
             h.and_then(|h| ents.get_by_handle(h))
                 .and_then(|e| hero_at(e.index))
@@ -533,104 +528,116 @@ impl HeroTracker {
         }
 
         // The modifier table: icon-shown effects on heroes, and enemy applications for CC.
-        for c in std::mem::take(&mut self.changes) {
-            let stacks = c.entry.stack_count.unwrap_or(0).max(0) as u32;
-            // A removed one's parent may have gone (a pawn swapped out): its serial is enough.
-            if c.kind == ModifierChangeKind::Removed {
-                self.own.removed(c.serial, g, &mut self.data.stacks);
-            }
-            let Some((player, team)) = hero_of(c.entry.parent) else {
-                continue;
-            };
-            let id = c.entry.modifier_subclass.unwrap_or(0);
-            match c.kind {
-                ModifierChangeKind::Applied => {
-                    let caster = hero_of(c.entry.caster);
-                    let ability = c.entry.ability_subclass.unwrap_or(0);
-                    if let Some((by, _)) = caster.filter(|(_, t)| *t != team) {
-                        self.data.applied.push(ApplyObs {
-                            game: g,
-                            player,
-                            caster: by,
-                            id,
-                            ability,
-                        });
-                    }
-                    if ability != 0 && caster.is_some_and(|(by, _)| by == player) {
-                        self.own.applied(
-                            c.serial,
-                            player,
-                            ability,
-                            stacks,
-                            g,
-                            &mut self.data.stacks,
-                        );
-                    }
-                    if ICON_MODIFIERS.binary_search(&id).is_ok() {
-                        self.open.insert(
-                            c.serial,
-                            Open {
-                                start: g,
+        if !self.changes.is_empty() {
+            for c in self.changes.drain(..) {
+                let stacks = c.entry.stack_count.unwrap_or(0).max(0) as u32;
+                // A removed one's parent may have gone (a pawn swapped out): its serial is enough.
+                if c.kind == ModifierChangeKind::Removed {
+                    self.own.removed(c.serial, g, &mut self.data.stacks);
+                }
+                let Some((player, team)) = hero_of(c.entry.parent) else {
+                    continue;
+                };
+                let id = c.entry.modifier_subclass.unwrap_or(0);
+                match c.kind {
+                    ModifierChangeKind::Applied => {
+                        let caster = hero_of(c.entry.caster);
+                        let ability = c.entry.ability_subclass.unwrap_or(0);
+                        if let Some((by, _)) = caster.filter(|(_, t)| *t != team) {
+                            self.data.applied.push(ApplyObs {
+                                game: g,
                                 player,
-                                caster: caster.map(|h| h.0),
+                                caster: by,
                                 id,
                                 ability,
+                            });
+                        }
+                        if ability != 0 && caster.is_some_and(|(by, _)| by == player) {
+                            self.own.applied(
+                                c.serial,
+                                player,
+                                ability,
                                 stacks,
-                            },
-                        );
+                                g,
+                                &mut self.data.stacks,
+                            );
+                        }
+                        if ICON_MODIFIERS.binary_search(&id).is_ok() {
+                            self.open.insert(
+                                c.serial,
+                                Open {
+                                    start: g,
+                                    player,
+                                    caster: caster.map(|h| h.0),
+                                    id,
+                                    ability,
+                                    stacks,
+                                },
+                            );
+                        }
                     }
-                }
-                ModifierChangeKind::Changed => {
-                    self.own.changed(c.serial, stacks, g, &mut self.data.stacks);
-                    if let Some(o) = self.open.get_mut(&c.serial) {
-                        o.stacks = o.stacks.max(stacks);
+                    ModifierChangeKind::Changed => {
+                        self.own.changed(c.serial, stacks, g, &mut self.data.stacks);
+                        if let Some(o) = self.open.get_mut(&c.serial) {
+                            o.stacks = o.stacks.max(stacks);
+                        }
                     }
-                }
-                ModifierChangeKind::Removed => {
-                    if let Some(o) = self.open.remove(&c.serial) {
-                        self.data.effects.push(EffectObs {
-                            start: o.start,
-                            end: g,
-                            player: o.player,
-                            caster: o.caster,
-                            id: o.id,
-                            ability: o.ability,
-                            stacks: o.stacks,
-                        });
+                    ModifierChangeKind::Removed => {
+                        if let Some(o) = self.open.remove(&c.serial) {
+                            self.data.effects.push(EffectObs {
+                                start: o.start,
+                                end: g,
+                                player: o.player,
+                                caster: o.caster,
+                                id: o.id,
+                                ability: o.ability,
+                                stacks: o.stacks,
+                            });
+                        }
                     }
                 }
             }
         }
 
-        // The pawns: hard-CC bits and zipline rides, every tick.
-        for (&pawn, &(player, _)) in &by_pawn {
-            let Some(p) = ents.get(pawn) else { continue };
-            let words: Vec<u64> = k.mask.iter().map(|w| p.get_i64(*w) as u64).collect();
-            let mut bits = 0u16;
-            for (i, b) in CC_STATES.iter().enumerate() {
-                if words
-                    .get(*b as usize / 32)
-                    .is_some_and(|w| w >> (b % 32) & 1 == 1)
-                {
-                    bits |= 1 << i;
+        // The pawns: hard-CC bits and zipline rides, only when a pawn or controller changed.
+        if pawns_or_ctrls_dirty {
+            for (pawn, player, _) in pawns.iter_slots(MAX_SLOTS) {
+                let Some(p) = ents.get(pawn) else { continue };
+                let Some(slot) = usize::try_from(player).ok().filter(|&s| s < SLOT_ARRAY_LEN)
+                else {
+                    continue;
+                };
+                let mut words = [0u64; 8];
+                debug_assert!(k.mask.len() <= words.len());
+                for (dst, w) in words.iter_mut().zip(&k.mask) {
+                    *dst = p.get_i64(*w) as u64;
                 }
-            }
-            if self.cc_bits.get(&player).copied().unwrap_or(0) != bits {
-                self.cc_bits.insert(player, bits);
-                self.data.cc.push(CcObs {
-                    game: g,
-                    player,
-                    bits,
-                });
-            }
-            let zip = u8::from(p.get_i64(k.zip) != 0);
-            if self.zip.get(&player).copied().unwrap_or(0) != zip {
-                self.zip.insert(player, zip);
-                self.data.zip.push(StateObs {
-                    game: g,
-                    player,
-                    value: zip,
-                });
+                let mut bits = 0u16;
+                for (i, b) in CC_STATES.iter().enumerate() {
+                    if words
+                        .get(*b as usize / 32)
+                        .is_some_and(|w| w >> (b % 32) & 1 == 1)
+                    {
+                        bits |= 1 << i;
+                    }
+                }
+                if self.cc_bits[slot] != bits {
+                    self.cc_bits[slot] = bits;
+                    self.data.cc.push(CcObs {
+                        game: g,
+                        player,
+                        bits,
+                    });
+                }
+                let zip = u8::from(p.get_i64(k.zip) != 0);
+                if self.zip[slot] != zip {
+                    self.zip[slot] = zip;
+                    self.data.zip.push(StateObs {
+                        game: g,
+                        player,
+                        value: zip,
+                    });
+                }
             }
         }
 
@@ -638,7 +645,11 @@ impl HeroTracker {
         let s = game.floor() as i64;
         if s != self.last_s {
             self.last_s = s;
-            for c in &controllers {
+            for &c_idx in &live.controllers {
+                if !(1..=MAX_SLOTS).contains(&c_idx) {
+                    continue;
+                }
+                let Some(c) = ents.get(c_idx) else { continue };
                 let n = (c.get_i64(k.upgrades).max(0) as usize).min(k.upgrade.len());
                 for [item, info] in &k.upgrade[..n] {
                     let (id, info) = (c.get_i64(*item) as u32, c.get_i64(*info) as u32);
@@ -653,36 +664,20 @@ impl HeroTracker {
                     }
                 }
             }
-            self.entity_of.clear();
-            for (_, e) in ents.iter() {
-                let class = e.class_name.as_ref();
-                let ak = match self.ability_keys.get(class) {
-                    Some(ak) => *ak,
-                    None => {
-                        let ak = ctx.serializers().get(class).and_then(|s| {
-                            let f = |p: &str| s.resolve_field_key(p);
-                            Some(AbilityKeys {
-                                owner: Some(f("m_hOwnerEntity")?),
-                                sub: Some(f("m_nSubclassID")?),
-                                cd_start: f("m_flCooldownStart"),
-                                cd_end: f("m_flCooldownEnd"),
-                                charges: f("m_iRemainingCharges"),
-                            })
-                        });
-                        self.ability_keys.insert(class.to_owned(), ak);
-                        ak
-                    }
-                };
-                let Some(ak) = ak else { continue };
-                let Some((player, _)) = e
-                    .get_handle(ak.owner)
-                    .and_then(|h| ents.get_by_handle(h))
-                    .and_then(|o| hero_at(o.index))
-                else {
-                    continue;
-                };
-                self.entity_of
-                    .insert((player, e.get_i64(ak.sub) as u32), (e.index, ak));
+            if std::mem::take(&mut live.ability_dirty) {
+                self.entity_of.clear();
+                for &(idx, ak) in &live.abilities {
+                    let Some(e) = ents.get(idx) else { continue };
+                    let Some((player, _)) = e
+                        .get_handle(ak.owner)
+                        .and_then(|h| ents.get_by_handle(h))
+                        .and_then(|o| hero_at(o.index))
+                    else {
+                        continue;
+                    };
+                    self.entity_of
+                        .insert((player, e.get_i64(ak.sub) as u32), (e.index, ak));
+                }
             }
         }
 
@@ -692,15 +687,10 @@ impl HeroTracker {
             return;
         }
         self.last_ds = d;
-        // In key order: the map's own order is random, which shuffled a player's same-tenth
-        // charge reads from run to run (docs/tech-debt.md TD-24).
-        let mut watched: Vec<_> = self
-            .entity_of
-            .iter()
-            .filter(|(k, _)| self.tracked.contains(k))
-            .collect();
-        watched.sort_unstable_by_key(|(k, _)| **k);
-        for (&(player, id), &(index, ak)) in watched {
+        for (&(player, id), &(index, ak)) in &self.entity_of {
+            if !self.tracked.contains(&(player, id)) {
+                continue;
+            }
             let Some(e) = ents.get(index) else { continue };
             let n = e.get_i64(ak.charges).max(0) as u32;
             let last = self.charges.insert(index, n);

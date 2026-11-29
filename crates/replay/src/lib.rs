@@ -20,6 +20,8 @@ pub mod preview;
 pub mod timeline;
 
 #[cfg(feature = "parse")]
+mod entity_index;
+#[cfg(feature = "parse")]
 pub mod parse;
 #[cfg(feature = "parse")]
 pub mod parse_hero;
