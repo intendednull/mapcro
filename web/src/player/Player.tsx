@@ -298,8 +298,12 @@ export function Player(p: {
     if (hit) {
       void folder
         .read(hit.id)
-        .then((f) => h.parseInBrowser(f))
-        .catch(() => browserFile.click());
+        .then((f) => {
+          if (h.matchId() === hit.id) return h.parseInBrowser(f);
+        })
+        .catch(() => {
+          if (h.matchId() === hit.id) browserFile.click();
+        });
       return;
     }
     browserFile.click();

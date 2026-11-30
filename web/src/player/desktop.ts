@@ -59,6 +59,7 @@ const isReplay = (r: unknown): r is Replay => {
 
 /** The app's replays folder as a `ReplaySource`, plus the local parse. */
 export function desktopSource(invoke: Invoke): LocalSource {
+  const run = Date.now().toString(36);
   let seq = 0;
   const call = async (cmd: string, args?: Record<string, unknown>) => {
     try {
@@ -78,7 +79,7 @@ export function desktopSource(invoke: Invoke): LocalSource {
       const signal = opts?.signal;
       if (!signal) return new Blob([bytes(await call("replay_timeline", { id }))], { type: "application/json" });
       if (signal.aborted) throw new DesktopError("cancelled");
-      const parseId = `p_${++seq}_${id}`.slice(0, 64);
+      const parseId = `p_${run}_${++seq}_${id}`.slice(0, 64);
       const v = await new Promise<unknown>((resolve, reject) => {
         const onAbort = () => {
           void invoke("replay_cancel", { parseId }).catch(() => {});
