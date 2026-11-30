@@ -10,6 +10,7 @@ import { For, type JSX, Show, createEffect, createResource, createRoot, createSe
 import { Portal } from "solid-js/web";
 import type { Art, BuildRecord } from "../map/pack";
 import { TIER_COSTS, type MarkupNode, type TipIcon, type TipProp, type TipValues, type Tooltips, blockShown, decodeEntities, loadTooltips, parseMarkup, shown, substitute, upgradeLines, upgraded, upgradesTo } from "../match/tooltips";
+import { CHROME_TIP_HIDE_EVENT, GAME_TIP_EVENT } from "../ui/ChromeTip";
 import { cx } from "../ui/cx";
 
 /** The pack's tooltips for a replay build (its patch's values); undefined until loaded or
@@ -115,7 +116,7 @@ function Card(p: { prop: TipProp; values: TipValues; tips: Tooltips; spirit?: nu
           <Value prop={p.prop} values={p.values} spirit={p.spirit} scale={p.scale} />
         </div>
         <div class="gt-card-label">{decodeEntities(p.prop.label)}</div>
-        <Show when={factor()}>{(f) => <span class="gt-scale" title="Spirit Power">×{String(Math.round(f() * 100) / 100)}</span>}</Show>
+        <Show when={factor()}>{(f) => <span class="gt-scale" data-tip="Spirit Power" aria-label="Spirit Power">×{String(Math.round(f() * 100) / 100)}</span>}</Show>
       </div>
     </Show>
   );
@@ -327,7 +328,10 @@ export const tipIsOpen = (id: symbol) => isOpen(id);
 /** Close whatever tooltip is open (a press elsewhere, Escape, a scroll; a board left). */
 export const closeTips = () => { openAnchor = undefined; setOpenId(null); };
 /** Close the open tooltip if its anchor is in a hidden build column (BuildColumn's `visible`). */
-export const closeTipsHidden = () => { if (openAnchor?.closest("[data-testid=hero-build][hidden]")) closeTips(); };
+export const closeTipsHidden = () => {
+  if (openAnchor?.closest("[data-testid=hero-build][hidden]")) closeTips();
+  if (typeof document !== "undefined") document.dispatchEvent(new Event(CHROME_TIP_HIDE_EVENT));
+};
 /** Open the tooltip `id` (a `Hover`'s own), closing any other. */
 export const openTip = (id: symbol) => setOpenId(id);
 /** Whether a tooltip is open, anywhere. */
@@ -439,10 +443,12 @@ function TipFloat(p: { anchor: () => HTMLSpanElement | undefined; hide: () => vo
     p.hide();
   };
   onMount(() => {
+    document.dispatchEvent(new CustomEvent(GAME_TIP_EVENT, { detail: true }));
     window.addEventListener("keydown", key, true);
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("scroll", hide, true);
     onCleanup(() => {
+      document.dispatchEvent(new CustomEvent(GAME_TIP_EVENT, { detail: false }));
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("scroll", hide, true);

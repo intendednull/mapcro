@@ -5,6 +5,7 @@
 import { resetHover } from "../map/HoverLabel";
 import { closeTips } from "../player/GameTooltip";
 import { forgetEntered } from "../player/layer";
+import { CHROME_TIP_HIDE_EVENT } from "../ui/ChromeTip";
 import { forgetMade } from "./state";
 
 /**
@@ -22,6 +23,7 @@ export function resetBoardModules() {
   // The hover label's channels and a presenter's hover: keyed by roster slot and marker key,
   // which every board has.
   resetHover();
-  // The one game tooltip open.
+  // The one game tooltip open, and any instant chrome hover tip.
   closeTips();
+  if (typeof document !== "undefined") document.dispatchEvent(new Event(CHROME_TIP_HIDE_EVENT));
 }
