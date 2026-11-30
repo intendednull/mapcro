@@ -31,7 +31,7 @@ into fields. Ids are `CUtlStringToken`s: MurmurHash2 of the lower-cased name, se
 | `abilities` (tiers, not hero level) | controller `m_vecAbilityUpgradeState[].m_ItemID/m_nUpgradeInfo` | hero_data.rs `levels` | abilities-and-items §2 |
 | `casts` | msg 365 `ImportantAbilityUsed`; cooldown from the ability entity's `m_flCooldownEnd`. **Note:** msg 365 fires for non-ult signature abilities too (e.g. `sleep_dagger`, `ratking_ratnibble`, `unicorn_radiantblast`), so Player filters `kind: "ult"` events and resolves localized names via the pack's `buildCatalog` (`ability_type === "ultimate"` or `hero.abilities[3]`) | parse_hero.rs, parse.rs `ability_used` | abilities-and-items §2 |
 | `charges` | ability entity `m_iRemainingCharges` | parse_hero.rs | abilities-and-items §2 |
-| `stacks` (format 10) | `ActiveModifiers` entries a hero applied to itself (`caster` = `parent`) with one of its abilities or items (`ability_subclass`): per ability, the most `stack_count` among the live ones, 0 once none is left. See "Own stacks" | parse_hero.rs `OwnStacks`, hero_data.rs `own_stacks` | this map; `examples/stack_probe.rs` |
+| `stacks` (format 10) | `ActiveModifiers` entries a hero applied to itself (`caster` = `parent`) with one of its abilities or items (`ability_subclass`): per ability, the most `stack_count` among the live ones, 0 once none is left. See "Own stacks" | parse_hero.rs `OwnStacks`, hero_data.rs `own_stacks` | [hero-stacks](hero-stacks.md); this map; `examples/stack_probe.rs` |
 | `cc` | pawn `m_pModifierProp.m_bvEnabledStateMask`; cause from a same-tick enemy modifier | hero_data.rs `cc` | [status-effects](status-effects.md) §1–2 |
 | `effects` | `ActiveModifiers` string table, filtered to icon-shown tokens (`modifiers.rs`, generated) | parse_hero.rs | status-effects §1, §3 |
 | `recaps` | msg 300 `CCitadelUserMessageDamage` over `RECAP_S` (10 s) before death, plus `cc`. A non-hero attacker's kind (`NPC_SRC` + `NPC_KINDS`, within format 9) from the message's `attacker_class` (4 trooper, 5 guardian, 6 neutral, 8 mid boss, 22 sentry, 29 walker, 30 base guardian, 31 patron; 1 a hero) and `attacker_subclass`, the token of the unit's vdata name (`trooper_medic`, `neutral_sinners_sacrifice`…); no entity tracking needed. No per-hit times: a death's first damage isn't in the timeline (event-starts) | hero_data.rs `recaps`, timeline.rs `npc_kind` | status-effects §4; `examples/recap_source_probe.rs` |
@@ -58,8 +58,8 @@ Within 9, without a bump: `troopers` ids carry bit 15 for a rift's trooper, and 
 are left out. Older format-9 timelines just lack both; a client that ignores the bit draws the
 unit as any other (the id stays stable for following it), so no app update is needed.
 
-**Own stacks** (feedback #38; checked 2026-11-11 on 129738985, `examples/stack_probe.rs`, which
-prints per hero id and modifier token the most `stack_count` on and by heroes). Nurse Harrow's
+**Own stacks** (feedback #38; [hero-stacks](hero-stacks.md); checked 2026-11-11 and surveyed in full 2026-11-29 on 129738985, `examples/stack_probe.rs`, which
+prints per hero id and modifier token the most `stack_count` on and by heroes — 11/11 self-stacking gameplay abilities/items verified captured in `stacks`, 13 target-applied stacking modifiers catalogued). Nurse Harrow's
 leeches collected (Leech Therapy, ability 1) are the `stack_count` of one hidden, permanent
 modifier she applies to herself, `ability_nurse_leech_therapy/modifier_nurse_leech_therapy_stack_bonus`
 (`m_bIsHidden`, `DISPLAY_HUD_NONE`, `MODIFIER_ATTRIBUTE_PERMANENT`, the ability's
@@ -262,6 +262,12 @@ design; `pack.rs` is the manifest (`SCHEMA` = 4).
   `winner`, so a match with only a replay (an upload, no metadata) has a winner only from the
   app's demo preview (`preview.rs`). The session strip's winner is the server's preview, which
   needs the metadata; its length falls back to a timeline the page holds.
+  **API path drift & Rejuvenator revives** ([match-replay](match-replay.md) §1.2 addendum,
+  2026-11-29): API path drift is per-player sample drift, not uniform pause offset (9/12 players
+  in `130816395` have zero stationary samples during its 29 s pause), so subtracting `match_pauses`
+  uniformly breaks non-drifting players. Extra zero-health runs without `death_details` are
+  3-sample Rejuvenator in-place revives; `matches.rs::anchors()` ignores completed runs `<= 4`
+  samples, sorts/dedups deaths, and bounds matching relative to cumulative drift.
 - **Valve CDN:** `http://replay{cluster}.valve.net/1422450/{match_id}_{replay_salt}.dem.bz2`
   (and `.meta.bz2`). Since 2026-07-20 the `.bz2` files are zstd: sniff the magic bytes
   (`lib.rs` `ZSTD_MAGIC`; match-replay §1.1). Valid about three weeks after the match (§3.4).

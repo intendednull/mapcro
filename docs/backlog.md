@@ -414,10 +414,12 @@ a wasm32 build; a job's VmHWM fell from ~540 to 37–40 MB and a download writes
 2. ~~Use it in the worker and the app instead of `from_file`.~~ Done: `parse::observe` streams,
    so the desktop app's parse (`worker::job`) does too. The preview still maps (TD-30).
 3. ~~Feed `worker::expand`'s decoder straight into the parse.~~ Done (`demo_reader`).
-4. ~~Split a `worker` feature off `parse` (TD-25).~~ Done; a cdylib over `parse` builds for
-   wasm32 with no C and ran in node in 30.7 MiB. Open: the browser entry itself,
-   `observe_stream` → `derive` → JSON over a `FileReaderSync`-backed `Read` in a Web Worker
-   (parser-memory §5 lists what's left).
+4. ~~Split a `worker` feature off `parse` (TD-25) and ship the browser Web Worker entry.~~ Done
+   (`browser-wasm-parser`, 2026-11-29; [parser-memory](research/parser-memory.md) §7): `crates/replay-wasm`
+   + `web/src/player/{wasmWorker.ts,wasmParse.ts}` stream `.dem` files in 1 MiB `FileReaderSync`
+   slices (`859.5 KiB` raw / `323.3 KiB` gzipped lazy `.wasm`, 0 B on initial load), parsing
+   `129738985.dem` in 7.27–7.79 s at 25.13 MiB peak WASM memory with byte-identical timeline output
+   (508.2 KiB gzipped upload via `POST /api/boards/{board}/replays/{id}/timeline`).
 5. Then decide the worker's `memoryMax`: 384M a job is far above the ~33–37 MB peak, and with no
    mapped file there are no file pages left for the cap to reclaim, so the cap is now about
    anonymous memory alone. Read `stats series parse_peak_anon_bytes` and `zstd_window_bytes`
@@ -1274,7 +1276,22 @@ that rift come from `e2e/shots-rejuv-rift.spec.ts` (set `MAPCRO_SHOT_REPLAY` to 
 
 Resolved (`backlog-straightforward`, 2026-11-25; TD-14): `web/e2e/hover-hidden.spec.ts` saves a replay scene with cleared timed markers (`CAMP` & `BOSS`), marks `CAMP` `Hidden`, and asserts hovering it shows no `hover-label` while `BOSS` keeps `"Respawns in ..."`.
 
-## Parse replays in the browser (2026-11-08)
+## Parse replays in the browser (2026-11-08): resolved
+
+Resolved (`browser-wasm-parser`, 2026-11-29; [parser-memory](research/parser-memory.md) §7,
+[browser-side-replays](research/browser-side-replays.md)): shipped `crates/replay-wasm` (`wasm-bindgen`,
+0 `-sys`/C crates, `wasm-opt -O2` **859.5 KiB raw / 323.3 KiB gzipped**, lazy-loaded only on click)
+and a `FileReaderSync` 1 MiB chunk-streaming Web Worker (`web/src/player/{wasmWorker.ts,wasmParse.ts}`),
+offering **"Parse in this browser"** in Player when the server upload queue is full, busy, or waiting.
+The resulting timeline is compressed via `CompressionStream("gzip")` (plain JSON fallback) and posted
+to the existing board-scoped `POST /api/boards/{board}/replays/{id}/timeline` route. On reference
+replay `129738985.dem` (504 MB), parsing finishes in **7.27–7.79 s**, peaks at **25.13 MiB** WASM
+linear memory (reclaimed via `worker.terminate()`), and emits the byte-identical **1,576,224 B**
+timeline (**508.2 KiB** gzipped). Remaining open question: real-phone wall time/memory check on an
+actual handset.
+
+<details>
+<summary>History</summary>
 
 Build the replay parser to WebAssembly and parse an uploaded `.dem` in the user's browser, then send
 the small timeline instead of a 500 MB upload. That removes our upload bandwidth and parse CPU for
@@ -1308,6 +1325,8 @@ evidence: [parser-memory](research/parser-memory.md).
 129738985 through an imported chunk reader in node in 30.7 MiB of wasm memory, 21 s, with the
 server's exact timeline bytes. Left: the Web Worker entry and its glue, and a phone's speed
 (parser-memory §5).
+
+</details>
 
 ## A settings page (2026-11-08)
 
