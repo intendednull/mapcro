@@ -11,13 +11,14 @@
 // opened takes this browser's. A left board keeps nothing open (the pool of §5 wasn't kept).
 // Rows not here, and why, are in docs/specs/sessions.md §10 phase 2.
 
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Page, expect, test } from "./fixtures";
-import { dragToken, gesture, joinNew, mapPoint, revealControls, setSpeed, tokenAt, viewOf } from "./helpers";
-import { Server, TIMELINE_FORMAT, newBoardUrl } from "./server";
+import { dragToken, gesture, idbCount, joinNew, mapPoint, revealControls, setSpeed, tokenAt, viewOf, watch } from "./helpers";
+import { loadSyntheticMatch, scrubTo, stillTimeline } from "./match-helpers";
+import { Server, newBoardUrl } from "./server";
 
 const queue = mkdtempSync(join(tmpdir(), "mapcro-e2e-session-iso-"));
 let upstream: ReturnType<typeof createServer>;
@@ -42,14 +43,19 @@ test.afterAll(() => {
 const boardOf = (url: string) => /\/b\/([^#]+)#/.exec(url)![1]!;
 const tabs = (p: Page) => p.getByTestId("game-tab");
 const mounted = (p: Page) => p.locator('[data-testid="board"]').getAttribute("data-board");
-const saved = (p: Page) => expect(p.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+const saved = async (p: Page, timeout = 10_000) => {
+  await expect(p.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout });
+  await expect(p.getByTestId("save-status")).toHaveAttribute("data-state", "saved", { timeout });
+};
 
 interface Ctx {
   me: Page;
   a: string;
   b: string;
+  /** Count of `"Entry"` commit frames received on `me`'s WebSockets (to wait for strip undo/redo commits). */
+  commits: () => number;
   /** Open tab 0 (A) or 1 (B), waiting for its board. */
-  go(i: 0 | 1): Promise<void>;
+  go(i: 0 | 1, timeout?: number): Promise<void>;
 }
 
 /** A session of A and B, opened on a fresh device through the session's link; on A. */
@@ -59,21 +65,28 @@ async function twoTabs(browser: Browser): Promise<Ctx> {
   const [, board, token] = /\/b\/([^#]+)#(.+)$/.exec(a)!;
   const r = await fetch(`${server.url}/api/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Iso", board, board_token: token }) });
   const s = (await r.json()) as { session: string; owner_token: string };
-  const me = await joinNew(browser, `${server.url}/s/${s.session}#${s.owner_token}`, "Coach");
+  let commitCount = 0;
+  const me = await joinNew(browser, `${server.url}/s/${s.session}#${s.owner_token}`, "Coach", (p) => {
+    p.on("websocket", (ws) =>
+      ws.on("framereceived", (f) => {
+        if (typeof f.payload === "string" && f.payload.includes('"Entry"')) commitCount += 1;
+      }),
+    );
+  });
   await me.getByTestId("add-game").click();
   await me.getByTestId("add-paste").fill(b);
   await me.getByTestId("add-paste-go").click();
   await expect(tabs(me)).toHaveCount(2);
-  const go = async (i: 0 | 1) => {
+  const go = async (i: 0 | 1, timeout = 10_000) => {
     await tabs(me).nth(i).click();
-    await expect.poll(() => mounted(me)).toBe(boardOf(i ? b : a));
-    await saved(me);
+    await expect.poll(() => mounted(me), { timeout }).toBe(boardOf(i ? b : a));
+    await saved(me, timeout);
   };
   await go(1);
   await go(0);
   // Opened through the grant, not a board link of this device's.
   expect(await me.evaluate(() => JSON.parse(localStorage.getItem("mapcro.boards") ?? "[]").map((k: { kind?: string }) => k.kind ?? "board"))).toEqual(["session"]);
-  return { me, a, b, go };
+  return { me, a, b, commits: () => commitCount, go };
 }
 
 async function reloadOn(p: Page, board: string) {
@@ -194,43 +207,55 @@ test("peers on A: cursors, lasers and the people list never show on B", async ({
 });
 
 test("undo on B never undoes A's edit; an edit made offline on A lands on A, never B", async ({ browser }) => {
-  const { me, a, b, go } = await twoTabs(browser);
+  test.setTimeout(90_000);
+  const { me, a, b, commits, go } = await twoTabs(browser);
   const peerA = await joinNew(browser, a, "PeerA");
   const peerB = await joinNew(browser, b, "PeerB");
   const home = await tokenAt(me, "Amber-0");
   await dragToken(me, "Amber-0", 0.3, 0.3);
-  await saved(me);
-  await expect.poll(() => tokenAt(peerA, "Amber-0")).not.toEqual(home);
-  const moved = await tokenAt(peerA, "Amber-0");
+  await expect.poll(() => tokenAt(me, "Amber-0"), { timeout: 15_000 }).not.toEqual(home);
+  await saved(me, 15_000);
+  // Read the settled final position from `me` (never a mid-drag presence preview on `peerA`, TD-92)
+  // and wait for `peerA` to converge to that exact committed position.
+  const moved = await tokenAt(me, "Amber-0");
+  await expect.poll(() => tokenAt(peerA, "Amber-0"), { timeout: 15_000 }).toEqual(moved);
   await go(1);
   // The one history (§7.2) on B: A's move is out of reach; the newest step here is the strip's
   // (B's own add), so Undo takes that, and you're moved to A. A's move stands.
+  const commitsBeforeUndo = commits();
   await me.keyboard.press("Control+z");
-  await expect(tabs(me)).toHaveCount(1);
-  await expect.poll(() => mounted(me)).toBe(boardOf(a));
-  await saved(me);
+  await expect(tabs(me)).toHaveCount(1, { timeout: 15_000 });
+  await expect.poll(() => mounted(me), { timeout: 15_000 }).toBe(boardOf(a));
+  await expect.poll(() => commits(), { timeout: 15_000 }).toBeGreaterThan(commitsBeforeUndo);
+  await saved(me, 15_000);
   await expect.poll(() => tokenAt(peerA, "Amber-0")).toEqual(moved);
   await expect.poll(() => tokenAt(me, "Amber-0")).toEqual(moved);
+  // Wait for the strip's Redo op restoring tab B to be committed by the server before opening B
+  // through its grant, so check 4 always sees the live tab under CPU load (TD-92).
+  const commitsBeforeRedo = commits();
   await me.keyboard.press("Control+Shift+z");
-  await expect(tabs(me)).toHaveCount(2);
-  await go(1);
+  await expect(tabs(me)).toHaveCount(2, { timeout: 15_000 });
+  await expect.poll(() => commits(), { timeout: 15_000 }).toBeGreaterThan(commitsBeforeRedo);
+  await go(1, 15_000);
   expect(await tokenAt(me, "Amber-0")).toEqual(home);
 
   // Offline: the server goes away; a move on A waits on this device.
-  await go(0);
+  await go(0, 15_000);
   await server.kill();
-  await expect(me.getByTestId("save-status")).toHaveAttribute("data-state", "offline");
+  await expect(me.getByTestId("save-status")).toHaveAttribute("data-state", "offline", { timeout: 15_000 });
   await dragToken(me, "Amber-0", 0.6, 0.6);
+  await expect.poll(() => tokenAt(me, "Amber-0")).not.toEqual(moved);
   const offline = await tokenAt(me, "Amber-0");
   await tabs(me).nth(1).click();
-  await expect.poll(() => mounted(me)).toBe(boardOf(b));
+  await expect.poll(() => mounted(me), { timeout: 15_000 }).toBe(boardOf(b));
   await server.start();
-  await saved(me);
-  await expect(peerB.getByTestId("save-status")).toHaveAttribute("data-state", "saved", { timeout: 20_000 });
+  await saved(me, 25_000);
+  await saved(peerB, 25_000);
+  await saved(peerA, 25_000);
   expect(await tokenAt(me, "Amber-0")).toEqual(home);
   expect(await tokenAt(peerB, "Amber-0")).toEqual(home);
   // Back on A: the pending move goes to A.
-  await go(0);
+  await go(0, 25_000);
   await expect.poll(() => tokenAt(peerA, "Amber-0"), { timeout: 20_000 }).toEqual(offline);
   expect(await tokenAt(peerB, "Amber-0")).toEqual(home);
 });
@@ -257,39 +282,10 @@ test("a drag released during a switch lands on A, and the switch waits for it", 
 
 // ---- Player rows: each board its own match ----
 
-const N = 120;
-const range = <T,>(f: (s: number) => T) => Array.from({ length: N + 1 }, (_, s) => f(s));
-function timeline(id: string, shift: number, duration = N) {
-  return {
-    match_id: Number(id), start_time: 0, duration_s: duration, source: "replay", tier: "replay", build: 6839, reanchored: 0, format: TIMELINE_FORMAT,
-    players: (["amber", "sapphire"] as const).flatMap((team) =>
-      [0, 1, 2, 3, 4, 5].map((slot) => ({
-        team, slot, hero_id: 1 + slot, name: `${team === "amber" ? "A" : "S"}${slot}`,
-        x: range(() => slot * 1500 - 4000 + shift), y: range(() => (team === "amber" ? -3000 : 3000) + shift),
-        health: range(() => 100), deaths: [], respawn: [], souls: [[0, 500]], ult: range(() => 0), seen: [],
-        items: [], abilities: [], casts: [], charges: [], effects: [], cc: [], height: [], recaps: [],
-      })),
-    ),
-    objectives: [], mid_boss: [], rifts: [], powerups: [], events: [],
-    waves: [{ lane: "lane4", t: range(() => 500), stale: [] }],
-    troopers: { every_s: 1, amber: range(() => ""), sapphire: range(() => "") },
-  };
-}
+const timeline = (id: string, shift: number, duration = 120) => stillTimeline(id, { duration, shift, items: false });
 
 /** Load a match as an editor does, through the tab's grant; the worker's answer written by hand. */
-async function load(p: Page, id: string, shift: number) {
-  const bar = p.getByTestId("player");
-  if (!(await bar.count()) || (await bar.getAttribute("data-state")) !== "match") await p.getByTestId("mode-player").first().click();
-  await revealControls(p, "match-id");
-  await p.getByTestId("match-id").fill(id);
-  await p.getByTestId("match-load").click();
-  await p.getByTestId("match-file").setInputFiles({ name: `${id}.dem`, mimeType: "application/octet-stream", buffer: Buffer.concat([Buffer.from("PBDEMS2\0", "binary"), Buffer.alloc(4096)]) });
-  let job = "";
-  await expect.poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${id}-`) && f.endsWith(".dem")) ?? "")).not.toBe("");
-  writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(timeline(id, shift)));
-  await expect(p.getByTestId("match-tier")).toHaveText("Full replay");
-  await expect(p.getByTestId("match-clock")).toBeVisible();
-}
+const load = (p: Page, id: string, shift: number) => loadSyntheticMatch(p, queue, id, () => timeline(id, shift));
 
 test("Player: the match, t and playing, Sandbox; map layers are a tab's own once set there", async ({ browser }) => {
   const { me, a, go } = await twoTabs(browser);
@@ -414,13 +410,6 @@ test("Player: the match, t and playing, Sandbox; map layers are a tab's own once
   await revealControls(me, "heals-toggle");
   await expect(me.getByTestId("heals-toggle")).toHaveAttribute("aria-pressed", "true");
 });
-
-async function scrubTo(p: Page, t: number) {
-  await p.getByTestId("match-time").evaluate((el, t) => {
-    (el as HTMLInputElement).value = String(t);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }, t);
-}
 
 test("ink drawn over a match stays when its tab is left and opened again: a switch is not a new visit", async ({ browser }) => {
   const { me, a, go } = await twoTabs(browser);
@@ -691,38 +680,15 @@ test("a scene made just before the tab was left, not yet in this device's stored
   await expect(ord(me)).toHaveText("Scene 2 of 2");
 });
 
-const countIdb = (p: Page) =>
-  p.addInitScript(() => {
-    const w = window as unknown as { __idb: number };
-    w.__idb = 0;
-    const open = IDBFactory.prototype.open;
-    IDBFactory.prototype.open = function (this: IDBFactory, ...args: Parameters<IDBFactory["open"]>) {
-      const req = open.apply(this, args);
-      req.addEventListener("success", () => {
-        w.__idb += 1;
-        const db = req.result;
-        const close = db.close.bind(db);
-        let closed = false;
-        db.close = () => {
-          if (!closed) w.__idb -= 1;
-          closed = true;
-          close();
-        };
-      });
-      return req;
-    };
-  });
-const idb = (p: Page) => p.evaluate(() => (window as unknown as { __idb: number }).__idb);
-
 test("a left board holds nothing open: the session's storage and the open board's, however many tabs were left; none after the session", async ({ browser }) => {
   const urls: string[] = [];
   for (const t of ["A", "B", "C"]) urls.push(await newBoardUrl(server, `Board ${t}`));
   const [, board, token] = /\/b\/([^#]+)#(.+)$/.exec(urls[0]!)!;
   const r = await fetch(`${server.url}/api/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Many", board, board_token: token }) });
   const s = (await r.json()) as { session: string; owner_token: string };
-  const me = await joinNew(browser, `${server.url}/s/${s.session}#${s.owner_token}`, "Coach", (p) => void countIdb(p));
+  const me = await joinNew(browser, `${server.url}/s/${s.session}#${s.owner_token}`, "Coach", (p) => void p.addInitScript(watch));
   await saved(me);
-  await expect.poll(() => idb(me)).toBe(2);
+  await expect.poll(() => idbCount(me)).toBe(2);
   for (const [i, url] of urls.slice(1).entries()) {
     await me.getByTestId("add-game").click();
     await me.getByTestId("add-paste").fill(url);
@@ -730,7 +696,7 @@ test("a left board holds nothing open: the session's storage and the open board'
     await expect(tabs(me)).toHaveCount(2 + i);
     await expect.poll(() => mounted(me)).toBe(boardOf(url));
     await saved(me);
-    await expect.poll(() => idb(me)).toBe(2);
+    await expect.poll(() => idbCount(me)).toBe(2);
   }
   // Round and round: the count holds.
   for (const i of [0, 1, 2, 0, 2, 1]) {
@@ -738,10 +704,10 @@ test("a left board holds nothing open: the session's storage and the open board'
     await expect.poll(() => mounted(me)).toBe(boardOf(urls[i]!));
     await saved(me);
   }
-  await expect.poll(() => idb(me)).toBe(2);
+  await expect.poll(() => idbCount(me)).toBe(2);
   // Leaving the session closes them.
   await me.goto(`${server.url}/`);
-  await expect.poll(() => idb(me)).toBe(0);
+  await expect.poll(() => idbCount(me)).toBe(0);
 });
 
 // ---- the page's timeline cache (§4.3): the server decides on every open ----

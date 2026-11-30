@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Page, expect, test } from "./fixtures";
-import { gesture, joinNew, mapPoint, revealControls, viewLink } from "./helpers";
+import { joinNew, mapPoint, revealControls, viewLink } from "./helpers";
 import { ROOT, Server, newBoardUrl } from "./server";
 
 const ID = "130816395";
@@ -35,35 +35,130 @@ test.afterAll(() => {
   upstream.close();
 });
 
-/** Two gestures, one on the map's left, one on its right, the second while the first fades. */
+/** Two quick gestures, one on the map's left, one on its right, precomputing the map box once so
+ * there are no extra Playwright IPC round-trips between gestures (TD-92). */
 async function twoGestures(p: Page) {
-  await gesture(p, [[0.3, 0.35], [0.36, 0.42], [0.42, 0.5]], 4);
-  await gesture(p, [[0.6, 0.35], [0.65, 0.42], [0.7, 0.5]], 4);
+  const map = (await p.locator("[data-testid=map] .mm-overlay.map").boundingBox())!;
+  const pt = (fx: number, fy: number) => ({ x: map.x + map.width * fx, y: map.y + map.height * fy });
+  for (const pts of [
+    [pt(0.3, 0.35), pt(0.36, 0.42), pt(0.42, 0.5)],
+    [pt(0.6, 0.35), pt(0.65, 0.42), pt(0.7, 0.5)],
+  ]) {
+    await p.mouse.move(pts[0]!.x, pts[0]!.y);
+    await p.mouse.down();
+    for (const q of pts.slice(1)) await p.mouse.move(q.x, q.y, { steps: 2 });
+    await p.mouse.up();
+  }
+}
+
+interface TwoTrailObservation {
+  /** True once two simultaneous trails (one wholly left, one wholly right, each with >= 1 segment)
+   * were observed in the same DOM frame. */
+  sawTwoSeparate: boolean;
+  /** True if any single trail ever contained a segment bridging across x=500. */
+  sawBridge: boolean;
 }
 
 /**
- * The trails `who` shows on `p` (view units): each trail's segments, as [x0, x1] pairs. Two
- * trails, each wholly on one side of the map's middle: no segment bridges them.
+ * Synchronously watch `.mapbox` inside `p` for `who`'s laser trails so counting `<g class="laser">`
+ * and reading every `<path d>` happen atomically in one turn — eliminating the race where trail 1
+ * fades out between Playwright IPC calls under heavy CPU load (TD-92).
  */
-async function trails(p: Page, who: string) {
-  return p.locator(`.mapbox .laser[data-laser="${who}"]`).evaluateAll((gs) =>
-    gs.map((g) =>
-      [...g.querySelectorAll("path")].map((path) => {
-        const n = (path.getAttribute("d") ?? "").match(/-?[\d.]+/g)!.map(Number);
-        return [n[0]!, n[2]!] as [number, number];
-      }),
-    ),
-  );
+async function armTwoTrailWatch(p: Page, who: string) {
+  await p.evaluate((who) => {
+    type State = { sawTwoSeparate: boolean; sawBridge: boolean; obs: MutationObserver; raf: number; stop: () => void };
+    const w = window as unknown as { __laserWatch?: Record<string, State> };
+    w.__laserWatch ??= {};
+    w.__laserWatch[who]?.stop();
+
+    const state: State = {
+      sawTwoSeparate: false,
+      sawBridge: false,
+      obs: null as unknown as MutationObserver,
+      raf: 0,
+      stop: () => {
+        state.obs.disconnect();
+        cancelAnimationFrame(state.raf);
+      },
+    };
+    const side = (x: number) => (x < 500 ? "left" : "right");
+    const sample = () => {
+      const gs = [...document.querySelectorAll(`.mapbox .laser[data-laser="${who}"]`)];
+      const trails = gs.map((g) =>
+        [...g.querySelectorAll("path")].map((path) => {
+          const n = (path.getAttribute("d") ?? "").match(/-?[\d.]+/g)!.map(Number);
+          return [n[0]!, n[2]!] as [number, number];
+        }),
+      );
+      for (const t of trails) {
+        for (const [a, b] of t) {
+          if (side(a) !== side(b)) state.sawBridge = true;
+        }
+      }
+      if (trails.length === 2 && trails.every((t) => t.length > 0)) {
+        const sides = new Set(trails.map((t) => side(t[0]![0])));
+        const clean = trails.every((t) => t.every(([a, b]) => side(a) === side(b)));
+        if (clean && sides.size === 2) state.sawTwoSeparate = true;
+      }
+    };
+    state.obs = new MutationObserver(sample);
+    state.obs.observe(document.querySelector(".mapbox")!, { childList: true, subtree: true, attributes: true, attributeFilter: ["d"] });
+    const tick = () => {
+      sample();
+      if (!state.sawTwoSeparate) state.raf = requestAnimationFrame(tick);
+    };
+    sample();
+    state.raf = requestAnimationFrame(tick);
+    w.__laserWatch[who] = state;
+  }, who);
 }
-async function expectTwoSeparate(p: Page, who: string) {
-  await expect(p.locator(`.mapbox .laser[data-laser="${who}"]`)).toHaveCount(2);
-  const ts = await trails(p, who);
-  const side = (x: number) => (x < 500 ? "left" : "right");
-  for (const t of ts) {
-    expect(t.length).toBeGreaterThan(0);
-    for (const [a, b] of t) expect(side(a)).toBe(side(b));
+
+async function readTwoTrailWatch(p: Page, who: string): Promise<TwoTrailObservation> {
+  return p.evaluate((who) => {
+    const st = (window as unknown as { __laserWatch?: Record<string, { sawTwoSeparate: boolean; sawBridge: boolean }> }).__laserWatch?.[who];
+    return st ? { sawTwoSeparate: st.sawTwoSeparate, sawBridge: st.sawBridge } : { sawTwoSeparate: false, sawBridge: false };
+  }, who);
+}
+
+async function disarmTwoTrailWatch(p: Page, who: string) {
+  await p.evaluate((who) => {
+    const map = (window as unknown as { __laserWatch?: Record<string, { stop: () => void }> }).__laserWatch;
+    map?.[who]?.stop();
+    delete map?.[who];
+  }, who);
+}
+
+/**
+ * Draw two separate gestures on `drawer` and assert every watcher (`[page, who]`) simultaneously
+ * observes two separate trails (one left, one right, never bridged). Retries once if extreme CPU
+ * load stalled the two gestures past the 1.2 s laser lifetime before the second gesture landed.
+ */
+async function drawAndExpectTwoSeparate(drawer: Page, watchers: Array<[Page, string]>) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await Promise.all(watchers.map(([p, who]) => armTwoTrailWatch(p, who)));
+    await twoGestures(drawer);
+    const settled = await expect
+      .poll(
+        async () => {
+          const obs = await Promise.all(watchers.map(([p, who]) => readTwoTrailWatch(p, who)));
+          if (obs.some((o) => o.sawBridge)) return "bridged";
+          return obs.every((o) => o.sawTwoSeparate) ? "ok" : "waiting";
+        },
+        { timeout: attempt === 0 ? 2500 : 5000 },
+      )
+      .not.toBe("waiting")
+      .then(() => true, () => false);
+    const results = await Promise.all(watchers.map(([p, who]) => readTwoTrailWatch(p, who)));
+    await Promise.all(watchers.map(([p, who]) => disarmTwoTrailWatch(p, who)));
+    for (const r of results) expect(r.sawBridge, "no laser segment bridges two gestures").toBe(false);
+    if (settled && results.every((r) => r.sawTwoSeparate)) return;
+    if (attempt === 0) {
+      // Wait for any stale trails to clear before retrying under load.
+      await Promise.all(watchers.map(([p, who]) => expect(p.locator(`.mapbox .laser[data-laser="${who}"]`)).toHaveCount(0, { timeout: 6000 })));
+    } else {
+      expect(results.every((r) => r.sawTwoSeparate), `expected two separate trails on all watchers: ${JSON.stringify(results)}`).toBe(true);
+    }
   }
-  expect(new Set(ts.map((t) => side(t[0]![0])))).toEqual(new Set(["left", "right"]));
 }
 
 test("two laser gestures are two trails, locally and for a peer and from a view link; the ping still goes", async ({ browser }) => {
@@ -72,20 +167,16 @@ test("two laser gestures are two trails, locally and for a peer and from a view 
   const b = await joinNew(browser, url, "Marrow");
   await a.keyboard.press("w");
   await expect(a.getByTestId("tool-laser")).toHaveAttribute("aria-pressed", "true");
-  await twoGestures(a);
-  await expectTwoSeparate(a, "mine");
-  await expectTwoSeparate(b, "Coach");
+  await drawAndExpectTwoSeparate(a, [[a, "mine"], [b, "Coach"]]);
   // Both fade on their own.
-  await expect(b.locator('.mapbox .laser[data-laser="Coach"]')).toHaveCount(0, { timeout: 4000 });
-  await expect(a.locator('.mapbox .laser[data-laser="mine"]')).toHaveCount(0, { timeout: 4000 });
+  await expect(b.locator('.mapbox .laser[data-laser="Coach"]')).toHaveCount(0, { timeout: 8000 });
+  await expect(a.locator('.mapbox .laser[data-laser="mine"]')).toHaveCount(0, { timeout: 8000 });
 
   // A view link's laser, the same.
   const v = await joinNew(browser, await viewLink(server.url, url), "Guest");
   await v.keyboard.press("w");
   await expect(v.getByTestId("tool-laser")).toHaveAttribute("aria-pressed", "true");
-  await twoGestures(v);
-  await expectTwoSeparate(v, "mine");
-  await expectTwoSeparate(a, "Guest");
+  await drawAndExpectTwoSeparate(v, [[v, "mine"], [a, "Guest"]]);
 
   // The middle-click ping reaches the others.
   const at = await mapPoint(a, 0.5, 0.7);
@@ -93,13 +184,72 @@ test("two laser gestures are two trails, locally and for a peer and from a view 
   await expect(b.locator('.mapbox .ping[data-ping="Coach"]')).toHaveCount(1);
 });
 
-/** The opacity of `who`'s newest trail segment on `p` (null: none drawn), in one evaluation. */
-const headOpacity = (p: Page, who: string) =>
-  p.evaluate((who) => {
-    const paths = [...document.querySelectorAll(`.mapbox .laser[data-laser="${who}"] path`)];
-    const last = paths.at(-1);
-    return last ? Number(getComputedStyle(last).opacity) : null;
+interface FadeObservation {
+  seen: boolean;
+  maxOpacity: number;
+  minOpacity: number;
+  gone: boolean;
+}
+
+/** Watch `who`'s newest laser segment opacity in-page on every frame/mutation while fading so the
+ * check never races past the 1.2 s trail lifetime into `null` under CPU load (TD-92). */
+async function armFadeWatch(p: Page, who: string) {
+  await p.evaluate((who) => {
+    type State = { seen: boolean; maxOpacity: number; minOpacity: number; gone: boolean; obs: MutationObserver; raf: number; stop: () => void };
+    const w = window as unknown as { __laserFade?: Record<string, State> };
+    w.__laserFade ??= {};
+    w.__laserFade[who]?.stop();
+
+    const state: State = {
+      seen: false,
+      maxOpacity: 0,
+      minOpacity: 1,
+      gone: false,
+      obs: null as unknown as MutationObserver,
+      raf: 0,
+      stop: () => {
+        state.obs.disconnect();
+        cancelAnimationFrame(state.raf);
+      },
+    };
+    const sample = () => {
+      const paths = [...document.querySelectorAll(`.mapbox .laser[data-laser="${who}"] path`)];
+      const last = paths.at(-1);
+      if (last) {
+        const op = Number(getComputedStyle(last).opacity);
+        state.seen = true;
+        if (op > state.maxOpacity) state.maxOpacity = op;
+        if (op < state.minOpacity) state.minOpacity = op;
+      } else if (state.seen) {
+        state.gone = true;
+      }
+    };
+    state.obs = new MutationObserver(sample);
+    state.obs.observe(document.querySelector(".mapbox")!, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
+    const tick = () => {
+      sample();
+      if (!state.gone) state.raf = requestAnimationFrame(tick);
+    };
+    sample();
+    state.raf = requestAnimationFrame(tick);
+    w.__laserFade[who] = state;
   }, who);
+}
+
+async function readFadeWatch(p: Page, who: string): Promise<FadeObservation> {
+  return p.evaluate((who) => {
+    const st = (window as unknown as { __laserFade?: Record<string, { seen: boolean; maxOpacity: number; minOpacity: number; gone: boolean }> }).__laserFade?.[who];
+    return st ? { seen: st.seen, maxOpacity: st.maxOpacity, minOpacity: st.minOpacity, gone: st.gone } : { seen: false, maxOpacity: 0, minOpacity: 1, gone: false };
+  }, who);
+}
+
+async function disarmFadeWatch(p: Page, who: string) {
+  await p.evaluate((who) => {
+    const map = (window as unknown as { __laserFade?: Record<string, { stop: () => void }> }).__laserFade;
+    map?.[who]?.stop();
+    delete map?.[who];
+  }, who);
+}
 
 // #42: the tail fades on the clock, every point by its own age: holding the pointer still mid-draw,
 // the trail keeps fading for you and for a peer (it used to sit solid until points were dropped).
@@ -111,15 +261,32 @@ test("a laser held still mid-draw keeps fading, for you and for a peer", async (
   await expect(a.getByTestId("tool-laser")).toHaveAttribute("aria-pressed", "true");
   const from = await mapPoint(a, 0.3, 0.4);
   const to = await mapPoint(a, 0.6, 0.5);
+  await Promise.all([armFadeWatch(a, "mine"), armFadeWatch(b, "Coach")]);
   await a.mouse.move(from.x, from.y);
   await a.mouse.down();
-  await a.mouse.move(to.x, to.y, { steps: 8 });
-  // Held: no more moves. The newest segment, solid as drawn, fades away while still held.
-  await expect(b.locator('.mapbox .laser[data-laser="Coach"] path').first()).toBeAttached();
-  await expect.poll(() => headOpacity(a, "mine"), { timeout: 3000 }).toBeLessThan(0.6);
-  await expect.poll(() => headOpacity(b, "Coach"), { timeout: 3000 }).toBeLessThan(0.6);
-  await expect(a.locator('.mapbox .laser[data-laser="mine"]')).toHaveCount(0, { timeout: 4000 });
-  await a.mouse.up();
+  await a.mouse.move(to.x, to.y, { steps: 4 });
+  // Held: no more moves. The newest segment, solid as drawn, fades smoothly down and vanishes while still held.
+  try {
+    await expect
+      .poll(
+        async () => {
+          const [ra, rb] = await Promise.all([readFadeWatch(a, "mine"), readFadeWatch(b, "Coach")]);
+          return ra.seen && ra.gone && rb.seen && rb.gone;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+    const [ra, rb] = await Promise.all([readFadeWatch(a, "mine"), readFadeWatch(b, "Coach")]);
+    expect(ra.maxOpacity, "local trail started bright").toBeGreaterThan(0.7);
+    expect(ra.minOpacity, "local trail faded below 0.6 before vanishing").toBeLessThan(0.6);
+    expect(rb.maxOpacity, "peer trail started bright").toBeGreaterThan(0.7);
+    expect(rb.minOpacity, "peer trail faded below 0.6 before vanishing").toBeLessThan(0.6);
+    await expect(a.locator('.mapbox .laser[data-laser="mine"]')).toHaveCount(0);
+    await expect(b.locator('.mapbox .laser[data-laser="Coach"]')).toHaveCount(0);
+  } finally {
+    await a.mouse.up();
+    await Promise.all([disarmFadeWatch(a, "mine"), disarmFadeWatch(b, "Coach")]);
+  }
 });
 
 test("in Player, a follower sees two laser gestures as two trails", async ({ browser }) => {
@@ -138,9 +305,7 @@ test("in Player, a follower sees two laser gestures as two trails", async ({ bro
   // By its key: the match source's panel, still open after Load, lies over the toolbar's left end.
   await a.keyboard.press("w");
   await expect(a.getByTestId("tool-laser")).toHaveAttribute("aria-pressed", "true");
-  await twoGestures(a);
-  await expectTwoSeparate(a, "mine");
-  await expectTwoSeparate(b, "Coach");
+  await drawAndExpectTwoSeparate(a, [[a, "mine"], [b, "Coach"]]);
   await b.screenshot({ path: "shots/laser-two-gestures-follower.png" });
 });
 
