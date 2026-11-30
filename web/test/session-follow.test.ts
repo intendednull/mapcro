@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 // track), as sessions-client.test.ts does.
 vi.mock("solid-js", async () => await import(/* @vite-ignore */ "solid-js/dist/" + "solid.js"));
 import "fake-indexeddb/auto";
-import { createRoot, createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal } from "solid-js";
 import { followable, locate, presenters } from "../src/board/follow";
 import { IdbPersist, MemoryPersist, storedPendingCount } from "../src/core/persist";
 import { VIEW_STATE } from "../src/gen/viewState";
@@ -17,8 +17,8 @@ import type { PeerPresence } from "../src/gen/PeerPresence";
 import type { Presence } from "../src/gen/Presence";
 import type { Tx } from "../src/gen/Tx";
 import { SESSION_KEYS, type SessionKey, VIEW_KEYS, type Values, createViewState } from "../src/player/viewstate";
-import { CAN_OPEN_RETRY_MAX_MS, CAN_OPEN_RETRY_MIN_MS, canOpenRetryMs, createSessionFollow, dropAllowed, elsewhere, farPeer, farPresenters, onTabs, seated, stripHeard, whereTo } from "../src/session/follow";
-import { canOpen } from "../src/core/api";
+import { CAN_OPEN_RETRY_MAX_MS, CAN_OPEN_RETRY_MIN_MS, canOpenRetryMs, createGrantFallbackGate, createSessionFollow, createTabAsk, dropAllowed, elsewhere, farPeer, farPresenters, onTabs, seated, stripHeard, whereTo } from "../src/session/follow";
+import { type CanOpenResult, canOpen } from "../src/core/api";
 import type { TabRow } from "../src/session/tabs";
 import { MAX_UNSENT, loadUnsent, reconcileUnsent, saveUnsent, unsentKey, withUnsent } from "../src/session/unsent";
 
@@ -740,5 +740,243 @@ describe("tabs left with changes not sent (TD-101)", () => {
     await mem.save(b("A"), replicaJson([], 1));
     await mem.dropPending(b("A"), "c1", 1);
     expect(await mem.pendingCount(b("A"))).toBe(0);
+  });
+});
+
+describe("tab access probe retry races (TD-112, M1)", () => {
+  it("stale yes/no for an earlier tab never cancels a newer target tab's retry timer (A -> B slow -> C fast unknown)", async () => {
+    vi.useFakeTimers();
+    try {
+      const defer = () => {
+        let resolve!: (r: CanOpenResult) => void;
+        const promise = new Promise<CanOpenResult>((r) => (resolve = r));
+        return { promise, resolve };
+      };
+      const calls: string[] = [];
+      const bProbe = defer();
+      let cAttempts = 0;
+      let cNext: CanOpenResult = "unknown";
+
+      const [peers, setPeers] = createSignal<PeerPresence[]>([peer(1, "owner", { name: "Coach", seat: 7, tab: A })]);
+      const [tabs] = createSignal<TabRow[]>(TABS);
+      const [openable, setOpenable] = createSignal<ReadonlyMap<string, boolean>>(new Map());
+
+      const { f, dispose } = createRoot((dispose) => {
+        const ask = createTabAsk({
+          keyOf: (t) => t.id,
+          check: (t) => {
+            calls.push(t.id);
+            if (t.id === B) return bProbe.promise;
+            cAttempts += 1;
+            return Promise.resolve(cNext);
+          },
+          wantedTab: () => {
+            const want = f.presenter()?.state?.tab;
+            return want && want !== f.tab() ? want : undefined;
+          },
+          findTab: (tabId) => tabs().find((x) => x.id === tabId),
+          onResult: (key, res, stillWanted) => {
+            if (res === "no") setOpenable((m) => (m.get(key) === false ? m : new Map(m).set(key, false)));
+            else if (stillWanted) setOpenable((m) => (m.get(key) === true ? m : new Map(m).set(key, true)));
+            else setOpenable((m) => stripHeard(m, key, true));
+          },
+        });
+        const f = createSessionFollow({
+          first: A,
+          peers,
+          myPeer: () => 9,
+          tabs,
+          access: (t) => openable().get(t.id),
+          ask: ask.ask,
+          went: () => {
+            ask.reset();
+            setOpenable(dropAllowed);
+          },
+          onPicked: () => {},
+        });
+        createEffect(() => ask.syncTarget(f.presenter()?.state?.tab ?? undefined, f.tab()));
+        return {
+          f,
+          dispose: () => {
+            ask.dispose();
+            dispose();
+          },
+        };
+      });
+
+      // Follow Coach on A, then Coach steps A -> B (slow canOpen) -> C (fast unknown).
+      f.board.begin(7, undefined);
+      setPeers([peer(1, "owner", { name: "Coach", seat: 7, tab: B })]);
+      expect(calls).toEqual([B]);
+      setPeers([peer(1, "owner", { name: "Coach", seat: 7, tab: C })]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(calls).toEqual([B, C]);
+      expect(cAttempts).toBe(1);
+      expect(f.tab()).toBe(A);
+
+      // Stale B resolves "yes": must not cancel C's retry timer, and must not move to B.
+      bProbe.resolve("yes");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(f.tab()).toBe(A);
+
+      // C recovers on its scheduled 1 s retry and moves the follower to C.
+      cNext = "yes";
+      await vi.advanceTimersByTimeAsync(CAN_OPEN_RETRY_MIN_MS);
+      expect(cAttempts).toBe(2);
+      expect(f.tab()).toBe(C);
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stale no for B preserves C's retry timer, and switching from B (unknown) to C cancels B's pending timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const defer = () => {
+        let resolve!: (r: CanOpenResult) => void;
+        const promise = new Promise<CanOpenResult>((r) => (resolve = r));
+        return { promise, resolve };
+      };
+      let want: string | undefined = B;
+      const asked: string[] = [];
+      const bSlow = defer();
+      let cMode: CanOpenResult = "unknown";
+      const results: Array<[string, "yes" | "no", boolean]> = [];
+
+      const gate = createTabAsk({
+        keyOf: (t) => t.id,
+        check: (t) => {
+          asked.push(t.id);
+          if (t.id === B) return bSlow.promise;
+          return Promise.resolve(cMode);
+        },
+        wantedTab: () => want,
+        findTab: (tabId) => TABS.find((x) => x.id === tabId),
+        onResult: (key, res, still) => void results.push([key, res, still]),
+      });
+
+      gate.ask(TABS[1]!); // B in flight
+      want = C;
+      gate.syncTarget(C, A);
+      gate.ask(TABS[2]!); // C fast unknown -> arms C's 1s retry
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Stale B resolves "no" -> records refusal for B, does NOT cancel C's retry timer.
+      bSlow.resolve("no");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(results).toEqual([[B, "no", false]]);
+
+      cMode = "yes";
+      await vi.advanceTimersByTimeAsync(CAN_OPEN_RETRY_MIN_MS);
+      expect(asked).toEqual([B, C, C]);
+      expect(results).toEqual([
+        [B, "no", false],
+        [C, "yes", true],
+      ]);
+
+      // Now test abandoning a tab with an armed retry timer: C returns unknown, then want switches to B.
+      asked.length = 0;
+      cMode = "unknown";
+      gate.ask(TABS[2]!);
+      await Promise.resolve();
+      await Promise.resolve();
+      want = B;
+      gate.syncTarget(B, A);
+      await vi.advanceTimersByTimeAsync(CAN_OPEN_RETRY_MAX_MS);
+      expect(asked).toEqual([C]); // C's retry was cancelled when target switched to B
+      gate.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("grant fallback stay gate (TD-109, M2)", () => {
+  it("suppresses repeats during the current stay, then re-probes once after tab remove + Undo or stop/re-follow even if openable recorded a refusal", async () => {
+    const tabV = TABS[1]!;
+    let probes = 0;
+    let nextResult: CanOpenResult = "no";
+    let allowed = 0;
+    let openable: ReadonlyMap<string, boolean> = new Map();
+    const gKey = `${tabV.board} ${tabV.grant}`;
+
+    const gate = createGrantFallbackGate({
+      check: () => {
+        probes += 1;
+        return Promise.resolve(nextResult);
+      },
+      canApply: () => true,
+      onAllow: (r) => {
+        allowed += 1;
+        openable = stripHeard(openable, `${r.board} ${r.grant}`, true);
+      },
+      onRefuse: (r) => {
+        openable = stripHeard(openable, `${r.board} ${r.grant}`, false);
+      },
+    });
+
+    // First stay: refusal records gKey -> false in openable and suppresses further probes on presence ticks.
+    gate.request(tabV);
+    await Promise.resolve();
+    expect(probes).toBe(1);
+    expect(allowed).toBe(0);
+    expect(openable.get(gKey)).toBe(false);
+
+    gate.request(tabV);
+    await Promise.resolve();
+    expect(probes).toBe(1);
+
+    // Tab removed + restored via Undo (or stop + re-follow) resets the stay; openable still has false,
+    // yet the new stay re-probes canOpen once and recovers cleanly.
+    gate.resetStay();
+    nextResult = "yes";
+    gate.request(tabV);
+    await Promise.resolve();
+    expect(probes).toBe(2);
+    expect(allowed).toBe(1);
+    expect(openable.has(gKey)).toBe(false);
+
+    // Mount-time opened(false) refusal marks the current stay failed to avoid remount loops,
+    // and resets cleanly on the next stay.
+    gate.markFailed(tabV.id, tabV.grant);
+    gate.request(tabV);
+    await Promise.resolve();
+    expect(probes).toBe(2);
+
+    gate.resetStay();
+    gate.request(tabV);
+    await Promise.resolve();
+    expect(probes).toBe(3);
+    expect(allowed).toBe(2);
+
+    // A stale "no" resolving from before resetStay() must not poison the new stay.
+    let resolveStale!: (r: CanOpenResult) => void;
+    let staleUsed = false;
+    const raceGate = createGrantFallbackGate({
+      check: () => {
+        if (!staleUsed) {
+          staleUsed = true;
+          return new Promise<CanOpenResult>((r) => (resolveStale = r));
+        }
+        return Promise.resolve("yes");
+      },
+      canApply: () => true,
+      onAllow: () => (allowed += 1),
+    });
+    raceGate.request(tabV);
+    raceGate.resetStay();
+    resolveStale("no");
+    await Promise.resolve();
+    raceGate.request(tabV);
+    await Promise.resolve();
+    expect(allowed).toBe(3);
+
+    gate.dispose();
+    raceGate.dispose();
   });
 });

@@ -99,6 +99,7 @@ export async function openMatchBoard(o: OpenMatchInput, deps: OpenMatchDeps = DE
   const { id, file: f } = checked;
   const fallback = o.fallbackError ?? "Failed";
   try {
+    if (o.cancelled?.()) return { kind: "cancelled" };
     if (f && !(await deps.looksLikeDemo(f))) return { kind: "error", error: noticeFor("not_a_replay", "upload")!.text };
     if (o.cancelled?.()) return { kind: "cancelled" };
     if (!/^[1-9]\d{0,11}$/.test(id)) return { kind: "error", error: "Invalid id" };

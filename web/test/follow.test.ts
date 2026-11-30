@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { FIT, RECONNECT_MS, REJOIN_MARGIN_MS, REJOIN_MS, clampView, followable, fromViewport, isBetterSeatPeer, locate, pickBySeat, presenters, sideOf, startFollow, toViewport, zoomAt } from "../src/board/follow";
+import { FIT, RECONNECT_MS, REJOIN_MARGIN_MS, REJOIN_MS, clampView, followable, fromViewport, isBetterSeatPeer, locate, pickBySeat, presenters, scenePickOverrides, sideOf, startFollow, toViewport, zoomAt } from "../src/board/follow";
 import { MAX_RECONNECT_DELAY_MS, MAX_RECONNECT_WAIT_MS, RECONNECT_JITTER_MAX } from "../src/core/session";
 import { MAX_SEAT, newSeat, pageSeat } from "../src/core/seat";
 import type { PeerPresence } from "../src/gen/PeerPresence";
@@ -141,6 +142,22 @@ describe("re-finding a presenter (spec §8: a seat survives a reconnect)", () =>
     expect(pickBySeat([spoofer, coachViewTab], 77, 9)).toEqual(coachViewTab);
     // Non-session boards (no session_role on anyone) still pick the newest followable peer.
     expect(pickBySeat([seated(3, 77), spoofer], 77, 9)).toEqual(spoofer);
+  });
+  it("scenePickOverrides treats clicking the already-selected background scene from Player as an override (TD-36, m1)", () => {
+    expect(scenePickOverrides("s1", "s1", false)).toBe(false);
+    expect(scenePickOverrides("s2", "s1", false)).toBe(true);
+    expect(scenePickOverrides("s1", "s1", true)).toBe(true);
+    expect(scenePickOverrides("s2", "s1", true)).toBe(true);
+    expect(scenePickOverrides("s1", undefined, false)).toBe(true);
+    // Guard that Board.tsx calls stopFollowing unconditionally in startTrackHero (clearing lostSeat
+    // even when following() is undefined) and checks scenePickOverrides before leaving Player.
+    const boardSrc = readFileSync(new URL("../src/board/Board.tsx", import.meta.url), "utf8");
+    const trackFn = /const startTrackHero =[\s\S]*?setTrackedHero\(key\);/.exec(boardSrc)?.[0] ?? "";
+    expect(trackFn).toContain('stopFollowing("tracked a hero")');
+    expect(trackFn).not.toMatch(/if\s*\(\s*following\(\)\s*!==\s*undefined\s*\)\s*stopFollowing/);
+    const pickFn = /const pickScene =[\s\S]*?userFlip\(id,/.exec(boardSrc)?.[0] ?? "";
+    expect(pickFn.indexOf("scenePickOverrides")).toBeGreaterThan(-1);
+    expect(pickFn.indexOf("scenePickOverrides")).toBeLessThan(pickFn.indexOf('player.setMode("sandbox")'));
   });
 });
 

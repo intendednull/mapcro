@@ -11,7 +11,7 @@ import { type KnownBoard, hasJoined, knownBoards, markJoined, rememberBoard } fr
 import { navigate } from "../core/nav";
 import { LIMITS } from "../gen/limits";
 import { FRESH_BOARD } from "../board/roster";
-import { openMatchBoard } from "../match/openMatch";
+import { type OpenMatchDeps, openMatchBoard } from "../match/openMatch";
 import { type Picked, ReplayPicker, pickerSource } from "../player/ReplayPicker";
 import { ModalScrim } from "../ui/ModalScrim";
 import { dialogKeys } from "../ui/modal";
@@ -99,11 +99,15 @@ export interface Made {
  * id, the match is attached; with a replay, the board uploads it once it opens (`handOff`), as
  * the landing's board does. Answers the board, or why not (the landing's words).
  */
-export async function loadGame(o: { id: string; file?: File | undefined; picked?: Picked | undefined }): Promise<Made | { error: string; upload?: boolean }> {
-  const res = await openMatchBoard({ ...o, rememberOnHandoff: true, fallbackError: "Failed" });
+export async function loadGame(
+  o: { id: string; file?: File | undefined; picked?: Picked | undefined; cancelled?: () => boolean },
+  deps?: OpenMatchDeps,
+): Promise<Made | { error: string; upload?: boolean } | { cancelled: true }> {
+  const res = await openMatchBoard({ ...o, rememberOnHandoff: true, fallbackError: "Failed" }, deps);
   if (res.kind === "opened") return { board: res.board, token: res.token, title: res.title };
+  if (res.kind === "cancelled") return { cancelled: true };
   if (res.kind === "notice") return { error: res.notice.text, upload: res.notice.actions.includes("upload") };
-  return { error: res.kind === "error" ? res.error : "Failed" };
+  return { error: res.error };
 }
 
 /** New board (§7.2): an empty board, as the landing's New board makes one (its first load rolls
@@ -151,8 +155,8 @@ export function AddMenu(p: { onAdd: (c: AddChoice) => Promise<string | undefined
     if (why) setError(why);
     else p.onClose();
   };
-  const made = async (m: Made | { error: string; upload?: boolean }, onError: (e: { error: string; upload?: boolean }) => void) => {
-    if (gone) return;
+  const made = async (m: Made | { error: string; upload?: boolean } | { cancelled: true }, onError: (e: { error: string; upload?: boolean }) => void) => {
+    if (gone || "cancelled" in m) return;
     if ("error" in m) return onError(m);
     await add(m.board, m.token, m.title, false);
   };
@@ -161,7 +165,8 @@ export function AddMenu(p: { onAdd: (c: AddChoice) => Promise<string | undefined
     if (loading() || busy()) return;
     setLoading(true);
     setLoadError(undefined);
-    const m = await loadGame({ id: matchId(), file: file(), picked });
+    const m = await loadGame({ id: matchId(), file: file(), picked, cancelled: () => gone });
+    if (gone) return;
     setLoading(false);
     await made(m, setLoadError);
   };

@@ -945,6 +945,19 @@ test("own-edit-link follower on a view-only tab falls back to the session grant 
   await sameView(b, a);
   await expect(a.getByTestId("presenting")).toContainText("1 following");
 
+  // Override on a grantFallback mount (flipping side): remounts back to own edit link cleanly,
+  // preserves the flipped viewpoint via TabView, and keeps the "Stopped following" toast + Follow again (m2).
+  await expect(b.locator(".mm-host")).toHaveAttribute("data-viewpoint", "amber");
+  await b.getByTestId("viewpoint-flip").click();
+  await expect(following(b)).toHaveCount(0);
+  await expect(b.getByTestId("save-status")).toHaveAttribute("data-can-edit", "true", { timeout: 15_000 });
+  await expect(b.locator(".mm-host")).toHaveAttribute("data-viewpoint", "sapphire");
+  await expect(b.getByTestId("session-toast")).toContainText("Stopped following Coach");
+  await b.getByTestId("session-follow-again").click();
+  await expect(b.getByTestId("save-status")).toHaveAttribute("data-can-edit", "false", { timeout: 15_000 });
+  await expect(following(b)).toHaveCount(1);
+  await expect(b.locator(".mm-host")).toHaveAttribute("data-viewpoint", "amber");
+
   // Stopping follow restores Student's own edit link on Tab V without remount loops.
   await following(b).click();
   await expect(following(b)).toHaveCount(0);

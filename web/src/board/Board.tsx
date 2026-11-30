@@ -38,6 +38,7 @@ import {
   normalizeSlotKey,
   pickBySeat,
   presenters,
+  scenePickOverrides,
   sideOf,
   startFollow,
   toViewport,
@@ -217,6 +218,10 @@ export interface InSession {
    * presenter who is only followable via session role on this view-only tab; ask the session to
    * reopen this tab through its grant while following so the server stamps `session_role`. */
   needSessionGrant?: () => void;
+  /** TD-109: set only on a temporary `grantFallback` mount, which unmounts immediately when a
+   * follow ends so own edit access returns; hands the follow-ended toast to `SessionView` so it
+   * survives the remount. */
+  onFallbackFollowToast?: (text: string, seat: number | undefined, was: PeerPresence | undefined) => void;
 }
 
 export function Board(p: { board: string; token: string; art: Art; session?: InSession }) {
@@ -425,6 +430,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     // Any explicit stop or view override cancels post-"Presenter left" auto-reattach (TD-36).
     lostSeat = undefined;
     const was = followed();
+    const wasSeat = target?.seat ?? was?.state?.seat ?? undefined;
     const wasJoin = target?.joins;
     if (following() === undefined) return;
     target = undefined;
@@ -432,7 +438,11 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     player.forget(why ? "keep" : "restore");
     tell(null);
     across?.end();
-    if (why && was) say(`Stopped following ${nameOfPeer(was)}`, { label: "Follow again", run: () => follow(was.peer, was.state?.seat, was, wasJoin) });
+    if (why && was) {
+      const text = `Stopped following ${nameOfPeer(was)}`;
+      if (inSession?.onFallbackFollowToast) inSession.onFallbackFollowToast(text, wasSeat, was);
+      else say(text, { label: "Follow again", run: () => follow(was.peer, wasSeat, was, wasJoin) });
+    }
   };
   // The session follows someone who is in it (the follow crossed to this tab with them, or
   // "Follow again" after a tab was picked): this board follows them here, found in its room by
@@ -511,15 +521,19 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       player.forget("restore");
       tell(null);
       across?.end();
-      say(
-        "Presenter left",
-        lost
-          ? {
-              label: "Follow again",
-              run: () => follow(FAR_PEER, lost.seat, lost.was, lost.wasJoin),
-            }
-          : undefined,
-      );
+      if (inSession?.onFallbackFollowToast) {
+        inSession.onFallbackFollowToast("Presenter left", lost?.seat, lost?.was);
+      } else {
+        say(
+          "Presenter left",
+          lost
+            ? {
+                label: "Follow again",
+                run: () => follow(FAR_PEER, lost.seat, lost.was, lost.wasJoin),
+              }
+            : undefined,
+        );
+      }
       return;
     }
     if (at.kind === "wait") {
@@ -570,15 +584,20 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   onCleanup(() => setRemoteHover(undefined));
   /** Your own flip changes what you see, so it stops following; you keep the side you chose. */
   const flipSide = () => {
-    stopFollowing("flipped");
-    setViewpoint(viewpoint() === "amber" ? "sapphire" : "amber");
+    batch(() => {
+      stopFollowing("flipped");
+      setViewpoint(viewpoint() === "amber" ? "sapphire" : "amber");
+    });
   };
   /** Picking a scene shows it: in Player that means Sandbox, on that scene (review: scenes
    * picked in Player never showed). Followers follow, as they follow the mode. */
   const pickScene = (id: RecordId) => {
-    // Also when not in Player: picked while the tab's match is still on its way, the scene stays.
-    player.setMode("sandbox");
-    userFlip(id);
+    const overrides = scenePickOverrides(id, scene()?.id, inPlayer());
+    batch(() => {
+      // Also when not in Player: picked while the tab's match is still on its way, the scene stays.
+      player.setMode("sandbox");
+      userFlip(id, overrides);
+    });
   };
   /** A scene saved from the replay: shown (its drawings moved into it), with a toast to go back. */
   const savedScene = (id: RecordId, bare?: boolean) => {
@@ -586,20 +605,26 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     const n = state.scenes().findIndex((s) => s.id === id) + 1;
     say(bare ? "Saved without builds" : n ? `Saved scene ${n}` : "Scene saved", {
       label: "Back to replay",
-      run: () => {
-        stopFollowing("changed the playback");
-        player.setMode("player");
-      },
+      run: () =>
+        batch(() => {
+          stopFollowing("changed the playback");
+          player.setMode("player");
+        }),
     });
   };
-  const userFlip = (id: RecordId) => {
-    if (id !== scene()?.id) stopFollowing("flipped the scene");
-    setSceneId(id);
+  const userFlip = (id: RecordId, forceStop = false) => {
+    const overrides = forceStop || scenePickOverrides(id, scene()?.id, inPlayer());
+    batch(() => {
+      if (overrides) stopFollowing("flipped the scene");
+      setSceneId(id);
+    });
   };
   const userView = (v: ViewRect, why: string) => {
     cancelAnimationFrame(gliding);
-    stopFollowing(why);
-    setView(clampView(v));
+    batch(() => {
+      stopFollowing(why);
+      setView(clampView(v));
+    });
   };
   /** Glide the view to `to` (an ease-out over GLIDE_MS); any pan or zoom of yours cuts it. */
   const GLIDE_MS = 360;
@@ -651,9 +676,11 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   onCleanup(() => clearTimeout(unflash));
   /** A build-order row: the replay to that moment, as a scrub does (following stops). */
   const seekMatch = (t: number) => {
-    stopFollowing("changed the playback");
-    if (inPlayer()) beforePauseSeek(player.t(), t);
-    player.control.seek(t);
+    batch(() => {
+      stopFollowing("changed the playback");
+      if (inPlayer()) beforePauseSeek(player.t(), t);
+      player.control.seek(t);
+    });
   };
   /** The death recap opened from a skull on the map (SkullRecap.tsx): the host's, so followers
    * open it too; gone with the match. */
@@ -829,29 +856,31 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   const startTrackHero = (key: string) => {
     if (!isTrackable(key)) return;
     cancelAnimationFrame(gliding);
-    if (following() !== undefined) stopFollowing("tracked a hero");
-    const v = untrack(view);
-    const vp = untrack(viewpoint);
-    const pos = inPlayer()
-      ? untrack(() => remoteTrackedPos(key) ?? playerPlace(mapState(), key, player.shown()))
-      : untrack(() => remoteTrackedPos(key) ?? sceneState.hero(key).last() ?? undefined);
-    const targetW = v.w > TRACK_ZOOM_THRESHOLD_W ? TRACK_DEFAULT_W : v.w;
-    cancelAnimationFrame(trackRaf);
-    trackRaf = 0;
-    lastTrackedKey = key;
-    lastTrackedVp = vp;
-    if (pos) {
-      trackPendingZoom = false;
-      lastTrackedViewPt = worldToView(pos, vp);
-      trackGlide = { from: v, targetW, t0: performance.now(), duration: GLIDE_MS };
-    } else {
-      // Armed while hidden in FOW (Last seen OFF) or dead: hold camera without leaking position.
-      trackPendingZoom = v.w > TRACK_ZOOM_THRESHOLD_W;
-      lastTrackedViewPt = undefined;
-      trackGlide = undefined;
-    }
-    setTrackedHero(key);
-    if (trackGlide) scheduleTrackGlide();
+    batch(() => {
+      stopFollowing("tracked a hero");
+      const v = untrack(view);
+      const vp = untrack(viewpoint);
+      const pos = inPlayer()
+        ? untrack(() => remoteTrackedPos(key) ?? playerPlace(mapState(), key, player.shown()))
+        : untrack(() => remoteTrackedPos(key) ?? sceneState.hero(key).last() ?? undefined);
+      const targetW = v.w > TRACK_ZOOM_THRESHOLD_W ? TRACK_DEFAULT_W : v.w;
+      cancelAnimationFrame(trackRaf);
+      trackRaf = 0;
+      lastTrackedKey = key;
+      lastTrackedVp = vp;
+      if (pos) {
+        trackPendingZoom = false;
+        lastTrackedViewPt = worldToView(pos, vp);
+        trackGlide = { from: v, targetW, t0: performance.now(), duration: GLIDE_MS };
+      } else {
+        // Armed while hidden in FOW (Last seen OFF) or dead: hold camera without leaking position.
+        trackPendingZoom = v.w > TRACK_ZOOM_THRESHOLD_W;
+        lastTrackedViewPt = undefined;
+        trackGlide = undefined;
+      }
+      setTrackedHero(key);
+      if (trackGlide) scheduleTrackGlide();
+    });
   };
   const toggleTrackHero = (key: string) => {
     if (trackedHero() === key) stopTracking();
@@ -944,39 +973,41 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   };
   const handleZoom = (at: Pt, factor: number) => {
     cancelAnimationFrame(gliding);
-    stopFollowing("zoomed the map");
-    const key = untrack(trackedHero);
-    if (!key) {
-      setView(zoomAt(untrack(view), at, factor));
-      return;
-    }
-    trackPendingZoom = false;
-    const cur = untrack(view);
-    const nextW = Math.max(MIN_W, Math.min(MAX_W, cur.w * factor));
-    // While locally dragging the tracked hero, avoid snapping back to its stale committed position.
-    if (localDraggingSlots?.has(key)) {
-      cancelAnimationFrame(trackRaf);
-      trackRaf = 0;
-      trackGlide = undefined;
-      setView(zoomAt(cur, at, factor));
-      return;
-    }
-    const pos = untrack(trackedWorldPos);
-    if (pos) {
-      if (trackGlide) {
+    batch(() => {
+      stopFollowing("zoomed the map");
+      const key = untrack(trackedHero);
+      if (!key) {
+        setView(zoomAt(untrack(view), at, factor));
+        return;
+      }
+      trackPendingZoom = false;
+      const cur = untrack(view);
+      const nextW = Math.max(MIN_W, Math.min(MAX_W, cur.w * factor));
+      // While locally dragging the tracked hero, avoid snapping back to its stale committed position.
+      if (localDraggingSlots?.has(key)) {
         cancelAnimationFrame(trackRaf);
         trackRaf = 0;
-        trackGlide = { ...trackGlide, from: { ...trackGlide.from, w: nextW }, targetW: nextW };
-        stepTrackGlide(performance.now());
-      } else {
-        setView(centerViewOnWorld(pos, nextW, untrack(viewpoint)));
+        trackGlide = undefined;
+        setView(zoomAt(cur, at, factor));
+        return;
       }
-    } else {
-      cancelAnimationFrame(trackRaf);
-      trackRaf = 0;
-      trackGlide = undefined;
-      setView(zoomAt(cur, { x: cur.x + cur.w / 2, y: cur.y + cur.w / 2 }, factor));
-    }
+      const pos = untrack(trackedWorldPos);
+      if (pos) {
+        if (trackGlide) {
+          cancelAnimationFrame(trackRaf);
+          trackRaf = 0;
+          trackGlide = { ...trackGlide, from: { ...trackGlide.from, w: nextW }, targetW: nextW };
+          stepTrackGlide(performance.now());
+        } else {
+          setView(centerViewOnWorld(pos, nextW, untrack(viewpoint)));
+        }
+      } else {
+        cancelAnimationFrame(trackRaf);
+        trackRaf = 0;
+        trackGlide = undefined;
+        setView(zoomAt(cur, { x: cur.x + cur.w / 2, y: cur.y + cur.w / 2 }, factor));
+      }
+    });
   };
   const trackedHeroInfo = createMemo(() => {
     const key = trackedHero();
@@ -1951,11 +1982,13 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
               </span>
             </Show>
             <button class="btn ghost" data-testid="phone-match" onClick={() => {
-              setPhoneSheet(undefined);
-              if (!inPlayer()) {
-                stopFollowing("switched to Player");
-                player.setMode("player");
-              }
+              batch(() => {
+                setPhoneSheet(undefined);
+                if (!inPlayer()) {
+                  stopFollowing("switched to Player");
+                  player.setMode("player");
+                }
+              });
               const openSource = () => {
                 const d = phoneEl?.querySelector<HTMLDetailsElement>(".pl-source");
                 if (d) d.open = true;
@@ -2214,10 +2247,12 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
         scene={scene()}
         mint={newRecordId}
         onSaved={savedScene}
-        onView={(id) => {
-          stopFollowing("viewed a scene");
-          pickScene(id);
-        }}
+        onView={(id) =>
+          batch(() => {
+            stopFollowing("viewed a scene");
+            pickScene(id);
+          })
+        }
         onUserPlayback={() => stopFollowing("changed the playback")}
         tail={tail}
         phone={phone()}
@@ -2239,12 +2274,13 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     return {
       // The row shows the scene's clock already: the chip repeats the time only if it differs.
       label: sc?.clock === src.t ? "▶" : `▶ ${formatClock(src.t)}`,
-      go: () => {
-        stopFollowing("changed the playback");
-        if (inPlayer()) beforePauseSeek(player.t(), src.t);
-        player.setMode("player");
-        player.control.seek(src.t);
-      },
+      go: () =>
+        batch(() => {
+          stopFollowing("changed the playback");
+          if (inPlayer()) beforePauseSeek(player.t(), src.t);
+          player.setMode("player");
+          player.control.seek(src.t);
+        }),
     };
   };
   // Each marker's status, health, camp and buff: changing when one does, not with every frame
@@ -2568,7 +2604,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
           vp={viewpoint()}
           board={p.board}
           current={inPlayer() ? undefined : scene()?.id}
-          replay={player.matchId() ? { active: inPlayer(), label: `Match ${player.matchId()}`, go: () => { stopFollowing("returned to replay"); player.setMode("player"); } } : undefined}
+          replay={player.matchId() ? { active: inPlayer(), label: `Match ${player.matchId()}`, go: () => batch(() => { stopFollowing("returned to replay"); player.setMode("player"); }) } : undefined}
           onFlip={pickScene}
           chip={sceneChip} onFull={() => say("Board full")}
           keys={() => !inPlayer()}

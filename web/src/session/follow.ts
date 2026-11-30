@@ -10,6 +10,7 @@
 
 import { type Accessor, batch, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import { pickBySeat, presenters } from "../board/follow";
+import type { CanOpenResult } from "../core/api";
 import { followable } from "../core/session";
 import type { PeerPresence } from "../gen/PeerPresence";
 import type { RecordId } from "../gen/RecordId";
@@ -117,6 +118,160 @@ export const CAN_OPEN_RETRY_MIN_MS = 1_000;
 export const CAN_OPEN_RETRY_MAX_MS = 15_000;
 export const canOpenRetryMs = (misses: number) =>
   Math.min(CAN_OPEN_RETRY_MAX_MS, CAN_OPEN_RETRY_MIN_MS * 2 ** Math.max(0, misses - 1));
+
+export interface TabAskOptions {
+  keyOf: (t: TabRow) => string;
+  check: (t: TabRow) => Promise<CanOpenResult>;
+  /** The tab id the presenter currently wants (undefined when not following or already on it). */
+  wantedTab: () => RecordId | undefined;
+  findTab: (id: RecordId) => TabRow | undefined;
+  onResult: (key: string, res: "yes" | "no", stillWanted: boolean) => void;
+  delayMs?: (misses: number) => number;
+}
+
+/**
+ * Coordinates `canOpen` probes and fail-closed exponential backoff retries for follow tab moves
+ * (TD-104, TD-112). Tracks `retryTab` alongside the retry timer so a stale resolution for an
+ * earlier tab never cancels a newer target tab's retry, and switching target tabs cancels any
+ * pending retry for the abandoned tab.
+ */
+export function createTabAsk(o: TabAskOptions) {
+  const delay = o.delayMs ?? canOpenRetryMs;
+  const asking = new Set<string>();
+  const misses = new Map<string, number>();
+  let gone = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryTab: RecordId | undefined;
+  let retryKey: string | undefined;
+
+  const clearRetry = () => {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    retryTab = undefined;
+    retryKey = undefined;
+  };
+
+  const reset = () => {
+    clearRetry();
+    misses.clear();
+  };
+
+  const ask = (t: TabRow) => {
+    if (gone) return;
+    const key = o.keyOf(t);
+    if (retryTab !== undefined && (retryTab !== t.id || retryKey !== key)) clearRetry();
+    if (asking.has(key) || (retryTimer !== undefined && retryTab === t.id && retryKey === key)) return;
+    asking.add(key);
+    void o.check(t).then((res) => {
+      asking.delete(key);
+      if (gone) return;
+      const stillWanted = o.wantedTab() === t.id && o.findTab(t.id) !== undefined;
+      if (res === "no" || res === "yes") {
+        misses.delete(key);
+        if (retryTab === t.id) clearRetry();
+        o.onResult(key, res, stillWanted);
+        return;
+      }
+      // "unknown" (network error, 5xx, 429): fail closed — hold the follow on the current tab
+      // and retry with backoff while the presenter still wants this live tab.
+      if (!stillWanted) return;
+      const n = (misses.get(key) ?? 0) + 1;
+      misses.set(key, n);
+      clearRetry();
+      retryTab = t.id;
+      retryKey = key;
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        retryTab = undefined;
+        retryKey = undefined;
+        if (gone) return;
+        const row = o.wantedTab() === t.id ? o.findTab(t.id) : undefined;
+        if (row) ask(row);
+      }, delay(n));
+    });
+  };
+
+  const syncTarget = (want: RecordId | undefined, cur: RecordId | undefined) => {
+    if (!want || want === cur) {
+      reset();
+    } else if (retryTab !== undefined && want !== retryTab) {
+      clearRetry();
+    }
+  };
+
+  const wake = () => {
+    if (gone || (misses.size === 0 && retryTimer === undefined)) return;
+    reset();
+    const want = o.wantedTab();
+    const row = want !== undefined ? o.findTab(want) : undefined;
+    if (row) ask(row);
+  };
+
+  const dispose = () => {
+    gone = true;
+    reset();
+  };
+
+  return { ask, syncTarget, wake, reset, dispose };
+}
+
+export interface GrantFallbackGateOptions {
+  check: (row: TabRow) => Promise<CanOpenResult>;
+  canApply: (row: TabRow) => boolean;
+  onAllow: (row: TabRow) => void;
+  onRefuse?: (row: TabRow) => void;
+}
+
+/**
+ * Per-stay probe and refusal gate for TD-109's view-only grant fallback. Refusals suppress
+ * retries for the current follow stay so presence ticks or mount failures never loop; ending or
+ * switching follow, changing tabs, removing a tab from the session (e.g. before Undo), or
+ * reconnecting resets the stay so the next stay re-probes `canOpen` once without short-circuiting
+ * on stale `openable` state.
+ */
+export function createGrantFallbackGate(o: GrantFallbackGateOptions) {
+  const failed = new Set<string>();
+  const checking = new Map<string, number>();
+  let stayGen = 0;
+  let gone = false;
+  const keyOf = (tab: RecordId, grant: string) => `${tab} ${grant}`;
+
+  const resetStay = () => {
+    stayGen += 1;
+    failed.clear();
+    checking.clear();
+  };
+
+  const markFailed = (tab: RecordId, grant: string) => {
+    failed.add(keyOf(tab, grant));
+  };
+
+  const request = (row: TabRow) => {
+    if (gone || !o.canApply(row)) return;
+    const key = keyOf(row.id, row.grant);
+    if (failed.has(key) || checking.get(key) === stayGen) return;
+    const gen = stayGen;
+    checking.set(key, gen);
+    void o.check(row).then((res) => {
+      if (checking.get(key) === gen) checking.delete(key);
+      if (gone || gen !== stayGen) return;
+      if (res === "no") {
+        failed.add(key);
+        o.onRefuse?.(row);
+        return;
+      }
+      if (res !== "yes" || !o.canApply(row)) return;
+      o.onAllow(row);
+    });
+  };
+
+  const dispose = () => {
+    gone = true;
+    resetStay();
+  };
+
+  return { request, markFailed, resetStay, dispose };
+}
 
 /** The session's presenters this page could follow onto another tab: followed, seated, on a
  * tab that isn't `mine`, and not the one already followed. */

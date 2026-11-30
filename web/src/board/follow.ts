@@ -149,6 +149,13 @@ export function presenters(peers: PeerPresence[], me: number | undefined, iFollo
   return peers.filter((p) => followable(p) && p.peer !== me && (count.get(p.peer) ?? 0) > 0).map((p) => ({ peer: p, followers: count.get(p.peer)! }));
 }
 
+/** Whether picking `id` from the scene list is a user view override (stops following and clears
+ * any armed `lostSeat` auto-reattach, TD-36): in Sandbox only when changing scenes; in Player
+ * always, even when clicking the already-selected background scene. */
+export function scenePickOverrides(id: string, currentScene: string | undefined, inPlayer: boolean): boolean {
+  return id !== currentScene || inPlayer;
+}
+
 /** A view inside the board: the map and its notes margin (operator, 2026-11-07). */
 export function clampView(v: ViewRect): ViewRect {
   const w = Math.max(MIN_W, Math.min(MAX_W, v.w));

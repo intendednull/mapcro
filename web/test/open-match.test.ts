@@ -2,7 +2,17 @@
 // handoff vs attach, and cancellation parity between Landing (`openMatch`) and AddGame (`loadGame`).
 
 import { describe, expect, it, vi } from "vitest";
+vi.hoisted(() => {
+  // src/core/nav.ts reads location.href and calls addEventListener("popstate", ...) at import time.
+  if (typeof globalThis.location === "undefined") {
+    Object.defineProperty(globalThis, "location", { value: { href: "http://127.0.0.1/", origin: "http://127.0.0.1" }, configurable: true });
+  }
+  if (typeof globalThis.addEventListener === "undefined") {
+    Object.defineProperty(globalThis, "addEventListener", { value: () => {}, configurable: true });
+  }
+});
 import { type OpenMatchDeps, openMatchBoard, validateMatchInput } from "../src/match/openMatch";
+import { loadGame } from "../src/session/AddGame";
 import { NOT_DEM } from "../src/player/ReplayHelp";
 import { noticeFor } from "../src/player/notice";
 
@@ -112,5 +122,19 @@ describe("validateMatchInput + openMatchBoard parity (TD-113)", () => {
     });
     expect(await openMatchBoard({ id: "52020", cancelled: () => left }, f.deps)).toEqual({ kind: "cancelled" });
     expect(f.deps.createBoard).not.toHaveBeenCalled();
+  });
+
+  it("AddGame loadGame threads cancelled so closing AddMenu aborts before creating or remembering a board (TD-113, m3)", async () => {
+    let gone = false;
+    const f = fakeDeps({
+      lookup: vi.fn(async () => {
+        gone = true;
+        return undefined;
+      }),
+    });
+    expect(await loadGame({ id: "52021", cancelled: () => gone }, f.deps)).toEqual({ cancelled: true });
+    expect(f.deps.createBoard).not.toHaveBeenCalled();
+    expect(f.remembered).toEqual([]);
+    expect(f.handedOff).toEqual([]);
   });
 });
