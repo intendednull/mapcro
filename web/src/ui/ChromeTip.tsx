@@ -3,7 +3,7 @@
 // zero-churn playback). Coexists with GameTooltip (suppressed whenever a game tooltip float is
 // mounted) and stays silent on touch taps.
 
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 
 export const CHROME_TIP_HIDE_EVENT = "mapcro:chrometip-hide";
@@ -39,10 +39,12 @@ export interface ParsedTip {
 export type ActiveTip = { el: Element; text: string; source: "pointer" | "focus" };
 
 const KEY_TOKEN = /^(?:[A-Z0-9]|F[1-9]|F1[0-2]|Esc|Space|Tab|Enter|Del|Backspace|Home|End|PgUp|PgDn|Up|Down|Left|Right|Shift|Ctrl|Alt|Cmd|Meta|[←→↑↓+-])(?:\+(?:[A-Z0-9]|F[1-9]|F1[0-2]|Esc|Space|Tab|Enter|Del|[←→↑↓+-]))*$/;
+const BARE_PAREN_CHAR = /^[A-Z0-9+-]$/;
 const TOUCH_GUARD_MS = 650;
 
 /** Split a trailing shortcut hint like `"Select [V]"`, `"Vision [1 2 3]"`, or `"Close (Esc)"`
- * into label + keycap tokens while rejecting non-key parens like `"Replay file (.dem)"`. */
+ * into label + keycap tokens while rejecting non-key parens like `"Replay file (.dem)"`,
+ * `"Game (2)"`, or `"Push (B)"`. */
 export function parseTipText(raw: string): ParsedTip {
   const trimmed = raw.trim();
   const match = /^(.*\S)\s+(\[([^\]]+)\]|\(([^)]+)\))$/.exec(trimmed);
@@ -51,6 +53,11 @@ export function parseTipText(raw: string): ParsedTip {
   const inner = (bracketed ?? match[4] ?? "").trim();
   const tokens = inner ? inner.split(/\s+/) : [];
   if (tokens.length === 0 || tokens.length > 4 || !tokens.every((t) => KEY_TOKEN.test(t))) {
+    return { label: trimmed, keys: null, open: "", close: "" };
+  }
+  // Parenthesized hints must be a single named key or modifier chord so user-entered names like
+  // "Game (2)" or "Push (B)" stay plain text; bracketed hints allow single-char keys like "[V]".
+  if (bracketed == null && (tokens.length !== 1 || BARE_PAREN_CHAR.test(tokens[0]!))) {
     return { label: trimmed, keys: null, open: "", close: "" };
   }
   return {
@@ -113,12 +120,13 @@ function containsTarget(el: Element, target: EventTarget | null): boolean {
 }
 
 /** Resolve the nearest `[data-tip]` element for an event target, respecting empty-string tip
- * boundaries (`data-tip=""`) and `.gt-anchor` (`GameTooltip`) boundaries. */
+ * boundaries (`data-tip=""`), `.gt-anchor` (`GameTooltip`) boundaries, and nested text editors. */
 export function findTipTarget(target: EventTarget | null): { el: Element; text: string } | null {
   const start = asElement(target);
   if (!start || start.closest("[data-testid=game-tooltip-float]")) return null;
   const el = start.closest("[data-tip]");
   if (!el || !el.isConnected) return null;
+  if (el !== start && isTextEditor(start)) return null;
   const gtAnchor = start.closest(".gt-anchor");
   if (gtAnchor && !gtAnchor.contains(el)) return null;
   const text = el.getAttribute("data-tip")?.trim() ?? "";
@@ -152,7 +160,7 @@ function isTextEditor(target: EventTarget | null): boolean {
   if (el.tagName === "TEXTAREA") return true;
   if (el.tagName === "INPUT") {
     const type = (el as HTMLInputElement).type;
-    return type !== "button" && type !== "submit" && type !== "reset" && type !== "checkbox" && type !== "radio" && type !== "range" && type !== "number";
+    return type !== "button" && type !== "submit" && type !== "reset" && type !== "checkbox" && type !== "radio" && type !== "range" && type !== "color" && type !== "file";
   }
   return false;
 }
@@ -168,6 +176,7 @@ export interface ChromeTipEnv {
 export function createChromeTipController(env?: ChromeTipEnv) {
   const [active, setActive] = createSignal<ActiveTip | null>(null);
   let gameTips = 0;
+  let pendingTarget: Element | null = null;
   let lastTouchAt = -Infinity;
   let pressedAnchor: Element | null = null;
   let pressedText: string | null = null;
@@ -185,13 +194,13 @@ export function createChromeTipController(env?: ChromeTipEnv) {
   };
 
   const hide = () => {
-    if (active() !== null) setActive(null);
+    setActive(null);
   };
 
   const show = (el: Element, text: string, source: "pointer" | "focus") => {
     if (gameTips > 0) return;
     clearPressed();
-    const cur = active();
+    const cur = untrack(active);
     if (cur && cur.el === el && cur.text === text && cur.source === source) return;
     setActive({ el, text, source });
   };
@@ -206,19 +215,27 @@ export function createChromeTipController(env?: ChromeTipEnv) {
       const pe = e as PointerEvent;
       if (pe.pointerType === "touch") {
         lastTouchAt = now();
+        pendingTarget = null;
         clearPressed();
         hide();
         return;
       }
       if (now() - lastTouchAt < TOUCH_GUARD_MS) return;
       if (pe.buttons) return;
-      if (gameTips > 0) return;
       const hit = findTipTarget(pe.target);
       if (!hit) {
+        pendingTarget = null;
         clearPressed();
         if (active()?.source === "pointer") hide();
         return;
       }
+      if (gameTips > 0) {
+        // pointerover on the next control can arrive before the previous GameTooltip's
+        // non-bubbling pointerleave unmounts TipFloat; remember it until gameTips drops to 0.
+        pendingTarget = hit.el;
+        return;
+      }
+      pendingTarget = null;
       if (pressedAnchor && pressedAnchor !== hit.el) clearPressed();
       show(hit.el, hit.text, "pointer");
     };
@@ -226,6 +243,9 @@ export function createChromeTipController(env?: ChromeTipEnv) {
     const onPointerOut = (e: Event) => {
       const pe = e as PointerEvent;
       if (pe.pointerType === "touch") return;
+      if (pendingTarget && !containsTarget(pendingTarget, pe.relatedTarget)) {
+        pendingTarget = null;
+      }
       if (pressedAnchor && !containsTarget(pressedAnchor, pe.relatedTarget)) {
         clearPressed();
       }
@@ -239,6 +259,7 @@ export function createChromeTipController(env?: ChromeTipEnv) {
 
     const onPointerDown = (e: Event) => {
       const pe = e as PointerEvent;
+      pendingTarget = null;
       if (pe.pointerType === "touch") {
         lastTouchAt = now();
         clearPressed();
@@ -247,7 +268,7 @@ export function createChromeTipController(env?: ChromeTipEnv) {
       }
       const cur = active();
       clearPressed();
-      if (cur && cur.source === "pointer" && containsTarget(cur.el, pe.target)) {
+      if (pe.button === 0 && cur && cur.source === "pointer" && containsTarget(cur.el, pe.target)) {
         // Hide immediately on press so drags/menus never overlap, while still showing live tip
         // updates if clicking a toggle mutates `data-tip` while the pointer stays hovered.
         const anchor = cur.el;
@@ -282,10 +303,6 @@ export function createChromeTipController(env?: ChromeTipEnv) {
         if (active()?.source === "focus") hide();
         return;
       }
-      if (hit.el !== fe.target && isTextEditor(fe.target)) {
-        if (active()?.source === "focus") hide();
-        return;
-      }
       if (!isFocusVisible(hit.el, fe.target)) return;
       show(hit.el, hit.text, "focus");
     };
@@ -301,14 +318,20 @@ export function createChromeTipController(env?: ChromeTipEnv) {
     const onKeyDown = (e: Event) => {
       if ((e as KeyboardEvent).key === "Escape") {
         // Never preventDefault/stopPropagation so Escape still closes open dialogs/sheets.
+        pendingTarget = null;
         clearPressed();
         hide();
       }
     };
 
     const onDismiss = () => {
+      pendingTarget = null;
       clearPressed();
       hide();
+    };
+
+    const onClick = () => {
+      queueMicrotask(clearPressed);
     };
 
     const onResizeEvent = () => {
@@ -321,12 +344,21 @@ export function createChromeTipController(env?: ChromeTipEnv) {
       if (gameTips > 0) {
         clearPressed();
         hide();
+      } else if (pendingTarget) {
+        const target = pendingTarget;
+        pendingTarget = null;
+        if (target.isConnected && isHovered(target)) {
+          const hit = findTipTarget(target);
+          if (hit) show(hit.el, hit.text, "pointer");
+        }
       }
     };
 
     doc.addEventListener("pointerover", onPointerOver);
     doc.addEventListener("pointerout", onPointerOut);
     win.addEventListener("pointerdown", onPointerDown, true);
+    win.addEventListener("pointercancel", onDismiss, true);
+    win.addEventListener("click", onClick);
     doc.addEventListener("focusin", onFocusIn);
     doc.addEventListener("focusout", onFocusOut);
     win.addEventListener("keydown", onKeyDown, true);
@@ -339,10 +371,13 @@ export function createChromeTipController(env?: ChromeTipEnv) {
     doc.addEventListener(CHROME_TIP_HIDE_EVENT, onDismiss);
 
     return () => {
+      pendingTarget = null;
       clearPressed();
       doc.removeEventListener("pointerover", onPointerOver);
       doc.removeEventListener("pointerout", onPointerOut);
       win.removeEventListener("pointerdown", onPointerDown, true);
+      win.removeEventListener("pointercancel", onDismiss, true);
+      win.removeEventListener("click", onClick);
       doc.removeEventListener("focusin", onFocusIn);
       doc.removeEventListener("focusout", onFocusOut);
       win.removeEventListener("keydown", onKeyDown, true);
@@ -356,13 +391,13 @@ export function createChromeTipController(env?: ChromeTipEnv) {
     };
   };
 
-  /** Observe the active anchor's `data-tip`, shallow ancestor disconnects, and hidden build columns. */
+  /** Observe the active anchor's `data-tip`/`hidden`, shallow ancestor disconnects, and hidden build columns. */
   const observeActive = (cur: ActiveTip) => {
     const MO = getObserver();
     if (!MO) return () => {};
 
     const attrMo = new MO(() => {
-      if (!cur.el.isConnected) {
+      if (!cur.el.isConnected || (cur.el as HTMLElement).hidden) {
         hide();
         return;
       }
@@ -373,7 +408,7 @@ export function createChromeTipController(env?: ChromeTipEnv) {
       }
       if (next !== cur.text) setActive({ el: cur.el, text: next, source: cur.source });
     });
-    attrMo.observe(cur.el, { attributes: true, attributeFilter: ["data-tip"] });
+    attrMo.observe(cur.el, { attributes: true, attributeFilter: ["data-tip", "hidden"] });
 
     const disconnectMo = new MO(() => {
       if (!cur.el.isConnected) hide();
@@ -410,11 +445,16 @@ export function ChromeTip() {
       ctrl.hide();
       return;
     }
+    const anchorRect = anchor.getBoundingClientRect();
+    if (anchorRect.width === 0 && anchorRect.height === 0) {
+      ctrl.hide();
+      return;
+    }
     // Reset to (0, 0) before measuring so a previous right-edge position never constrains wrapping.
     el.style.left = "0px";
     el.style.top = "0px";
     const pos = computeTipPosition(
-      anchor.getBoundingClientRect(),
+      anchorRect,
       el.getBoundingClientRect(),
       { width: window.innerWidth, height: window.innerHeight },
     );

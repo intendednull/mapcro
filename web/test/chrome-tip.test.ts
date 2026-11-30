@@ -18,6 +18,7 @@ type FakeElOptions = {
   classes?: string[];
   testid?: string;
   tagName?: string;
+  inputType?: string;
   parent?: FakeEl | null;
   connected?: boolean;
   hovered?: boolean;
@@ -27,6 +28,7 @@ type FakeElOptions = {
 
 class FakeEl {
   tagName: string;
+  type: string;
   parentNode: FakeEl | null;
   parentElement: FakeEl | null;
   isConnected: boolean;
@@ -39,6 +41,7 @@ class FakeEl {
 
   constructor(opts: FakeElOptions = {}) {
     this.tagName = (opts.tagName ?? "BUTTON").toUpperCase();
+    this.type = opts.inputType ?? "text";
     this.parentNode = opts.parent ?? null;
     this.parentElement = opts.parent ?? null;
     this.isConnected = opts.connected ?? true;
@@ -202,6 +205,7 @@ describe("computeTipPosition (TD-46)", () => {
 
 describe("parseTipText (TD-46)", () => {
   it("parses bracketed and parenthesized key hints while preserving delimiters", () => {
+    expect(parseTipText("Draw [E]")).toEqual({ label: "Draw", keys: ["E"], open: "[", close: "]" });
     expect(parseTipText("Select [V]")).toEqual({ label: "Select", keys: ["V"], open: "[", close: "]" });
     expect(parseTipText("Vision [1 2 3]")).toEqual({ label: "Vision", keys: ["1", "2", "3"], open: "[", close: "]" });
     expect(parseTipText("Close (Esc)")).toEqual({ label: "Close", keys: ["Esc"], open: "(", close: ")" });
@@ -209,7 +213,14 @@ describe("parseTipText (TD-46)", () => {
     expect(parseTipText("Undo (Ctrl+Z)")).toEqual({ label: "Undo", keys: ["Ctrl+Z"], open: "(", close: ")" });
   });
 
-  it("keeps plain labels and non-key parentheses untouched", () => {
+  it("keeps plain labels, user-entered parenthesized suffixes, and non-key parentheses untouched", () => {
+    expect(parseTipText("Game (2)")).toEqual({ label: "Game (2)", keys: null, open: "", close: "" });
+    expect(parseTipText("Scrim (1)")).toEqual({ label: "Scrim (1)", keys: null, open: "", close: "" });
+    expect(parseTipText("Push (B)")).toEqual({ label: "Push (B)", keys: null, open: "", close: "" });
+    expect(parseTipText("Coach (2)")).toEqual({ label: "Coach (2)", keys: null, open: "", close: "" });
+    expect(parseTipText("(0:45)")).toEqual({ label: "(0:45)", keys: null, open: "", close: "" });
+    expect(parseTipText("Fight (0:45)")).toEqual({ label: "Fight (0:45)", keys: null, open: "", close: "" });
+    expect(parseTipText("[100%]")).toEqual({ label: "[100%]", keys: null, open: "", close: "" });
     expect(parseTipText("Replay file (.dem)")).toEqual({ label: "Replay file (.dem)", keys: null, open: "", close: "" });
     expect(parseTipText("Shop (Hidden King)")).toEqual({ label: "Shop (Hidden King)", keys: null, open: "", close: "" });
     expect(parseTipText("All builds")).toEqual({ label: "All builds", keys: null, open: "", close: "" });
@@ -218,7 +229,7 @@ describe("parseTipText (TD-46)", () => {
 });
 
 describe("findTipTarget boundaries (TD-46)", () => {
-  it("resolves nearest [data-tip], stops at empty boundaries and .gt-anchor boundaries", () => {
+  it("resolves nearest [data-tip], stops at empty boundaries, .gt-anchor boundaries, and nested text editors", () => {
     const slot = new FakeEl({ tip: "Coach, Haze" });
     const buildCol = new FakeEl({ tip: "", parent: slot, testid: "hero-build" });
     const emptyInsideBuild = new FakeEl({ parent: buildCol });
@@ -228,8 +239,25 @@ describe("findTipTarget boundaries (TD-46)", () => {
     const richUlt = new FakeEl({ parent: hoverWrap });
     expect(findTipTarget(richUlt as unknown as EventTarget)).toBeNull();
 
+    // Unwrapped icon inside a fallback .recap-hit[data-tip] (when no rich GameTooltip exists) resolves .recap-hit's tip.
+    const recapHit = new FakeEl({ tip: "Testhero 1 · Test Extra 0", testid: "recap-hit" });
+    const dormantRecapIcon = new FakeEl({ tagName: "IMG", testid: "recap-icon", parent: recapHit });
+    expect(findTipTarget(dormantRecapIcon as unknown as EventTarget)).toEqual({
+      el: recapHit,
+      text: "Testhero 1 · Test Extra 0",
+    });
+
     const fallbackItem = new FakeEl({ tip: "Infuser", parent: hoverWrap });
     expect(findTipTarget(fallbackItem as unknown as EventTarget)).toEqual({ el: fallbackItem, text: "Infuser" });
+
+    // Nested text/number editors (InlineEdit, Events lead input) suppress the ancestor container's tip.
+    const boardTitle = new FakeEl({ tagName: "B", tip: "Scrim Title" });
+    const inlineInput = new FakeEl({ tagName: "INPUT", inputType: "text", parent: boardTitle });
+    expect(findTipTarget(inlineInput as unknown as EventTarget)).toBeNull();
+
+    const leadLabel = new FakeEl({ tagName: "LABEL", tip: "Lead" });
+    const leadInput = new FakeEl({ tagName: "INPUT", inputType: "number", parent: leadLabel });
+    expect(findTipTarget(leadInput as unknown as EventTarget)).toBeNull();
 
     const float = new FakeEl({ testid: "game-tooltip-float" });
     const insideFloat = new FakeEl({ tip: "Spirit Power", parent: float });
@@ -273,7 +301,7 @@ describe("createChromeTipController (TD-46)", () => {
     };
   }
 
-  it("shows immediately on mouse hover, tracks live data-tip updates while hovered and after toggle click", () => {
+  it("shows immediately on mouse hover, tracks live data-tip updates while hovered and after primary toggle click", async () => {
     const h = setup();
     const play = new FakeEl({ tip: "Play (Space)", hovered: true });
 
@@ -285,23 +313,46 @@ describe("createChromeTipController (TD-46)", () => {
     FakeMutationObserver.notify(play);
     expect(h.ctrl.active()).toEqual({ el: play, text: "Pause (Space)", source: "pointer" });
 
-    // Mouse click on toggle: pointerdown hides immediately, click mutates data-tip while still hovered.
-    h.win.dispatch("pointerdown", { pointerType: "mouse", target: play });
+    // Primary mouse click on toggle: pointerdown hides immediately, click mutates data-tip while still hovered.
+    h.win.dispatch("pointerdown", { pointerType: "mouse", button: 0, target: play });
     expect(h.ctrl.active()).toBeNull();
     play.setTip("Play (Space)");
     FakeMutationObserver.notify(play);
     expect(h.ctrl.active()).toEqual({ el: play, text: "Play (Space)", source: "pointer" });
 
-    // Leaving hides immediately.
-    play.hovered = false;
-    h.doc.dispatch("pointerout", { pointerType: "mouse", target: play, relatedTarget: null });
+    // Right-click (button !== 0) hides without arming pressedObserver.
+    h.win.dispatch("pointerdown", { pointerType: "mouse", button: 2, target: play });
+    expect(h.ctrl.active()).toBeNull();
+    play.setTip("Pause (Space)");
+    FakeMutationObserver.notify(play);
     expect(h.ctrl.active()).toBeNull();
 
-    // Clicking a non-toggle button does not leave the tip stuck open.
+    // pointercancel clears any armed pressedObserver.
+    h.doc.dispatch("pointerover", { pointerType: "mouse", buttons: 0, target: play });
+    expect(h.ctrl.active()?.text).toBe("Pause (Space)");
+    h.win.dispatch("pointerdown", { pointerType: "mouse", button: 0, target: play });
+    h.win.dispatch("pointercancel", { pointerType: "mouse" });
+    play.setTip("Play (Space)");
+    FakeMutationObserver.notify(play);
+    expect(h.ctrl.active()).toBeNull();
+
+    // Non-toggle click clears pressedObserver in the post-click microtask so later unrelated mutations stay hidden.
     const pen = new FakeEl({ tip: "Pen [P]", hovered: true });
     h.doc.dispatch("pointerover", { pointerType: "mouse", buttons: 0, target: pen });
     expect(h.ctrl.active()?.text).toBe("Pen [P]");
-    h.win.dispatch("pointerdown", { pointerType: "mouse", target: pen });
+    h.win.dispatch("pointerdown", { pointerType: "mouse", button: 0, target: pen });
+    h.win.dispatch("click", { target: pen });
+    await Promise.resolve();
+    pen.setTip("Pen updated");
+    FakeMutationObserver.notify(pen);
+    expect(h.ctrl.active()).toBeNull();
+
+    // Setting `hidden` on an active anchor hides the tip immediately.
+    const vis = new FakeEl({ tip: "In vision", hovered: true });
+    h.doc.dispatch("pointerover", { pointerType: "mouse", buttons: 0, target: vis });
+    expect(h.ctrl.active()?.text).toBe("In vision");
+    vis.hidden = true;
+    FakeMutationObserver.notify(vis);
     expect(h.ctrl.active()).toBeNull();
 
     h.dispose();
@@ -355,15 +406,15 @@ describe("createChromeTipController (TD-46)", () => {
     h.doc.dispatch("pointerover", { pointerType: "mouse", buttons: 0, target: btn });
     expect(h.ctrl.active()?.text).toBe("All builds");
 
-    // GameTooltip opens -> ChromeTip hides and stays suppressed until GameTooltip closes.
+    // Moving directly from a GameTooltip onto a ChromeTip target queues it until GameTooltip unmounts.
+    const next = new FakeEl({ tip: "Testhero 1 · Test Extra 0", hovered: true });
     h.doc.dispatch(GAME_TIP_EVENT, { detail: true });
     expect(h.ctrl.active()).toBeNull();
-    h.doc.dispatch("pointerover", { pointerType: "mouse", buttons: 0, target: btn });
+    h.doc.dispatch("pointerover", { pointerType: "mouse", buttons: 0, target: next });
     expect(h.ctrl.active()).toBeNull();
 
     h.doc.dispatch(GAME_TIP_EVENT, { detail: false });
-    h.doc.dispatch("pointerover", { pointerType: "mouse", buttons: 0, target: btn });
-    expect(h.ctrl.active()?.text).toBe("All builds");
+    expect(h.ctrl.active()).toEqual({ el: next, text: "Testhero 1 · Test Extra 0", source: "pointer" });
 
     // Hide event clears immediately.
     h.doc.dispatch(CHROME_TIP_HIDE_EVENT);

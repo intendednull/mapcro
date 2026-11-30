@@ -25,7 +25,8 @@ const sourceFiles = (dir: string): string[] =>
 
 const MAX_BRANCHES = 64;
 const STRING_TRANSFORMS = new Set(["trim", "trimStart", "trimEnd", "replace", "replaceAll", "toLowerCase", "toUpperCase", "slice"]);
-const LABEL_ATTRS = new Set(["title", "data-tip", "aria-label"]);
+const LABEL_ATTRS = new Set(["title", "attr:title", "prop:title", "data-tip", "aria-label"]);
+const HTML_TITLE_ATTRS = new Set(["title", "attr:title", "prop:title"]);
 const ALLOW_MARKER = "labels-allow";
 const ALLOW_TITLE_MARKER = "labels-allow-title";
 
@@ -106,17 +107,18 @@ function hasAllowComment(sf: ts.SourceFile, node: ts.Node, marker = ALLOW_MARKER
   // preceding token to `getTrailingCommentRanges(full, node.getFullStart())`).
   const inlineBefore = (ts.getTrailingCommentRanges(full, node.getFullStart()) ?? []).filter((r) => r.end <= attrStart);
   const trailing = ts.getTrailingCommentRanges(full, node.getEnd()) ?? [];
+  const markerRe = new RegExp(`(?<![\\w-])${marker}(?![\\w-])`);
   const hasAdjacentLeading = leading.some((r) => {
-    if (!full.slice(r.pos, r.end).includes(marker)) return false;
+    if (!markerRe.test(full.slice(r.pos, r.end))) return false;
     const endLine = sf.getLineAndCharacterOfPosition(r.end).line;
     return endLine === attrStartLine || endLine === attrStartLine - 1;
   });
   const hasInlineBefore = inlineBefore.some((r) => {
-    if (!full.slice(r.pos, r.end).includes(marker)) return false;
+    if (!markerRe.test(full.slice(r.pos, r.end))) return false;
     return sf.getLineAndCharacterOfPosition(r.end).line === attrStartLine;
   });
   const hasSameLineTrailing = trailing.some((r) => {
-    if (!full.slice(r.pos, r.end).includes(marker)) return false;
+    if (!markerRe.test(full.slice(r.pos, r.end))) return false;
     return sf.getLineAndCharacterOfPosition(r.pos).line === attrEndLine;
   });
   return hasAdjacentLeading || hasInlineBefore || hasSameLineTrailing;
@@ -142,9 +144,12 @@ function findHtmlTitleAttrs(text: string, fileName = "input.tsx"): string[] {
       const isHtml = /^[a-z]/.test(tag) || tag === "Dynamic";
       if (isHtml) {
         for (const prop of node.attributes.properties) {
-          if (ts.isJsxAttribute(prop) && attrName(prop.name) === "title" && !hasAllowComment(sf, prop, ALLOW_TITLE_MARKER)) {
-            const line = sf.getLineAndCharacterOfPosition(prop.getStart(sf)).line + 1;
-            out.push(`<${tag} title=...> (line ${line})`);
+          if (ts.isJsxAttribute(prop)) {
+            const name = attrName(prop.name);
+            if (HTML_TITLE_ATTRS.has(name) && !hasAllowComment(sf, prop, ALLOW_TITLE_MARKER)) {
+              const line = sf.getLineAndCharacterOfPosition(prop.getStart(sf)).line + 1;
+              out.push(`<${tag} ${name}=...> (line ${line})`);
+            }
           }
         }
       }
@@ -180,7 +185,8 @@ function extractLabels(text: string, fileName = "input.tsx"): string[] {
 
 const words = (label: string) =>
   label
-    .replace(/\([^)]*\)/g, " ") // key hints
+    .replace(/\([^)]*\)/g, " ") // parenthesized key hints
+    .replace(/\[[^\]]*\]/g, " ") // bracketed key hints
     .replace(/\$\{[^}]*\}/g, "X") // a value: one word
     .split(",")[0]! // a value tag after a comma
     .split(/\s+/)
@@ -325,17 +331,35 @@ describe("labels AST linter (TD-23)", () => {
         <>
           <button data-tip={playing ? "Pause (Space)" : "Click here to start playing the replay."} />
           <span data-tip="Short tag [V]" />
+          <select data-tip="Vision [1 2 3]" />
+          <button data-tip="Select next hero [1 2 3]" />
+          <span attr:title="This attribute explains far too much detail." />
+          <span prop:title="This property also explains far too much detail." />
+          <iframe /* labels-allow-title: intentional */ title="This sentence still fails spec length checks." />
         </>
       );
     `);
-    expect(tipCheck.long).toEqual(["Click here to start playing the replay."]);
-    expect(tipCheck.prose).toEqual(["Click here to start playing the replay."]);
+    expect(tipCheck.long).toEqual([
+      "Click here to start playing the replay.",
+      "This attribute explains far too much detail.",
+      "This property also explains far too much detail.",
+      "This sentence still fails spec length checks.",
+    ]);
+    expect(tipCheck.prose).toEqual([
+      "Click here to start playing the replay.",
+      "This attribute explains far too much detail.",
+      "This property also explains far too much detail.",
+      "This sentence still fails spec length checks.",
+    ]);
+    expect(words("Vision [1 2 3]")).toBe(1);
 
     const htmlTitles = findHtmlTitleAttrs(`
       const K = () => (
         <>
           <Dialog title="Allowed component prop" />
           <button title="Disallowed native title" />
+          <span attr:title="Disallowed attr title" />
+          <span prop:title="Disallowed prop title" />
           <Dynamic component="span" title="Disallowed dynamic title" />
           <iframe /* labels-allow-title: intentional */ title="Embedded frame" />
         </>
@@ -343,7 +367,9 @@ describe("labels AST linter (TD-23)", () => {
     `);
     expect(htmlTitles).toEqual([
       "<button title=...> (line 5)",
-      "<Dynamic title=...> (line 6)",
+      "<span attr:title=...> (line 6)",
+      "<span prop:title=...> (line 7)",
+      "<Dynamic title=...> (line 8)",
     ]);
   });
 });

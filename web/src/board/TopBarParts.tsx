@@ -172,7 +172,7 @@ export function UltDial(p: {
 }) {
   const u = () => p.left;
   const cls = createMemo(() => cx("tb-ult", u() == null && "untracked", u() != null && u()! <= 0 && "ready", u() != null && u()! > 0 && "cooldown", p.adjusting && "adjusting"));
-  const tip = createMemo(() => (p.untitled ? undefined : u() == null ? "Ult: untracked" : u()! <= 0 ? "Ult ready" : `Ult ${Math.round(u()!)}%`));
+  const tip = createMemo(() => (p.untitled ? undefined : p.adjusting ? "" : u() == null ? "Ult: untracked" : u()! <= 0 ? "Ult ready" : `Ult ${Math.round(u()!)}%`));
   return (
     <div
       ref={p.ref}

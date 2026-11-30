@@ -9,7 +9,7 @@ import { type Browser, type Locator, type Page, expect, test } from "./fixtures"
 import { joinNew, revealControls } from "./helpers";
 import { checkPhoneLayout, phoneContext } from "./phone-layout";
 import { Server, newBoardUrl } from "./server";
-import { ABILITY, INFUSER, ULT, pack, timeline } from "./tooltip-fixture";
+import { ABILITY, EXTRA_ITEM, INFUSER, ULT, pack, timeline } from "./tooltip-fixture";
 
 const queue = mkdtempSync(join(tmpdir(), "mapcro-e2e-ux-trial-neon-2-"));
 let upstream: ReturnType<typeof createServer>;
@@ -22,7 +22,7 @@ test.beforeAll(async () => {
   });
   await new Promise<void>((ok) => upstream.listen(0, "127.0.0.1", ok));
   const port = (upstream.address() as { port: number }).port;
-  server = new Server(pack({ cards: true }), {
+  server = new Server(pack({ cards: true, items: 1 }), {
     MATCH_API_BASE: `http://127.0.0.1:${port}`,
     REPLAY_DIR: queue,
     REPLAY_PER_CLIENT_PER_HOUR: "100",
@@ -37,7 +37,7 @@ test.afterAll(() => {
 });
 
 const answered = new Set<string>();
-async function openReplay(p: Page, id: string) {
+async function openReplay(p: Page, id: string, mutate?: (tl: ReturnType<typeof timeline>) => void) {
   await p.getByTestId("mode-player").click();
   await revealControls(p, "match-id");
   await p.getByTestId("match-id").fill(id);
@@ -52,7 +52,9 @@ async function openReplay(p: Page, id: string) {
     .poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${id}-`) && f.endsWith(".dem") && !answered.has(f)) ?? ""))
     .not.toBe("");
   answered.add(job);
-  writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(timeline(id)));
+  const tl = timeline(id);
+  mutate?.(tl);
+  writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(tl));
   await expect(p.getByTestId("match-tier")).toHaveText("Full replay");
 }
 
@@ -343,7 +345,10 @@ test("touch tap on phone (390×844) never sticks hover tips open and preserves 0
 
 test("coexists cleanly with GameTooltip: never overlaps rich item/ability/ult tooltips or leaks ancestor tips into BuildColumn", async ({ browser }) => {
   const page = await joinNew(browser, await newBoardUrl(server, "Coexist"), "Coach");
-  await openReplay(page, "129000205");
+  await openReplay(page, "129000205", (tl) => {
+    const amber1 = tl.players.find((pl) => pl.team === "amber" && pl.slot === 1)!;
+    amber1.recaps[0]!.damage.push([6, EXTRA_ITEM, 150]);
+  });
   await page.getByTestId("match-time").evaluate((el) => {
     (el as HTMLInputElement).value = "20";
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -378,4 +383,26 @@ test("coexists cleanly with GameTooltip: never overlaps rich item/ability/ult to
   await page.locator(".tb-all-builds").hover();
   await expect(gameTip(page)).toHaveCount(0);
   await expect(chromeTip(page)).toHaveText("All builds");
+
+  // Close All builds, seek to Amber 1's death (31s), open DeathRecap from Events, and verify [M2]:
+  // - hit with rich GameTooltip (ABILITY): hovering its icon shows only GameTooltip
+  // - hit without rich GameTooltip (EXTRA_ITEM): hovering its icon shows .recap-hit's fallback ChromeTip
+  await page.locator(".tb-all-builds").click();
+  await page.getByTestId("match-time").evaluate((el) => {
+    (el as HTMLInputElement).value = "31";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(page.getByTestId("match-clock")).toContainText("0:31 /");
+  const death = page.locator("[data-testid=event][data-kind=death]");
+  await death.getByTestId("death-recap").locator("summary").click();
+  const hits = death.getByTestId("recap-hit");
+  await expect(hits).toHaveCount(2);
+
+  await hits.nth(0).getByTestId("recap-icon").hover();
+  await expect(gameTip(page).getByTestId("game-tooltip-name")).toHaveText("Test Mark");
+  await expect(chromeTip(page)).toHaveCount(0);
+
+  await hits.nth(1).getByTestId("recap-icon").hover();
+  await expect(gameTip(page)).toHaveCount(0);
+  await expect(chromeTip(page)).toHaveText("Testhero 1 · Test Extra 0");
 });
