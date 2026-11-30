@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { type Page, expect, test } from "./fixtures";
 import { Server, newBoardUrl, TIMELINE_FORMAT } from "./server";
 import { revealControls, setSpeed } from "./helpers";
+import { followTimeline } from "./match-helpers";
 
 const ID = "129000011";
 const N = 2640;
@@ -194,4 +195,121 @@ test("narrow desktop All builds columns never overlap each other or map controls
 
   await tabletCtx.close();
   await a.context().close();
+});
+
+test("TD-158: at 720 px desktop width .board-app .stage keeps overflow: clip and never scrolls horizontally on keyboard focus", async ({ browser }) => {
+  const rid = "129000158";
+  const ctx = await browser.newContext({ viewport: { width: 720, height: 768 } });
+  const p = await ctx.newPage();
+  try {
+    await p.goto(await newBoardUrl(server, "Stage overflow clip"));
+    await p.locator("#join-name").fill("Coach");
+    await p.keyboard.press("Enter");
+    await expect(p.getByTestId("join-card")).toBeHidden();
+    await p.getByTestId("mode-player").click();
+    await revealControls(p, "match-id");
+    await p.getByTestId("match-id").fill(rid);
+    await p.getByTestId("match-load").click();
+    await p.getByTestId("match-file").setInputFiles({
+      name: `${rid}.dem`,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.concat([Buffer.from("PBDEMS2\0", "binary"), Buffer.alloc(4096)]),
+    });
+    let job = "";
+    await expect.poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${rid}-`) && f.endsWith(".dem")) ?? "")).not.toBe("");
+    writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(followTimeline(rid)));
+    await expect(p.getByTestId("match-tier")).toHaveText("Full replay");
+
+    const stage = p.locator(".board-app .stage");
+    await expect(stage).toBeVisible();
+
+    // 1. Computed style is `overflow: clip` on both axes (never `hidden`, which still permits
+    //    programmatic/focus scrolling of overflowing descendants).
+    const style = await stage.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { overflowX: s.overflowX, overflowY: s.overflowY, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+    });
+    expect(style.overflowX, ".board-app .stage overflow-x").toBe("clip");
+    expect(style.overflowY, ".board-app .stage overflow-y").toBe("clip");
+
+    // 2. Open All builds and Vision: Amber (adding .vision-mark) at 720×768, plus focus every
+    //    visible control inside `.stage` and Tab backward through edge controls: `scrollLeft` must
+    //    stay strictly 0 under `overflow: clip`.
+    await p.getByTestId("vision-select").selectOption("amber");
+    await p.locator(".tb-all-builds").click();
+    await expect(p.locator(".tb-host [data-testid=hero-build]:visible")).toHaveCount(12);
+
+    const sweepFocus = () =>
+      stage.evaluate((el) => {
+        const focusables = [...el.querySelectorAll<HTMLElement>("button, select, input, summary, [tabindex]")]
+          .filter((c) => c.offsetWidth > 0 && c.offsetHeight > 0 && !(c as HTMLButtonElement).disabled);
+        let maxScroll = 0;
+        let culprit = "";
+        for (const c of focusables) {
+          c.focus();
+          if (el.scrollLeft > maxScroll) {
+            maxScroll = el.scrollLeft;
+            culprit = c.dataset.testid ?? c.className ?? c.tagName;
+          }
+        }
+        return { count: focusables.length, maxScroll, culprit, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+      });
+
+    const withClip = await sweepFocus();
+    expect(withClip.count).toBeGreaterThan(10);
+    expect(withClip.maxScroll, "stage.scrollLeft stays 0 with overflow: clip").toBe(0);
+
+    // Also exercise real keyboard Shift+Tab traversal from the right edge of `.stage`
+    // (plain Tab is bound to All builds in Player, TD-155).
+    await p.locator(".board-app .stage .tb-player").last().locator("button").first().focus();
+    expect(await stage.evaluate((el) => el.scrollLeft)).toBe(0);
+    for (let i = 0; i < 6; i++) {
+      await p.keyboard.press("Shift+Tab");
+      expect(await stage.evaluate((el) => el.scrollLeft)).toBe(0);
+    }
+
+    // 3. Pin the exact behavioral distinction between `overflow: clip` and `overflow: hidden`
+    //    (TD-158): when a focusable edge control extends past `.stage`'s right edge, focusing it
+    //    must keep `stage.scrollLeft === 0` under `overflow: clip` (forbidding programmatic/focus
+    //    scroll), whereas switching `.stage` to `overflow: hidden` scrolls `stage.scrollLeft > 0`.
+    const clipVsHidden = await stage.evaluate((el) => {
+      const h = el as HTMLElement;
+      const runSweep = () => {
+        const focusables = [...el.querySelectorAll<HTMLElement>("button, select, input, summary, [tabindex]")]
+          .filter((c) => c.offsetWidth > 0 && c.offsetHeight > 0 && !(c as HTMLButtonElement).disabled);
+        let maxScroll = 0;
+        for (const c of focusables) {
+          c.focus();
+          if (el.scrollLeft > maxScroll) maxScroll = el.scrollLeft;
+        }
+        return maxScroll;
+      };
+      // First check whether natural DOM content already overflows `.stage` at 720 px; if TD-156's
+      // responsive wrapping fits everything inside `clientWidth`, attach a temporary edge button
+      // protruding past `.stage`'s right border to exercise the focus-scroll boundary directly.
+      let probe: HTMLButtonElement | undefined;
+      if (el.scrollWidth <= el.clientWidth) {
+        probe = document.createElement("button");
+        probe.type = "button";
+        probe.textContent = "Edge";
+        probe.style.cssText = "position:absolute;top:8px;left:calc(100% + 40px);width:80px;height:28px;";
+        el.appendChild(probe);
+      }
+      try {
+        const scrollWithClip = runSweep();
+        const prev = h.style.overflow;
+        h.style.overflow = "hidden";
+        const scrollWithHidden = runSweep();
+        el.scrollLeft = 0;
+        h.style.overflow = prev;
+        return { scrollWithClip, scrollWithHidden, usedProbe: !!probe, sw: el.scrollWidth, cw: el.clientWidth };
+      } finally {
+        probe?.remove();
+      }
+    });
+    expect(clipVsHidden.scrollWithClip, "overflow: clip never scrolls .stage on edge focus").toBe(0);
+    expect(clipVsHidden.scrollWithHidden, `overflow: hidden scrolls .stage sideways on edge focus (${JSON.stringify(clipVsHidden)})`).toBeGreaterThan(0);
+  } finally {
+    await ctx.close();
+  }
 });
