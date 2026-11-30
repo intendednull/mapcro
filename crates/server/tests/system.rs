@@ -2319,6 +2319,7 @@ async fn a_loaded_room_does_not_hold_its_history() {
     let dir = tempfile::tempdir().expect("tempdir");
     let env = [("BOARD_MAX_BYTES", "67108864")];
     let server = Server::start_with(dir.path(), None, &env);
+    let (empty_board, empty_owner) = server.create_board();
     let (board, owner) = server.create_board();
     let mut first = Client::new(0x5a0);
     first
@@ -2372,10 +2373,34 @@ async fn a_loaded_room_does_not_hold_its_history() {
     }
     let total = 2001;
     first.drop_connection();
-    let (d, port) = server.kill9();
-    let server = Server::start_with(&d, Some(port), &env);
-    let before = rss_kb(&server);
-    // Open the room without catch-up: a client that already has everything.
+    let (d, _) = server.kill9();
+
+    // Baseline: fresh server process of the same binary after opening an empty room, so binary
+    // pages, shared libraries, WS setup and initial allocator/SQLite state cancel out.
+    let baseline = Server::start_with(&d, None, &env);
+    let mut ws_empty = open_ws(baseline.port, ORIGIN).await.expect("ws empty");
+    send(
+        &mut ws_empty,
+        &WireIn::Auth {
+            board: empty_board,
+            token: empty_owner,
+            known_seq: Some(0),
+            build: None,
+            via: None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        recv(&mut ws_empty).await,
+        Some(WireOut::Ready { .. })
+    ));
+    assert_eq!(open_rooms(&baseline), 1);
+    let empty_room_rss = rss_kb(&baseline);
+    drop(ws_empty);
+    let (d, _) = baseline.kill9();
+
+    let server = Server::start_with(&d, None, &env);
+    // Open the history-heavy room without catch-up: a client that already has everything.
     let mut ws = open_ws(server.port, ORIGIN).await.expect("ws");
     send(
         &mut ws,
@@ -2390,18 +2415,17 @@ async fn a_loaded_room_does_not_hold_its_history() {
     .await;
     assert!(matches!(recv(&mut ws).await, Some(WireOut::Ready { .. })));
     assert_eq!(open_rooms(&server), 1);
-    let grew = rss_kb(&server).saturating_sub(before);
+    let loaded_room_rss = rss_kb(&server);
+    let extra_kb = loaded_room_rss.saturating_sub(empty_room_rss);
     eprintln!(
-        "loading a room with {total} rewrites of a 4000-char note grew the server by {grew} kB"
+        "empty room RSS = {empty_room_rss} kB, loaded room ({total} rewrites) RSS = {loaded_room_rss} kB, delta = {extra_kb} kB"
     );
-    // The history is ~8,000 KB of JSON (~4,800 KB stored). Measured when written: loading grew
-    // the server by ~3,500 kB (SQLite's page cache keeps up to 2,000 KB of what the load read,
-    // plus the loading thread's buffers); holding the log in memory made it ~11,600 kB. By
-    // 2026-11-14 it measured ~5,900 kB alone on main and over 7,000 in a loaded full run, so
-    // the bound is 9,000: still well under the in-memory log (TD-102 is the drift).
+    // The history is ~8,000 kB of JSON (~4,800 kB stored). Relative to loading an empty room in
+    // the same binary, only SQLite's page cache (~2,000 kB cap) and transient replay scratch
+    // differ, whereas holding the 2,001-entry log in memory adds ~8,000+ kB above an empty room.
     assert!(
-        grew < 9_000,
-        "loading the room grew the server by {grew} kB"
+        extra_kb < 5_000,
+        "loaded room exceeded empty room by {extra_kb} kB ({loaded_room_rss} vs {empty_room_rss} kB)"
     );
     // And the history is all still there, from disk.
     let fresh = fresh_catch_up(server.port, &board, &owner, 0x5ff, total).await;
