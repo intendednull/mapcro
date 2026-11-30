@@ -455,20 +455,31 @@ test("multi-viewport layout, FM-130 zero-overflow, sheet bounds, internal scroll
     // 1. Initial phone Scene load: 0 px horizontal overflow, FM-130 0 px vertical overflow on upright phones/tablets, >= 44×44 targets.
     await checkPhoneLayout(phone);
     expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${vp.width}×${vp.height} scrollWidth`).toBe(true);
-    const h1Box = (await phone.locator(".p-title h1").boundingBox())!;
-    const discBox = (await phone.locator(".tb-host .tb-disc").first().boundingBox())!;
-    expect(h1Box.y + h1Box.height, `${vp.width}×${vp.height} h1 clear of portraits`).toBeLessThanOrEqual(discBox.y + 0.5);
-    expect(h1Box.height, `${vp.width}×${vp.height} h1 single-line truncated`).toBeLessThanOrEqual(26);
-
-    const allBtnBox = (await phone.getByTestId("phone-all-builds").boundingBox())!;
-    expect(h1Box.x + h1Box.width, `${vp.width}×${vp.height} h1 clear of All builds`).toBeLessThanOrEqual(allBtnBox.x + 0.5);
+    // Measure title, first portrait disc, and All builds trigger atomically in one layout frame
+    // so Firefox's async post-tap smooth scroll cannot skew separate boundingBox() IPC calls.
+    const headGeom = await phone.evaluate(() => {
+      const h1 = document.querySelector<HTMLElement>(".p-title h1")!;
+      const disc = document.querySelector<HTMLElement>(".tb-host .tb-disc")!;
+      const allBtn = document.querySelector<HTMLElement>("[data-testid=phone-all-builds]")!;
+      const hr = h1.getBoundingClientRect();
+      const dr = disc.getBoundingClientRect();
+      const ar = allBtn.getBoundingClientRect();
+      return {
+        h1: { x: hr.left, y: hr.top, width: hr.width, height: hr.height, bottom: hr.bottom, right: hr.right },
+        disc: { y: dr.top },
+        allBtn: { x: ar.left, y: ar.top, width: ar.width, height: ar.height, right: ar.right },
+        truncated: h1.scrollWidth > h1.clientWidth,
+      };
+    });
+    expect(headGeom.h1.bottom, `${vp.width}×${vp.height} h1 clear of portraits`).toBeLessThanOrEqual(headGeom.disc.y + 0.5);
+    expect(headGeom.h1.height, `${vp.width}×${vp.height} h1 single-line truncated`).toBeLessThanOrEqual(26);
+    expect(headGeom.h1.right, `${vp.width}×${vp.height} h1 clear of All builds`).toBeLessThanOrEqual(headGeom.allBtn.x + 0.5);
     if (vp.width <= 390) {
-      const truncated = await phone.locator(".p-title h1").evaluate((el) => el.scrollWidth > el.clientWidth);
-      expect(truncated, `${vp.width}×${vp.height} long title ellipsis`).toBe(true);
+      expect(headGeom.truncated, `${vp.width}×${vp.height} long title ellipsis`).toBe(true);
     }
-    expect(allBtnBox.width, `${vp.width}×${vp.height} All builds width`).toBeGreaterThanOrEqual(43.9);
-    expect(allBtnBox.height, `${vp.width}×${vp.height} All builds height`).toBeGreaterThanOrEqual(43.9);
-    expect(allBtnBox.x + allBtnBox.width, `${vp.width}×${vp.height} All builds right`).toBeLessThanOrEqual(vp.width + 1);
+    expect(headGeom.allBtn.width, `${vp.width}×${vp.height} All builds width`).toBeGreaterThanOrEqual(43.9);
+    expect(headGeom.allBtn.height, `${vp.width}×${vp.height} All builds height`).toBeGreaterThanOrEqual(43.9);
+    expect(headGeom.allBtn.right, `${vp.width}×${vp.height} All builds right`).toBeLessThanOrEqual(vp.width + 1);
 
     if (vp.height >= 800 && vp.width < vp.height) {
       expect(await phone.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `${vp.width}×${vp.height} FM-130 vertical overflow`).toBe(true);
