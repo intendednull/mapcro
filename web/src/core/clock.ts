@@ -3,7 +3,7 @@
 export const MAX_CLOCK = 4 * 3600; // the schema's bound
 
 export function formatClock(s: number | null | undefined): string {
-  if (s == null) return "";
+  if (s == null || !Number.isFinite(s)) return "";
   const w = Math.max(0, Math.floor(s));
   const h = Math.floor(w / 3600);
   const m = Math.floor((w % 3600) / 60);

@@ -10,7 +10,7 @@
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import { slotName, slotPlaceholder } from "../board/roster";
 import { easedNumber } from "../board/smooth";
-import type { BoardState, Slot } from "../board/state";
+import type { BoardState, Player, Slot } from "../board/state";
 import { svgPoint } from "../board/Tokens";
 import {
   EyeIcon,
@@ -156,24 +156,34 @@ export function PlayerTopBar(p: {
   // Changing values ease (spec §4a): the totals count to each new value.
   // Memos: the totals change with a sample, not every frame (#39).
   const totalShown = (t: Team) => createMemo(() => (known(t) ? total(t) : null));
-  const shown = { Amber: easedNumber(totalShown("Amber")), Sapphire: easedNumber(totalShown("Sapphire")) };
+  const shown = p.compact ? undefined : { Amber: easedNumber(totalShown("Amber")), Sapphire: easedNumber(totalShown("Sapphire")) };
 
-  const score = (t: Team, right: boolean) => (
-    <TeamScore
-      team={t}
-      right={right}
-      data-souls={known(t) ? total(t) : "untracked"}
-      label={
-        <span class="tb-score-label">
-          <Show when={shown[t]() != null} fallback={"–"}>
-            <Souls n={Math.round(shown[t]()!)} />
-          </Show>
-        </span>
-      }
-    />
-  );
+  const score = (t: Team, right: boolean) => {
+    const val = () => shown?.[t]() ?? null;
+    return (
+      <TeamScore
+        team={t}
+        right={right}
+        data-souls={known(t) ? total(t) : "untracked"}
+        label={
+          <span class="tb-score-label">
+            <Show when={val() != null} fallback={"–"}>
+              <Souls n={Math.round(val()!)} />
+            </Show>
+          </span>
+        }
+      />
+    );
+  };
 
-  const resolveMenuTarget = (slot: Slot) => (livePlayer(slot.id) ? slot : undefined);
+  const openMenuTarget = (slot: Slot) => {
+    const player = livePlayer(slot.id);
+    return player ? { slot, player } : undefined;
+  };
+  const resolveMenuTarget = (target: { slot: Slot; player: Player }) => {
+    const pl = livePlayer(target.slot.id);
+    return pl && pl.id === target.player.id ? { slot: target.slot, player: pl } : undefined;
+  };
   const resolveMenuByPlayerId = (id: RecordId) => {
     const pl = [...livePlayers().values()].find((x) => x.id === id);
     const slot = pl && p.state.roster().find((s) => s.id === pl.state.slot);
@@ -183,19 +193,20 @@ export function PlayerTopBar(p: {
     const hero = heroId != null ? p.art.heroes.get(heroId) : undefined;
     const nm = (typeof pl.state.more?.name === "string" && pl.state.more.name) || (p.host.showNames() && h.name()) || undefined;
     const label = portraitTitle(slotName(nm ?? "", slot.slot.name) || slotPlaceholder(slot.slot.team, slot.slot.slot), hero);
-    return { target: slot, label };
+    return { target: { slot, player: pl }, label };
   };
-  const menuItems = (entry: HeroMenuState<Slot>) => {
-    const slot = entry.target;
-    const h = () => p.ms.hero(slotKey(slot.slot.team, slot.slot.slot));
+  const menuItems = (entry: HeroMenuState<{ slot: Slot; player: Player }>) => {
+    const m = entry.target;
+    const pl = () => resolveMenuTarget(m)?.player;
+    const h = () => p.ms.hero(slotKey(m.slot.slot.team, m.slot.slot.slot));
     return buildHeroMenuItems({
-      slot,
+      slot: m.slot,
       ms: p.ms,
       heroId: () => h().hero(),
       alive: () => h().alive(),
       onToggleLife: () =>
         pauseEdit((liveId, clock) => {
-          const cur = livePlayer(slot.id);
+          const cur = pl();
           if (!cur) return [];
           const pos = h().pos() ?? h().last() ?? { x: 0, y: 0 };
           return h().alive()
@@ -205,14 +216,14 @@ export function PlayerTopBar(p: {
       seen: () => h().inSight(),
       onToggleVision: () =>
         pauseEdit((liveId, clock) => {
-          const cur = livePlayer(slot.id);
+          const cur = pl();
           return cur ? pauseToggleSightOps(p.state.records as never, liveId, clock, cur, h().inSight()) : [];
         }),
-      onSetSouls: () => setSoulsEdit(slot.id),
+      onSetSouls: () => setSoulsEdit(m.slot.id),
       canTrack: () => true,
       trackedHero: p.trackedHero,
       onTrackHero: p.onTrackHero,
-      onRename: () => setRenaming(slot.id),
+      onRename: () => setRenaming(m.slot.id),
       onPickHero: p.onPickHero,
       fromToken: entry.fromToken,
       tokenDoorPos: () => h().pos() ?? h().last() ?? undefined,
@@ -482,6 +493,7 @@ export function PlayerTopBar(p: {
       teamKills={(t) => killsAt(p.host.tl(), p.host.second(), t.toLowerCase())}
       score={score}
       bindMenu={p.bindMenu}
+      openMenuTarget={openMenuTarget}
       resolveMenuByPlayerId={resolveMenuByPlayerId}
       resolveMenuTarget={resolveMenuTarget}
       menuItems={menuItems}

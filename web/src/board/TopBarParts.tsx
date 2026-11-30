@@ -551,7 +551,7 @@ export interface HeroSlotModel {
   nameSlot: JSX.Element;
 }
 
-export interface HeroTopBarProps<M> {
+export interface HeroTopBarProps<M, T = M> {
   host: PlayerHost;
   ms: MapState;
   art: Art;
@@ -576,9 +576,10 @@ export interface HeroTopBarProps<M> {
   score: (team: Team, right: boolean) => JSX.Element;
   /** Optional hero context menu lifecycle (Scene editors and paused Player). */
   bindMenu?: ((open: HeroMenuOpenFn | undefined) => void) | undefined;
-  resolveMenuByPlayerId?: ((id: RecordId) => { target: M; label: string } | undefined) | undefined;
-  resolveMenuTarget?: ((item: M) => M | undefined) | undefined;
-  menuItems?: ((entry: HeroMenuState<M>) => MenuItem[]) | undefined;
+  openMenuTarget?: ((item: M) => T | undefined) | undefined;
+  resolveMenuByPlayerId?: ((id: RecordId) => { target: T; label: string } | undefined) | undefined;
+  resolveMenuTarget?: ((target: T) => T | undefined) | undefined;
+  menuItems?: ((entry: HeroMenuState<T>) => MenuItem[]) | undefined;
   /** Optional custom compact body (Player's `.phone-roster`); Scene keeps `TopBarFrame compact` + `afterFrame`. */
   compactView?: ((ctx: HeroBarPanels, setRef: (el: HTMLDivElement) => void) => JSX.Element) | undefined;
   afterFrame?: ((ctx: HeroBarPanels) => JSX.Element) | undefined;
@@ -591,7 +592,7 @@ export interface HeroTopBarProps<M> {
  * `BuildColumn`), and `.tb-center` (`BarClock`, `All builds`, team kills, scores, Rejuvenator
  * badges/timers, and Mid-Boss respawn timer).
  */
-export function HeroTopBar<M>(p: HeroTopBarProps<M>) {
+export function HeroTopBar<M, T = M>(p: HeroTopBarProps<M, T>) {
   let el: HTMLDivElement | undefined;
   const friend = (): Team => (p.vp === "sapphire" ? "Sapphire" : "Amber");
   const enemy = (): Team => (friend() === "Amber" ? "Sapphire" : "Amber");
@@ -660,8 +661,12 @@ export function HeroTopBar<M>(p: HeroTopBarProps<M>) {
     enemy,
   };
 
+  if (p.compact && p.compactView) {
+    return p.compactView(ctx, (e) => (el = e));
+  }
+
   // Shared hero context menu lifecycle (right-click on portrait or map token/skull via `bindMenu`).
-  const [menu, setMenu] = createSignal<HeroMenuState<M>>();
+  const [menu, setMenu] = createSignal<HeroMenuState<T>>();
   if (p.bindMenu) {
     const bind = p.bindMenu;
     bind((id, at, fromToken) => {
@@ -681,7 +686,11 @@ export function HeroTopBar<M>(p: HeroTopBarProps<M>) {
   });
   const openPortraitMenu = (e: MouseEvent, item: M, label: string) => {
     if (!p.editable() || !p.menuItems) return;
-    const resolved = p.resolveMenuTarget ? p.resolveMenuTarget(item) : item;
+    const resolved = p.openMenuTarget
+      ? p.openMenuTarget(item)
+      : p.resolveMenuTarget
+        ? p.resolveMenuTarget(item as unknown as T)
+        : (item as unknown as T);
     if (!resolved) return;
     const at = menuAnchor(e);
     if (at) setMenu({ target: resolved, label, at });
@@ -791,10 +800,6 @@ export function HeroTopBar<M>(p: HeroTopBarProps<M>) {
       </For>
     </TeamColumn>
   );
-
-  if (p.compact && p.compactView) {
-    return p.compactView(ctx, (e) => (el = e));
-  }
 
   return (
     <>
