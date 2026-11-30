@@ -163,6 +163,7 @@ pub struct ObjState {
     pub phase: i8,
 }
 
+#[cfg(feature = "parse")]
 impl ObjState {
     pub(crate) fn same_bits(self, other: Self) -> bool {
         self.pos[0].to_bits() == other.pos[0].to_bits()
