@@ -84,6 +84,7 @@ test("playing rewrites no static classes or attributes on portraits, tokens, tro
   await expect(a.locator("[data-testid=topbar] .tb-badge")).toHaveCount(12);
   await expect(a.locator("[data-testid=map] g.tok")).toHaveCount(12);
   await expect(a.locator("[data-testid=map] circle.pl-trooper")).toHaveCount(9);
+  await expect(a.locator("[data-testid=map] circle.pl-trooper[data-rift]")).toHaveCount(1);
   await setSpeed(a, "4");
   await a.getByTestId("match-play").click();
   const work = await a.evaluate(async () => {

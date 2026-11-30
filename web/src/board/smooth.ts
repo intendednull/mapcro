@@ -61,7 +61,7 @@ function flushShared() {
       if (active.has(step) && !step(now)) active.delete(step);
     }
   });
-  if (active.size) sharedRaf = requestAnimationFrame(flushShared);
+  if (active.size && !sharedRaf) sharedRaf = requestAnimationFrame(flushShared);
 }
 
 function scheduleStep(step: (now: number) => boolean) {
