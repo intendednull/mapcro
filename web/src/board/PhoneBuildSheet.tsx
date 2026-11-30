@@ -17,17 +17,13 @@ import { HeroBadge } from "./HeroBadge";
 import { slotPlaceholder } from "./roster";
 import type { Player, Slot } from "./state";
 
-export interface PhoneBuildTeam {
-  team: "Amber" | "Sapphire";
-  members: ReadonlyArray<{ slot: Slot; player: Player }>;
-}
-
 export function PhoneBuildSheet(p: {
   art: Art;
   ms: MapState;
   snap: () => CapturedSnapshot;
   frameT: () => number;
-  teams: () => ReadonlyArray<PhoneBuildTeam>;
+  teams: () => readonly ("Amber" | "Sapphire")[];
+  members: (team: "Amber" | "Sapphire") => ReadonlyArray<{ slot: Slot; player: Player }>;
   openKey: () => string | undefined;
   all: () => boolean;
   popover: Popover;
@@ -40,16 +36,16 @@ export function PhoneBuildSheet(p: {
   let contentEl: HTMLDivElement | undefined;
   let restoreFocus = false;
   let opener: HTMLElement | undefined =
-    document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+    !modalOpen() && document.activeElement instanceof HTMLElement && document.activeElement !== document.body
       ? document.activeElement
       : undefined;
 
   const findSlot = (key: string | undefined) => {
     if (!key) return undefined;
-    for (const group of p.teams()) {
-      for (const m of group.members) {
-        if (slotKey(group.team, m.slot.slot.slot) === key) {
-          return { team: group.team, slot: m.slot, player: m.player, key };
+    for (const team of p.teams()) {
+      for (const m of p.members(team)) {
+        if (slotKey(team, m.slot.slot.slot) === key) {
+          return { team, slot: m.slot, player: m.player, key };
         }
       }
     }
@@ -58,6 +54,7 @@ export function PhoneBuildSheet(p: {
 
   const resolveOpener = (): HTMLElement | undefined => {
     if (
+      !modalOpen() &&
       document.activeElement instanceof HTMLElement &&
       document.activeElement !== document.body &&
       !sheetEl?.contains(document.activeElement)
@@ -82,11 +79,12 @@ export function PhoneBuildSheet(p: {
     const roster = phone.querySelector<HTMLElement>(".tb-host");
     const bottomChrome = phone.querySelector<HTMLElement>(".pl-bar") ?? phone.querySelector<HTMLElement>(".p-nav");
     const vh = window.innerHeight;
-    const rawTop = roster ? Math.round(roster.getBoundingClientRect().bottom) : 192;
+    const rawTop = roster ? Math.max(8, Math.round(roster.getBoundingClientRect().bottom)) : 192;
     const rawBottom = bottomChrome ? Math.max(0, Math.round(vh - bottomChrome.getBoundingClientRect().top)) : 0;
-    const top = Math.max(8, Math.min(rawTop, vh - rawBottom - 96));
+    const bottom = Math.min(rawBottom, Math.max(0, vh - Math.min(rawTop, Math.max(8, vh - 120)) - 120));
+    const top = Math.max(8, Math.min(rawTop, vh - bottom - 120));
     sheetEl.style.setProperty("--scene-sheet-top", `${top}px`);
-    sheetEl.style.setProperty("--scene-sheet-bottom", `${rawBottom}px`);
+    sheetEl.style.setProperty("--scene-sheet-bottom", `${bottom}px`);
   };
 
   onMount(() => {
@@ -99,17 +97,26 @@ export function PhoneBuildSheet(p: {
       }
     });
     const phone = sheetEl.closest<HTMLElement>(".phone");
-    const roster = phone?.querySelector<HTMLElement>(".tb-host");
-    const bar = phone?.querySelector<HTMLElement>(".pl-bar");
-    const nav = phone?.querySelector<HTMLElement>(".p-nav");
     const ro = new ResizeObserver(syncBounds);
-    if (phone) ro.observe(phone);
-    if (roster) ro.observe(roster);
-    if (bar) ro.observe(bar);
-    if (nav) ro.observe(nav);
+    const observeChrome = () => {
+      ro.disconnect();
+      if (!phone) return;
+      ro.observe(phone);
+      for (const node of phone.querySelectorAll<HTMLElement>(
+        ":scope > .p-top, :scope > .p-follow, :scope > .p-title, :scope > .tb-host, :scope > .pl-bar, :scope > .p-nav",
+      )) {
+        ro.observe(node);
+      }
+    };
+    observeChrome();
+    const mo = new MutationObserver(() => {
+      observeChrome();
+      syncBounds();
+    });
+    if (phone) mo.observe(phone, { childList: true });
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
-      if (document.querySelector(".ctx-menu, .more-menu, .clear-pop, .dialog, [role=dialog], dialog")) return;
+      if (document.querySelector(".ctx-menu, .more-menu, .clear-pop, details.map-layers[open]:not(.p-sheet *), details.pl-source[open], .dialog, [role=dialog], dialog")) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) {
         if (sheetEl.contains(t)) {
@@ -127,9 +134,10 @@ export function PhoneBuildSheet(p: {
     window.addEventListener("resize", syncBounds, { passive: true });
     window.addEventListener("scroll", syncBounds, { passive: true });
     document.addEventListener("keydown", onKey);
-    sheetEl.focus({ preventScroll: true });
+    if (!modalOpen()) sheetEl.focus({ preventScroll: true });
     onCleanup(() => {
       cancelAnimationFrame(frame);
+      mo.disconnect();
       ro.disconnect();
       window.removeEventListener("resize", syncBounds);
       window.removeEventListener("scroll", syncBounds);
@@ -149,7 +157,7 @@ export function PhoneBuildSheet(p: {
       () => {
         opener = resolveOpener() ?? opener;
         contentEl?.scrollTo(0, 0);
-        sheetEl?.focus({ preventScroll: true });
+        if (!modalOpen()) sheetEl?.focus({ preventScroll: true });
         syncBounds();
       },
       { defer: true },
@@ -239,8 +247,8 @@ export function PhoneBuildSheet(p: {
             <span />
           </div>
           <For each={p.teams()}>
-            {({ team, members }) => (
-              <For each={members}>
+            {(team) => (
+              <For each={p.members(team)}>
                 {({ slot, player }) => {
                   const key = slotKey(team, slot.slot.slot);
                   const h = p.ms.hero(key);

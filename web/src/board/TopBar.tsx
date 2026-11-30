@@ -16,7 +16,7 @@
 // before it could hold one offers Retake on desktop.
 
 import { rosterTeamName } from "../map/model";
-import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, batch, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 import { cx } from "../ui/cx";
 import { formatClock, parseClock } from "../core/clock";
 import { parseSouls, splitTotal, teamTotal } from "../core/souls";
@@ -60,6 +60,8 @@ export function TopBar(p: {
   ms: MapState;
   compact?: boolean;
   readOnly?: boolean;
+  /** True while mirroring a presenter: only un-heard local overrides are auto-cleared here. */
+  following?: () => boolean;
   /** A click on a portrait: pick that slot's hero. */
   onPickHero?: (slot: RecordId) => void;
   /** A click on a hero's portrait focuses it on the map (Board's focusHero). */
@@ -105,8 +107,44 @@ export function TopBar(p: {
    * else the board roster's. */
   const heroIn = (x: { slot: Slot }) => heroOf(x.slot).hero();
   const hasBuilds = () => snap().builds;
+  const validOpenKey = createMemo(() => {
+    const k = p.host.openBuild();
+    if (!k || !hasBuilds()) return undefined;
+    for (const t of [friend(), enemy()] as const) {
+      for (const x of team(t)) {
+        if (slotKey(t, x.slot.slot.slot) === k) {
+          return holdsBuild(x.player.state.more, snap().rows, heroIn(x), snap().heroes) ? k : undefined;
+        }
+      }
+    }
+    return undefined;
+  });
   let el: HTMLDivElement | undefined;
-  const panels = buildPanels(p.host, () => el, hasBuilds);
+  const panels = buildPanels(p.host, () => el, hasBuilds, (key) => validOpenKey() === key);
+  // Clear stale build view-state on a buildless scene or after a `!holdsBuild` hero swap, while
+  // preserving a followed presenter's heard values (the presenter clears its own and sends).
+  createEffect(() => {
+    if (!p.scene || p.state.roster().length === 0) return;
+    const isFollowing = p.following?.() ?? false;
+    if (!hasBuilds()) {
+      if (!isFollowing) {
+        if (p.host.openBuild() || p.host.allBuilds() || p.host.buildPopover() !== "none") panels.close();
+      } else {
+        batch(() => {
+          if (p.host.openBuild() && !p.host.buildInspectHeard()) p.host.setOpenBuild(undefined);
+          if (p.host.allBuilds() && !p.host.buildAllHeard()) p.host.setAllBuilds(false);
+          if (p.host.buildPopover() !== "none" && !p.host.buildPopoverHeard()) p.host.setBuildPopover("none");
+        });
+      }
+      return;
+    }
+    if (p.host.openBuild() && !validOpenKey() && (!isFollowing || !p.host.buildInspectHeard())) {
+      batch(() => {
+        p.host.setOpenBuild(undefined);
+        if (p.host.buildPopover() !== "none") p.host.setBuildPopover("none");
+      });
+    }
+  });
   // Double-click / double-tap portrait toggles camera tracking, suppresses duplicate 2nd ping,
   // and closes BuildColumn if click 1 just opened it (spec §2.1).
   let lastPortraitTap: { key: string; t: number; wasBuildOpen: boolean } | undefined;
@@ -137,18 +175,6 @@ export function TopBar(p: {
     else if (p.host.openBuild() || p.host.allBuilds()) panels.close();
     p.onFocus?.(team, slotNum);
   };
-  const openPhoneKey = createMemo(() => {
-    const k = p.host.openBuild();
-    if (!k || !hasBuilds()) return undefined;
-    for (const t of [friend(), enemy()] as const) {
-      for (const x of team(t)) {
-        if (slotKey(t, x.slot.slot.slot) === k) {
-          return holdsBuild(x.player.state.more, snap().rows, heroIn(x), snap().heroes) ? k : undefined;
-        }
-      }
-    }
-    return undefined;
-  });
   // The snapshot's patch: its stat table (calculated stats) and investment ladder, as Player's.
   const patch = () => snap().patch;
   const [statTable] = createResource(() => (hasBuilds() && tableKeyFor(p.art.stats, patch())) || false, (key) => loadStatTable(p.art.stats, key || null));
@@ -568,17 +594,15 @@ export function TopBar(p: {
           <RespawnTimer at={respawnAt} t={sourceT} art={p.art} />
         </Show>
       </TopBarFrame>
-      <Show when={p.compact && hasBuilds() && (panels.all() || !!openPhoneKey())}>
+      <Show when={p.compact && hasBuilds() && (panels.all() || !!validOpenKey())}>
         <PhoneBuildSheet
           art={p.art}
           ms={p.ms}
           snap={snap}
           frameT={frameT}
-          teams={() => [
-            { team: friend(), members: team(friend()) },
-            { team: enemy(), members: team(enemy()) },
-          ]}
-          openKey={openPhoneKey}
+          teams={() => [friend(), enemy()] as const}
+          members={team}
+          openKey={validOpenKey}
           all={panels.all}
           popover={panels.popover}
           stats={() => current(statTable(), tableKeyFor(p.art.stats, patch()))}

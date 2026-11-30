@@ -14,12 +14,17 @@ import type { PlayerHost } from "../player/host";
  * has builds to show (a scene without a snapshot doesn't: nothing is open there, and Tab stays
  * the browser's). Call inside the bar's component.
  */
-export function buildPanels(host: PlayerHost, bar: () => HTMLElement | undefined, enabled: () => boolean = () => true) {
+export function buildPanels(
+  host: PlayerHost,
+  bar: () => HTMLElement | undefined,
+  enabled: () => boolean = () => true,
+  canInspect: (key: string) => boolean = () => true,
+) {
   const { openBuild, setOpenBuild, allBuilds, setAllBuilds, tabHeld, setTabHeld } = host;
   const popover = { open: host.buildPopover, set: host.setBuildPopover };
   /** Every build open: the button, or Tab held. */
   const all = () => enabled() && (allBuilds() || tabHeld());
-  const expanded = (key: string) => enabled() && (tabHeld() || allBuilds() || openBuild() === key);
+  const expanded = (key: string) => enabled() && (tabHeld() || allBuilds() || (openBuild() === key && canInspect(key)));
   // A build opens with neither popover open, as a fresh one did when the popovers were the DOM's.
   const close = () => batch(() => { setOpenBuild(undefined); setAllBuilds(false); host.setBuildPopover("none"); });
   const toggleAll = () => batch(() => { setOpenBuild(undefined); setAllBuilds(v => !v); host.setBuildPopover("none"); });
@@ -49,7 +54,8 @@ export function buildPanels(host: PlayerHost, bar: () => HTMLElement | undefined
     const key = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (!enabled() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], dialog')) return;
-      if (event.key === "Escape" && (allBuilds() || openBuild())) {
+      const open = openBuild();
+      if (event.key === "Escape" && (allBuilds() || (!!open && canInspect(open)))) {
         close();
         event.preventDefault();
       }

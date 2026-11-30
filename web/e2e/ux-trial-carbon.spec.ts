@@ -308,6 +308,23 @@ test("phone Scene single-hero build inspect, tooltips, Build order, focus/Escape
   expect(mTip.y).toBeGreaterThanOrEqual(mRoster.y + mRoster.height - 1);
   expect(mTip.y + mTip.height).toBeLessThanOrEqual(navBox.y + 1);
   await checkPhoneLayout(matchlessPhone);
+  await matchlessPhone.keyboard.press("Escape");
+  await expect(float(matchlessPhone)).toHaveCount(0);
+
+  // Matchless `details.map-layers[open]` <-> `PhoneBuildSheet` mutual exclusion (both directions).
+  const matchlessLayers = matchlessPhone.locator("details.map-layers");
+  await matchlessPhone.getByTestId("map-layers-toggle").tap();
+  await expect(matchlessLayers).toHaveAttribute("open", "");
+  await expect(sheet(matchlessPhone)).toHaveCount(0);
+  await matchlessPhone.getByTestId("phone-all-builds").tap();
+  await expect(sheet(matchlessPhone)).toBeVisible();
+  await expect(matchlessLayers).not.toHaveAttribute("open", "");
+  await matchlessPhone.getByTestId("map-layers-toggle").tap();
+  await expect(matchlessLayers).toHaveAttribute("open", "");
+  await expect(sheet(matchlessPhone)).toHaveCount(0);
+  await portrait(matchlessPhone, "Amber-0").getByTestId("focus-hero").tap();
+  await expect(sheet(matchlessPhone)).toBeVisible();
+  await expect(matchlessLayers).not.toHaveAttribute("open", "");
 
   await matchlessPhone.context().close();
   await phone.context().close();
@@ -323,6 +340,7 @@ test("All builds 12-row sheet, row-to-hero selection, and hero-swap (!holdsBuild
   await openSceneOnPhone(phone, 1);
 
   const allBtn = phone.getByTestId("phone-all-builds");
+  await expect(allBtn).toHaveAttribute("aria-controls", "phone-all-builds-list");
   await allBtn.tap();
   await expect(allBtn).toHaveAttribute("aria-expanded", "true");
   await expect(allBtn).toHaveAttribute("aria-pressed", "true");
@@ -355,6 +373,13 @@ test("All builds 12-row sheet, row-to-hero selection, and hero-swap (!holdsBuild
   await expect(column(phone)).toBeVisible();
   await expect(portrait(phone, "Sapphire-2")).toHaveClass(/\bbuild-open\b/);
 
+  // Start camera tracking on Amber-0, then inspect Sapphire-2 so tracking is active when Sapphire-2 is invalidated.
+  await portrait(phone, "Amber-0").getByTestId("focus-hero").dblclick();
+  await expect(phone.getByTestId("track-chip")).toBeVisible();
+  await portrait(phone, "Sapphire-2").getByTestId("focus-hero").tap();
+  await expect(sheet(phone).locator(".p-sheet-head b")).toHaveText("Testhero 3");
+  await expect(portrait(phone, "Sapphire-2")).toHaveClass(/\bbuild-open\b/);
+
   // Hero-swap invalidation (`!holdsBuild`): Coach swaps Sapphire-2's hero on Scene 2 -> phone's open build closes cleanly!
   await coach.locator('.tb-player[data-slot="Sapphire-2"]').click({ button: "right", position: { x: 20, y: 30 } });
   await coach.getByTestId("hero-menu").getByRole("menuitem", { name: "Change hero…" }).click();
@@ -362,6 +387,16 @@ test("All builds 12-row sheet, row-to-hero selection, and hero-swap (!holdsBuild
   await expect(coach.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
 
   await expect(sheet(phone)).toHaveCount(0);
+  // Regression (a): a single Escape immediately stops camera tracking after `!holdsBuild` swap (never swallowed by stale openBuild).
+  await phone.keyboard.press("Escape");
+  await expect(phone.getByTestId("track-chip")).toHaveCount(0);
+
+  // Regression (b): tapping `match-play` after `!holdsBuild` invalidation does not ghost-reopen a build sheet in Player.
+  await phone.getByTestId("match-play").tap();
+  await expect(phone.locator(".phone-player")).toHaveCount(1);
+  await expect(sheet(phone)).toHaveCount(0);
+  await openSceneOnPhone(phone, 1);
+
   // Tapping Sapphire-2's portrait focuses the hero without opening an empty sheet.
   await portrait(phone, "Sapphire-2").getByTestId("focus-hero").tap();
   await expect(sheet(phone)).toHaveCount(0);
@@ -385,6 +420,7 @@ test("All builds 12-row sheet, row-to-hero selection, and hero-swap (!holdsBuild
 });
 
 const VIEWPORTS = [
+  { width: 344, height: 615 },
   { width: 360, height: 800 },
   { width: 390, height: 844 },
   { width: 768, height: 1024 },
@@ -407,9 +443,13 @@ test("multi-viewport layout, FM-130 zero-overflow, sheet bounds, internal scroll
 
   const coach = await joinNew(browser, sessionUrl, "Coach");
   await openAndSaveScene(coach, "129700103", 32);
+  await coach.getByTestId("scene-name").click();
+  await coach.getByTestId("scene-name-input").fill("Mid-Boss contest rotation and split push setup across Sapphire");
+  await coach.getByTestId("scene-name-input").press("Enter");
+  await expect(coach.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
 
   for (const vp of VIEWPORTS) {
-    const phone = await joinPhone(browser, sessionUrl, vp, `V${vp.width}`);
+    const phone = await joinPhone(browser, sessionUrl, vp, `V${vp.width}x${vp.height}`);
     await openSceneOnPhone(phone, 1);
 
     // 1. Initial phone Scene load: 0 px horizontal overflow, FM-130 0 px vertical overflow on upright phones/tablets, >= 44×44 targets.
@@ -418,8 +458,14 @@ test("multi-viewport layout, FM-130 zero-overflow, sheet bounds, internal scroll
     const h1Box = (await phone.locator(".p-title h1").boundingBox())!;
     const discBox = (await phone.locator(".tb-host .tb-disc").first().boundingBox())!;
     expect(h1Box.y + h1Box.height, `${vp.width}×${vp.height} h1 clear of portraits`).toBeLessThanOrEqual(discBox.y + 0.5);
+    expect(h1Box.height, `${vp.width}×${vp.height} h1 single-line truncated`).toBeLessThanOrEqual(26);
 
     const allBtnBox = (await phone.getByTestId("phone-all-builds").boundingBox())!;
+    expect(h1Box.x + h1Box.width, `${vp.width}×${vp.height} h1 clear of All builds`).toBeLessThanOrEqual(allBtnBox.x + 0.5);
+    if (vp.width <= 390) {
+      const truncated = await phone.locator(".p-title h1").evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(truncated, `${vp.width}×${vp.height} long title ellipsis`).toBe(true);
+    }
     expect(allBtnBox.width, `${vp.width}×${vp.height} All builds width`).toBeGreaterThanOrEqual(43.9);
     expect(allBtnBox.height, `${vp.width}×${vp.height} All builds height`).toBeGreaterThanOrEqual(43.9);
     expect(allBtnBox.x + allBtnBox.width, `${vp.width}×${vp.height} All builds right`).toBeLessThanOrEqual(vp.width + 1);
@@ -489,6 +535,21 @@ test("multi-viewport layout, FM-130 zero-overflow, sheet bounds, internal scroll
     if (listScroll.scrollHeight > listScroll.clientHeight + 2) {
       expect(listScroll.scrollTop, `${vp.width}×${vp.height} internal scroll moves`).toBeGreaterThan(0);
     }
+    if (vp.width === 615 && vp.height === 344) {
+      // Scrolling `.pl-bar` into view on 344 px-tall landscape clamps `--scene-sheet-bottom` so usable sheet height stays >= 118 px.
+      await phone.evaluate(() => window.scrollTo(0, 120));
+      await expect
+        .poll(() =>
+          phone.evaluate(() => {
+            const sh = document.querySelector<HTMLElement>(".phone-build-sheet")!;
+            const rr = document.querySelector<HTMLElement>(".phone .tb-host")!.getBoundingClientRect();
+            const sr = sh.getBoundingClientRect();
+            return sr.height >= 118 && sr.top >= Math.max(7, rr.bottom - 1);
+          }),
+        )
+        .toBe(true);
+      await phone.evaluate(() => window.scrollTo(0, 0));
+    }
     await phone.getByTestId("p-build-close").tap();
     await expect(sheet(phone)).toHaveCount(0);
 
@@ -551,7 +612,7 @@ test("sheet mutual exclusion, scene/mode transitions, and presenter -> phone fol
   await phone.keyboard.press("Escape");
   await expect(phone.getByTestId("games-sheet")).toHaveCount(0);
 
-  // 5. Switching to Scene 1 (`!snap().builds`) hides both `phone-all-builds` and `.phone-build-sheet`; flipping to Player clears scene chrome cleanly.
+  // 5. Switching to Scene 1 (`!snap().builds`) clears stale build view-state; flipping back to Scene 2 or into Player never ghost-reopens.
   await portrait(phone, "Amber-0").getByTestId("focus-hero").tap();
   await expect(sheet(phone)).toBeVisible();
   await phone.getByTestId("p-prev").tap();
@@ -559,8 +620,10 @@ test("sheet mutual exclusion, scene/mode transitions, and presenter -> phone fol
   await expect(sheet(phone)).toHaveCount(0);
   await phone.getByTestId("p-next").tap();
   await expect(phone.getByTestId("phone-all-builds")).toBeVisible();
+  await expect(sheet(phone)).toHaveCount(0);
   await phone.getByTestId("match-play").tap();
   await expect(phone.locator(".phone-player")).toHaveCount(1);
+  await expect(sheet(phone)).toHaveCount(0);
   await phone.context().close();
 
   // 6. Presenter -> Phone Follower live build mirroring, local override + re-sync, and stop-on-navigation.
@@ -599,6 +662,52 @@ test("sheet mutual exclusion, scene/mode transitions, and presenter -> phone fol
   await coach.locator('.tb-player[data-slot="Sapphire-1"] [data-testid=focus-hero]').click();
   await expect(sheet(follower).locator(".p-sheet-head b")).toHaveText("Testhero 2");
 
+  // With a modal open on the follower (`Feedback`), a remote presenter switching builds must never steal focus from the modal (`!modalOpen()`).
+  await follower.getByTestId("feedback-open").tap();
+  const feedbackInput = follower.getByTestId("feedback-title");
+  await expect(feedbackInput).toBeFocused();
+  await coach.locator('.tb-player[data-slot="Amber-4"] [data-testid=focus-hero]').click();
+  await expect(sheet(follower).locator(".p-sheet-head b")).toHaveText("Testhero 5");
+  await expect(feedbackInput).toBeFocused();
+  await follower.keyboard.press("Escape");
+  await expect(feedbackInput).toHaveCount(0);
+
+  // Dynamic `.p-follow` mount & unmount while `PhoneBuildSheet` stays open: `MutationObserver` updates `--scene-sheet-top` so sheet never overlaps portraits.
+  await desktopViewer.getByTestId("stop-following").click();
+  await follower.getByTestId("stop-following").tap();
+  await expect(follower.locator(".p-follow")).toHaveCount(0);
+  await portrait(follower, "Amber-0").getByTestId("focus-hero").tap();
+  await expect(sheet(follower)).toBeVisible();
+  // `desktopViewer` follows Coach -> `.p-follow` mounts above `.p-title` / `.tb-host` on `follower` while `sheet(follower)` stays open!
+  await desktopViewer.getByTestId("follow-Coach").click();
+  await expect(follower.locator(".p-follow")).toBeVisible();
+  await expect
+    .poll(() =>
+      follower.evaluate(() => {
+        const sh = document.querySelector<HTMLElement>(".phone-build-sheet");
+        const rr = document.querySelector<HTMLElement>(".phone .tb-host")?.getBoundingClientRect();
+        return !!sh && !!rr && sh.getBoundingClientRect().top >= rr.bottom - 1;
+      }),
+    )
+    .toBe(true);
+  // `desktopViewer` stops following -> `.p-follow` unmounts while `sheet(follower)` stays open!
+  await desktopViewer.getByTestId("stop-following").click();
+  await expect(follower.locator(".p-follow")).toHaveCount(0);
+  await expect
+    .poll(() =>
+      follower.evaluate(() => {
+        const sh = document.querySelector<HTMLElement>(".phone-build-sheet");
+        const rr = document.querySelector<HTMLElement>(".phone .tb-host")?.getBoundingClientRect();
+        return !!sh && !!rr && sh.getBoundingClientRect().top >= rr.bottom - 1;
+      }),
+    )
+    .toBe(true);
+  await follower.getByTestId("p-build-close").tap();
+  await expect(sheet(follower)).toHaveCount(0);
+
+  await desktopViewer.getByTestId("follow-Coach").click();
+  await follower.getByTestId("follow-presenter").tap();
+  await expect(follower.getByTestId("follow-chip")).toContainText("Following Coach");
   await follower.getByTestId("p-prev").tap();
   await expect(follower.getByTestId("toast")).toContainText("Stopped following Coach");
 

@@ -1233,7 +1233,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
           !!placingDoor() ||
           !!skullRecap() ||
           heroesShown().length > 0 ||
-          ((inPlayer() || sceneHasBuilds()) && (!!player.openBuild() || player.allBuilds())) ||
+          !!document.querySelector(".phone-build-sheet, [data-testid=hero-build]:not([hidden])") ||
           !!phoneSheet() ||
           sceneDrawer();
         if (!hasPopup) {
@@ -1446,6 +1446,12 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     setPhoneSheet(undefined);
     setSceneDrawer(false);
     inSession?.closeGames();
+    const isFollowing = following() !== undefined;
+    batch(() => {
+      if (player.openBuild() && (!isFollowing || !player.buildInspectHeard())) player.setOpenBuild(undefined);
+      if (player.allBuilds() && (!isFollowing || !player.buildAllHeard())) player.setAllBuilds(false);
+      if (player.buildPopover() !== "none" && (!isFollowing || !player.buildPopoverHeard())) player.setBuildPopover("none");
+    });
   }, { defer: true }));
   const [phone, setPhone] = createSignal(mq.matches);
   const onMq = () => setPhone(mq.matches);
@@ -1974,6 +1980,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
               data-testid="phone-all-builds"
               aria-pressed={player.allBuilds() || player.tabHeld()}
               aria-expanded={player.allBuilds() || player.tabHeld()}
+              aria-controls="phone-all-builds-list"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() =>
                 batch(() => {
@@ -1990,9 +1997,25 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
         </div>
       </Show>
       <Show when={!inPlayer()} fallback={<PlayerTopBar host={player} state={state} ms={mapState()} art={p.art} vp={viewpoint()} compact onFocus={focusHero} trackedHero={trackedHero} onTrackHero={toggleTrackHero} onSeek={seekMatch} />}>
-        <TopBar state={state} host={player} art={p.art} vp={viewpoint()} scene={scene()?.id} ms={sceneState} compact readOnly onPickHero={setHeroPick} onFocus={focusHero} trackedHero={trackedHero} onTrackHero={toggleTrackHero} />
+        <TopBar state={state} host={player} art={p.art} vp={viewpoint()} scene={scene()?.id} ms={sceneState} compact readOnly following={() => following() !== undefined} onPickHero={setHeroPick} onFocus={focusHero} trackedHero={trackedHero} onTrackHero={toggleTrackHero} />
       </Show>
-      <div class="p-map-wrap">
+      <div
+        class="p-map-wrap"
+        ref={(el) => {
+          const onToggle = (e: Event) => {
+            const d = e.target;
+            if (d instanceof HTMLDetailsElement && d.matches("details.map-layers") && d.open) {
+              batch(() => {
+                if (player.openBuild()) player.setOpenBuild(undefined);
+                if (player.allBuilds()) player.setAllBuilds(false);
+                if (player.buildPopover() !== "none") player.setBuildPopover("none");
+              });
+            }
+          };
+          el.addEventListener("toggle", onToggle, true);
+          onCleanup(() => el.removeEventListener("toggle", onToggle, true));
+        }}
+      >
         <Show when={!inPlayer() && !player.matchId()}>{mapControls()}</Show>
         {mapBox(true)}
         {/* Not over the join card (it would take the focus from your name). */}
@@ -2551,7 +2574,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
               />
             }
           >
-            <TopBar state={state} host={player} art={p.art} vp={viewpoint()} scene={scene()?.id} ms={sceneState} onPickHero={setHeroPick} onFocus={focusHero} trackedHero={trackedHero} onTrackHero={toggleTrackHero} bindMenu={(f) => (heroMenu = f)} onPlaceDoorway={startPlaceDoorway} onClearDoorways={clearTeamDoorways} />
+            <TopBar state={state} host={player} art={p.art} vp={viewpoint()} scene={scene()?.id} ms={sceneState} following={() => following() !== undefined} onPickHero={setHeroPick} onFocus={focusHero} trackedHero={trackedHero} onTrackHero={toggleTrackHero} bindMenu={(f) => (heroMenu = f)} onPlaceDoorway={startPlaceDoorway} onClearDoorways={clearTeamDoorways} />
           </Show>
           {/* The map takes all the room left, as the largest square that fits. */}
           <div class="mapfit" ref={measureBoard} data-testid="board-area">
