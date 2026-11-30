@@ -9,7 +9,7 @@
 // not authority (§6.1): who can be followed is the stamped role.
 
 import { type Accessor, batch, createEffect, createMemo, createSignal, untrack } from "solid-js";
-import { presenters } from "../board/follow";
+import { pickBySeat, presenters } from "../board/follow";
 import { followable } from "../core/session";
 import type { PeerPresence } from "../gen/PeerPresence";
 import type { RecordId } from "../gen/RecordId";
@@ -54,13 +54,11 @@ export interface Elsewhere {
 /** A session peer as a board's follow chip takes it: never one of the board's peer ids. */
 export const farPeer = (p: PeerPresence): PeerPresence => ({ ...p, peer: -1 - p.peer });
 
-/** The person with `seat` in the session's room who can be followed: the newest, never me
- * (as board/follow.ts `locate` finds one in a board's room). */
+/** The person with `seat` in the session's room who can be followed: prefers session-stamped peers
+ * when present, then newest, never me (shared with board/follow.ts `locate`, TD-110). */
 export function seated(peers: PeerPresence[], seat: number | undefined, me: number | undefined): PeerPresence | undefined {
   if (seat === undefined) return undefined;
-  let best: PeerPresence | undefined;
-  for (const p of peers) if (p.peer !== me && followable(p) && p.state?.seat === seat && (!best || p.peer > best.peer)) best = p;
-  return best;
+  return pickBySeat(peers, seat, me);
 }
 
 export type Where =
@@ -112,6 +110,13 @@ export function dropAllowed(known: ReadonlyMap<string, boolean>): ReadonlyMap<st
   for (const [k, ok] of known) if (!ok) next.set(k, false);
   return next;
 }
+
+/** Backoff delays (ms) for retrying a transient `"unknown"` `canOpen` answer (network error,
+ * 5xx, 429 — TD-112): 1 s, 2 s, 4 s, 8 s, capped at 15 s. */
+export const CAN_OPEN_RETRY_MIN_MS = 1_000;
+export const CAN_OPEN_RETRY_MAX_MS = 15_000;
+export const canOpenRetryMs = (misses: number) =>
+  Math.min(CAN_OPEN_RETRY_MAX_MS, CAN_OPEN_RETRY_MIN_MS * 2 ** Math.max(0, misses - 1));
 
 /** The session's presenters this page could follow onto another tab: followed, seated, on a
  * tab that isn't `mine`, and not the one already followed. */

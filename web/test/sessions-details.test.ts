@@ -561,4 +561,15 @@ describe("while the server doesn't answer (TD-118)", () => {
     expect(f.pending()).toEqual(["matches A"]);
     dispose();
   });
+  it("left(key, false) releases own without refetching so an old credential key never stays frozen (TD-152)", async () => {
+    const { f, d, dispose } = make();
+    d.shown("A grant", { match: "52001", tier: "replay", job: job("done"), duration: 2052 });
+    await f.answer("preview 52001", preview("amber"));
+    expect(d.get("A grant")?.own).toBe(true);
+    d.left("A grant", false);
+    expect(d.get("A grant")?.own).toBeUndefined();
+    expect(d.get("A grant")?.tier).toBeUndefined();
+    expect(f.pending()).toEqual([]);
+    dispose();
+  });
 });

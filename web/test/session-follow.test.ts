@@ -17,7 +17,8 @@ import type { PeerPresence } from "../src/gen/PeerPresence";
 import type { Presence } from "../src/gen/Presence";
 import type { Tx } from "../src/gen/Tx";
 import { SESSION_KEYS, type SessionKey, VIEW_KEYS, type Values, createViewState } from "../src/player/viewstate";
-import { createSessionFollow, dropAllowed, elsewhere, farPeer, farPresenters, onTabs, seated, stripHeard, whereTo } from "../src/session/follow";
+import { CAN_OPEN_RETRY_MAX_MS, CAN_OPEN_RETRY_MIN_MS, canOpenRetryMs, createSessionFollow, dropAllowed, elsewhere, farPeer, farPresenters, onTabs, seated, stripHeard, whereTo } from "../src/session/follow";
+import { canOpen } from "../src/core/api";
 import type { TabRow } from "../src/session/tabs";
 import { MAX_UNSENT, loadUnsent, reconcileUnsent, saveUnsent, unsentKey, withUnsent } from "../src/session/unsent";
 
@@ -67,6 +68,31 @@ describe("what a follow takes from the strip (§6.3)", () => {
     const mixed = known(["A", false], ["B", true], ["C", true]);
     expect([...dropAllowed(mixed)]).toEqual([["A", false]]);
     expect([...mixed]).toEqual([["A", false], ["B", true], ["C", true]]);
+  });
+  it("canOpen returns tri-state yes / no / unknown and backoff scales cleanly (TD-104, TD-112)", async () => {
+    const orig = globalThis.fetch;
+    try {
+      const stub = (answer: Promise<Response>) => {
+        globalThis.fetch = vi.fn(() => answer) as unknown as typeof fetch;
+      };
+      stub(Promise.resolve(new Response("{}", { status: 200 })));
+      expect(await canOpen("B".repeat(22), "tok")).toBe("yes");
+      for (const status of [401, 403, 404]) {
+        stub(Promise.resolve(new Response("{}", { status })));
+        expect(await canOpen("B".repeat(22), "tok"), String(status)).toBe("no");
+      }
+      for (const status of [429, 500, 502, 503, 504]) {
+        stub(Promise.resolve(new Response("{}", { status })));
+        expect(await canOpen("B".repeat(22), "tok"), String(status)).toBe("unknown");
+      }
+      stub(Promise.reject(new TypeError("network down")));
+      expect(await canOpen("B".repeat(22), "tok")).toBe("unknown");
+      expect(CAN_OPEN_RETRY_MIN_MS).toBe(1_000);
+      expect(CAN_OPEN_RETRY_MAX_MS).toBe(15_000);
+      expect([1, 2, 3, 4, 5, 6].map(canOpenRetryMs)).toEqual([1_000, 2_000, 4_000, 8_000, 15_000, 15_000]);
+    } finally {
+      globalThis.fetch = orig;
+    }
   });
 });
 

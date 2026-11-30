@@ -2,7 +2,9 @@
 // list only, Undo puts it back where it was, and freshening an entry keeps what it knew.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { askRename, forgetBoard, knownBoards, rememberBoard, restoreBoard, takeRename } from "../src/core/device";
+vi.mock("solid-js", async () => await import(/* @vite-ignore */ "solid-js/dist/" + "solid.js"));
+import { createEffect, createRoot } from "solid-js";
+import { askRename, createKnownBoards, forgetBoard, knownBoards, rememberBoard, restoreBoard, takeRename } from "../src/core/device";
 
 class MemStorage {
   private m = new Map<string, string>();
@@ -111,5 +113,63 @@ describe("known boards", () => {
     expect(takeRename("b")).toBe(false);
     expect(takeRename("a")).toBe(true);
     expect(takeRename("a")).toBe(false);
+  });
+
+  it("createKnownBoards reacts to same-tab writes and cross-tab storage events, cleaning up on dispose (TD-152)", () => {
+    const handlers = new Set<(e: { key: string | null }) => void>();
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, fn: (e: { key: string | null }) => void) => {
+        if (type === "storage") handlers.add(fn);
+      },
+      removeEventListener: (type: string, fn: (e: { key: string | null }) => void) => {
+        if (type === "storage") handlers.delete(fn);
+      },
+    });
+    const seen: string[][] = [];
+    const dispose = createRoot((d) => {
+      const boards = createKnownBoards();
+      createEffect(() => {
+        seen.push(boards().map((k) => `${k.board}:${k.edit ?? ""}`));
+      });
+      return d;
+    });
+    expect(seen).toEqual([[]]);
+    expect(handlers.size).toBe(1);
+
+    // Same-tab writes notify reactively.
+    at(1);
+    rememberBoard({ board: "a", token: "ta", title: "A", edit: true });
+    expect(seen.at(-1)).toEqual(["a:true"]);
+
+    const gone = forgetBoard("a")!;
+    expect(seen.at(-1)).toEqual([]);
+
+    restoreBoard(gone);
+    expect(seen.at(-1)).toEqual(["a:true"]);
+
+    // Unrelated storage key does not trigger a refresh.
+    const beforeUnrelated = seen.length;
+    for (const h of handlers) h({ key: "mapcro.me" });
+    expect(seen.length).toBe(beforeUnrelated);
+
+    // Cross-tab storage write to mapcro.boards triggers a refresh.
+    localStorage.setItem(
+      "mapcro.boards",
+      JSON.stringify([{ board: "b", token: "tb", title: "B", seen: 5, edit: true }]),
+    );
+    for (const h of handlers) h({ key: "mapcro.boards" });
+    expect(seen.at(-1)).toEqual(["b:true"]);
+
+    // Cross-tab localStorage.clear() (`key === null`) also refreshes.
+    localStorage.clear();
+    for (const h of handlers) h({ key: null });
+    expect(seen.at(-1)).toEqual([]);
+
+    // Cleanup removes window storage listener and unsubscribes from same-tab notifications.
+    dispose();
+    expect(handlers.size).toBe(0);
+    const afterDispose = seen.length;
+    rememberBoard({ board: "c", token: "tc", title: "C" });
+    expect(seen.length).toBe(afterDispose);
   });
 });

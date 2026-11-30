@@ -1,6 +1,8 @@
 // What this device remembers: who you are (presence name and colour) and the boards you hold
 // links to. No accounts (spec §11): a board's capability lives only here and in its link.
 
+import { type Accessor, createSignal, onCleanup } from "solid-js";
+
 export interface Me {
   name: string;
   color: number;
@@ -65,6 +67,12 @@ const JOINED = "mapcro.joined";
 const COMMENTS = "mapcro.commentsOpen";
 const NAMES = "mapcro.playerNames";
 
+/** Same-tab reactive subscribers for `knownBoards()` (`createKnownBoards`, TD-152). */
+const boardListeners = new Set<() => void>();
+function notifyBoards() {
+  for (const fn of boardListeners) fn();
+}
+
 function read<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -95,6 +103,26 @@ export function knownBoards(): KnownBoard[] {
   return read<KnownBoard[]>(BOARDS, []).sort((a, b) => b.seen - a.seen);
 }
 
+/**
+ * Reactive view of this device's known boards (TD-152): updates on same-tab writes
+ * (`rememberBoard`, `forgetBoard`, `restoreBoard`) and cross-tab `window` `"storage"` events,
+ * cleaning up its listeners when the owning reactive scope disposes.
+ */
+export function createKnownBoards(): Accessor<KnownBoard[]> {
+  const [boards, setBoards] = createSignal<KnownBoard[]>(knownBoards());
+  const refresh = () => setBoards(knownBoards());
+  boardListeners.add(refresh);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === BOARDS) refresh();
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  onCleanup(() => {
+    boardListeners.delete(refresh);
+    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+  });
+  return boards;
+}
+
 /** Adds a board to "Your boards", or freshens it (title, link, last opened). Fields left out
  * (`match`, `edit`) keep what the list already knew. */
 export function rememberBoard(b: Omit<KnownBoard, "seen" | "match" | "edit"> & { match?: string; edit?: boolean }) {
@@ -106,6 +134,7 @@ export function rememberBoard(b: Omit<KnownBoard, "seen" | "match" | "edit"> & {
   if (next.match === undefined) delete next.match;
   if (next.edit === undefined) delete next.edit;
   write(BOARDS, [next, ...all.filter((k) => k.board !== b.board)].slice(0, 50));
+  notifyBoards();
 }
 
 /** Takes a board off this device's list (the bin in "Your boards"); the board itself, and what
@@ -114,7 +143,10 @@ export function rememberBoard(b: Omit<KnownBoard, "seen" | "match" | "edit"> & {
 export function forgetBoard(board: string): KnownBoard | undefined {
   const all = read<KnownBoard[]>(BOARDS, []);
   const gone = all.find((k) => k.board === board);
-  if (gone) write(BOARDS, all.filter((k) => k.board !== board));
+  if (gone) {
+    write(BOARDS, all.filter((k) => k.board !== board));
+    notifyBoards();
+  }
   return gone;
 }
 
@@ -123,6 +155,7 @@ export function restoreBoard(k: KnownBoard) {
   const all = read<KnownBoard[]>(BOARDS, []);
   if (all.some((x) => x.board === k.board)) return;
   write(BOARDS, [...all, k].sort((a, b) => b.seen - a.seen).slice(0, 50));
+  notifyBoards();
 }
 
 const RENAME = "mapcro.renameOnOpen";

@@ -210,11 +210,13 @@ export function createTabDetails(src: DetailsSource, clock: () => number = Date.
     /** The server is back (the session's own connection is live): the tabs that had no answer
      * are asked at the next tick, whatever they were waiting for. */
     wake: () => quiet.clear(),
-    /** Its board was left here: what it shows may have changed, so it's asked about again. */
-    left(key: string) {
+    /** Its board was left here: clear `own`/`tier`, and ask about it again unless `refetch` is
+     * false (e.g. the tab's credential moved to another key, TD-152, so we only release stale
+     * `own` state on the old key). */
+    left(key: string, refetch = true) {
       const d = all().get(key);
       if (d?.kind === "ready") put(key, { ...d, own: undefined, tier: undefined });
-      void load(key);
+      if (refetch) void load(key);
     },
     /** The open tab's board says what it has: its match, tier, job and length. */
     shown(key: string, s: { match: string | undefined; tier: "replay" | "summary" | undefined; job: JobState | undefined; duration: number | undefined }) {

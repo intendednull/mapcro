@@ -140,6 +140,7 @@ export const SIGNALS: Record<string, Entries> = {
     noAccess: ["local", "a follower's side of session.tab: the presenter's tab can't be opened here"],
   },
   "session/SessionView.tsx": {
+    grantFallback: ["local", "temporary switch to the tab's session grant while following a session-only presenter on a view-only tab (TD-109)"],
     openable: ["local", "which tabs this page may open, as it learned (a follow asks before it moves)"],
     me: ["local", "name and colour: presence says who you are"],
     unsent: ["local", "the tabs this browser tab left with changes not sent"],

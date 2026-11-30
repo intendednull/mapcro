@@ -32,9 +32,11 @@ import {
   type ViewRect,
   centerViewOnWorld,
   clampView,
+  followable,
   fromViewport,
   locate,
   normalizeSlotKey,
+  pickBySeat,
   presenters,
   sideOf,
   startFollow,
@@ -211,6 +213,10 @@ export interface InSession {
   shown: (s: { match: string | undefined; tier: "replay" | "summary" | undefined; job: JobState | undefined; duration: number | undefined }) => void;
   /** The session's "Open in app" (its mapcro:// link, on this tab), where the app's download shows. */
   appHref: () => string | undefined;
+  /** TD-109: this tab mounted through the device's own link (`!via`) while following a session
+   * presenter who is only followable via session role on this view-only tab; ask the session to
+   * reopen this tab through its grant while following so the server stamps `session_role`. */
+  needSessionGrant?: () => void;
 }
 
 export function Board(p: { board: string; token: string; art: Art; session?: InSession }) {
@@ -375,6 +381,9 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   // Whom the follow is on, by seat as well as peer id: peer ids are per connection, so after a
   // reconnect (a server restart: every deploy) the presenter is found again by seat (spec §8).
   let target: FollowTarget | undefined;
+  /** The seat whose follow ended with "Presenter left" (TD-36): cleared on any user follow or
+   * override (`stopFollowing`); if untouched and that seat comes back, re-follows cleanly. */
+  let lostSeat: { seat: number; was: PeerPresence | undefined } | undefined;
   /** The presenter's presence: live, or the last seen while waiting for them to come back. */
   const [followedNow, setFollowedNow] = createSignal<PeerPresence | undefined>();
   const followed = () => (following() === undefined ? undefined : followedNow());
@@ -396,6 +405,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   const nameOfPeer = (x: PeerPresence | undefined) => x?.state?.name || "them";
   /** `was`: their presence when last seen ("Follow again"), shown while they're looked for. */
   const follow = (peer: number, seat?: number, was?: PeerPresence, wasJoin?: number) => {
+    lostSeat = undefined;
     stopTracking();
     const joins = state.joined().n;
     const begun = startFollow(peer, seat, state.peerList(), joins, wasJoin ?? joins, state.myPeer(), Date.now());
@@ -412,6 +422,8 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   /** `why`: your own change stopped it, and you keep what you were seeing with it (operator
    * 2026-11-11); none (the Stop button): your own layers and Vision come back. */
   const stopFollowing = (why?: string) => {
+    // Any explicit stop or view override cancels post-"Presenter left" auto-reattach (TD-36).
+    lostSeat = undefined;
     const was = followed();
     const wasJoin = target?.joins;
     if (following() === undefined) return;
@@ -440,14 +452,43 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       }
     });
   }
+  // TD-36: if "Presenter left" fired (e.g. a backgrounded presenter's reconnect exceeded REJOIN_MS)
+  // and the follower hasn't explicitly stopped or overridden their view, re-attach once that seat
+  // returns. Zero timers: driven purely by peer presence updates.
+  createEffect(() => {
+    const peers = state.peerList();
+    if (!lostSeat || untrack(following) !== undefined) return;
+    const back = pickBySeat(peers, lostSeat.seat, state.myPeer());
+    if (!back) return;
+    const { seat } = lostSeat;
+    lostSeat = undefined;
+    untrack(() => follow(back.peer, seat, back));
+  });
   createEffect(() => {
     recheck();
     across?.seat();
     const f = following();
     if (f === undefined || !target) return;
     const now = Date.now();
-    const at = locate(target, state.peerList(), state.myPeer(), state.joined(), now);
+    // While the session presenter is on an unavailable tab, never let an unstamped board-only
+    // editor on this tab hijack the follow (TD-110).
+    const at =
+      across?.noAccess() && across.holds()
+        ? ({ kind: "wait", until: now } as const)
+        : locate(target, state.peerList(), state.myPeer(), state.joined(), now);
     if (at.kind !== "here" && across?.holds()) {
+      // TD-109: when opened via own link (`!via`) on a view-only tab, the server doesn't stamp
+      // `session_role` on peers here. If the followed session seat is present as a non-followable
+      // viewer, ask SessionView to switch this tab to its session grant while following.
+      if (
+        inSession &&
+        !via &&
+        target.seat != null &&
+        state.connection().kind === "live" &&
+        state.peerList().some((p) => p.peer !== state.myPeer() && p.state?.seat === target!.seat && !followable(p))
+      ) {
+        inSession.needSessionGrant?.();
+      }
       // Not in this board's room, but in the session's: on another tab (the session moves this
       // page there, or the chip says No access), or on their way into this one. The follow
       // holds, showing what they showed here; once the session loses them too, the wait for a
@@ -463,12 +504,22 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       return;
     }
     if (at.kind === "gone") {
+      const lost = target.seat !== undefined ? { seat: target.seat, was: untrack(followed), wasJoin: target.joins } : undefined;
       target = undefined;
+      lostSeat = lost ? { seat: lost.seat, was: lost.was } : undefined;
       setFollowing(undefined);
       player.forget("restore");
       tell(null);
       across?.end();
-      say("Presenter left");
+      say(
+        "Presenter left",
+        lost
+          ? {
+              label: "Follow again",
+              run: () => follow(FAR_PEER, lost.seat, lost.was, lost.wasJoin),
+            }
+          : undefined,
+      );
       return;
     }
     if (at.kind === "wait") {
