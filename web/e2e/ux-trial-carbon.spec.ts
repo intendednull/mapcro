@@ -358,6 +358,25 @@ test("All builds 12-row sheet, row-to-hero selection, and hero-swap (!holdsBuild
   await expect(amber1Row.locator(".phone-row-kda")).toHaveText("2 / 1 / 2");
   await expect(amber1Row.locator(".phone-row-souls")).toHaveText("1,350");
   await expect(amber1Row.locator(".phone-row-items img")).toHaveCount(1);
+  // Regression (Pass 009 Finding #1): `.phone-build-sheet.pack-art` must inherit `artCss()`
+  // `--tb-display: block` and `mask-image: url(tb-mask)` so hero card portraits render visibly.
+  await expect(sheet(phone)).toHaveClass(/\bpack-art\b/);
+  const portraitArt = await amber1Row.locator(".tb-img.hero-card").evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return {
+      display: cs.display,
+      mask: cs.maskImage !== "none" || cs.webkitMaskImage !== "none",
+      bg: cs.backgroundImage !== "none",
+      w: rect.width,
+      h: rect.height,
+    };
+  });
+  expect(portraitArt.display, "All builds portrait card must be displayed when pack has tb-mask").toBe("block");
+  expect(portraitArt.mask, "All builds portrait card must receive tb-mask").toBe(true);
+  expect(portraitArt.bg, "All builds portrait card must receive hero card background").toBe(true);
+  expect(portraitArt.w, "All builds portrait card must have non-zero width").toBeGreaterThan(20);
+  expect(portraitArt.h, "All builds portrait card must have non-zero height").toBeGreaterThan(20);
 
   // Sapphire-5 holds 12 item icons in the All builds row.
   const sapph5Row = phone.locator('[data-testid=all-builds-row][data-slot="Sapphire-5"]');

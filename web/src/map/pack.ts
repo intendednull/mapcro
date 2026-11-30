@@ -278,8 +278,9 @@ export function artCss(art: Art): string {
   const mask = (u: string) => `-webkit-mask-image: ${u}; mask-image: ${u};`;
   // The top bar's own images (pack schema 3), independent of the map's.
   if (img("tb-mask")) {
-    // The bar, and the phone shell's roster (PlayerTopBar's compact form), which is not a `.tb-host`.
-    const TB = ":is(.tb-host, .phone-roster).pack-art";
+    // The bar, the phone shell's roster (PlayerTopBar's compact form), and PhoneBuildSheet
+    // (rendered as a sibling of `.tb-host` in phone Scenes), which are not inside `.tb-host`.
+    const TB = ":is(.tb-host, .phone-roster, .phone-build-sheet).pack-art";
     css.push(`${TB} { --tb-display: block; --tb-fb-display: none; }`);
     css.push(`${TB} .tb-img { ${mask(img("tb-mask")!)} }`);
     const rules: Array<[string, string]> = [

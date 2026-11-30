@@ -576,6 +576,27 @@ test("TD-116: phone Games sheet follows peers on other tabs across edge viewport
   await expect.poll(() => mounted(phone)).toBe(sess.boards[1]);
   await expect(phone.getByTestId("follow-chip")).toContainText("Following Marrow");
   await expect(phone.getByTestId("follow-where")).toHaveText("No access");
+  // Regression (Pass 009 Finding #2): `.where.no-access` must stay inline inside `.p-follow`/`.follow-chip`
+  // (never detached to `position: fixed; top: 120px` by `.banner.no-access`).
+  const noAccessGeom = await phone.evaluate(() => {
+    const chip = document.querySelector<HTMLElement>('[data-testid="follow-chip"]');
+    const where = document.querySelector<HTMLElement>('[data-testid="follow-where"]');
+    if (!chip || !where) return null;
+    const cs = getComputedStyle(where);
+    const cr = chip.getBoundingClientRect();
+    const wr = where.getBoundingClientRect();
+    return {
+      position: cs.position,
+      inside: wr.left >= cr.left - 1 && wr.right <= cr.right + 1 && wr.top >= cr.top - 1 && wr.bottom <= cr.bottom + 1,
+      w: wr.width,
+      h: wr.height,
+    };
+  });
+  expect(noAccessGeom, "follow-where geometry").not.toBeNull();
+  expect(noAccessGeom!.position, "follow-where must not use fixed positioning").not.toBe("fixed");
+  expect(noAccessGeom!.inside, "follow-where must stay inside follow-chip").toBe(true);
+  expect(noAccessGeom!.w, "follow-where must have visible width").toBeGreaterThan(20);
+  expect(noAccessGeom!.h, "follow-where must have visible height").toBeGreaterThan(8);
 
   // Presenter A (Coach) leaving must NOT kill Presenter B's (Marrow's) follow or toast "Presenter left".
   await sess.coach.context().close();

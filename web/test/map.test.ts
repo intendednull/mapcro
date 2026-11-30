@@ -148,6 +148,20 @@ describe("art", () => {
     expect(art.model.markers.some((m) => m.key === "base_guardian:amber:lane4")).toBe(true);
     expect(artCss(art)).toContain('[data-pimg="terrain-mid"] { background-image: url("/packs/abc/map/minimap_midtown_mid.png")');
   });
+
+  it("artCss applies tb-mask and --tb-display to TopBar, phone roster, and phone build sheet", () => {
+    const art = artFromManifest("", "abc", {
+      game: { client_version: 6860 },
+      blobs: {
+        "topbar/hero_image_mask_psd": { sha256: "0", mime: "image/png", file: "topbar/mask.png" },
+      },
+      heroes: [],
+      entities: [],
+    });
+    const css = artCss(art);
+    expect(css).toContain(":is(.tb-host, .phone-roster, .phone-build-sheet).pack-art { --tb-display: block; --tb-fb-display: none; }");
+    expect(css).toContain(':is(.tb-host, .phone-roster, .phone-build-sheet).pack-art .tb-img { -webkit-mask-image: url("/packs/abc/topbar/mask.png"); mask-image: url("/packs/abc/topbar/mask.png"); }');
+  });
 });
 
 // Camps as the extractor wrote them for build 6860: before 2026-11-09 without a tier, after it
