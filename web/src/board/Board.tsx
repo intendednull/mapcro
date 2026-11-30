@@ -14,6 +14,7 @@ import { Wordmark } from "../ui/Wordmark";
 import { DeadLink } from "../ui/DeadLink";
 import { formatClock, parseClock } from "../core/clock";
 import { InlineEdit } from "../ui/InlineEdit";
+import { Toast, type ToastAction, createToast } from "../ui/Toast";
 import { JoinCard } from "./JoinCard";
 import { SceneTree } from "./SceneTree";
 import { TopBar } from "./TopBar";
@@ -179,13 +180,6 @@ const HERO_HOME = { left: 12, top: 44 };
  * replace the board's title and Share, and its undo is the page's one history (§7.2). With
  * `via`, the board is opened through the tab's grant; without, through this device's own link.
  */
-/** A toast's button; `live` false hides it (its step is no longer the newest). */
-interface ToastAction {
-  label: string;
-  run: () => void;
-  live?: () => boolean;
-}
-
 export interface InSession {
   /** The session's id: what a tab remembers of its board is kept under it (§4.2). */
   id: string;
@@ -250,14 +244,9 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     setInkSignal(i);
     saveColour(p.board, i);
   };
-  const [toast, setToast] = createSignal<{ text: string; action?: ToastAction }>();
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const say = (text: string, action?: ToastAction) => {
-    setToast(action ? { text, action } : { text });
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => setToast(undefined), 6000);
-  };
-  onCleanup(() => clearTimeout(toastTimer));
+  const toast = createToast();
+  const say = (text: string, action?: ToastAction) => toast.show(text, action);
+  state.session.onStepSkipped = (which) => say(`Couldn't ${which}: changed elsewhere`);
   const [overlay, setOverlay] = createSignal<SVGSVGElement>();
   const [dialog, setDialog] = createSignal<"share" | "clone">();
   // ---- Player (spec §6b): a board with a match opens on it; its preview drives the map ----
@@ -283,9 +272,8 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   const inPlayer = () => player.mode() === "player";
   // Dismiss a stale "Saved scene … · Back to replay" toast once back in Player.
   createEffect(() => {
-    if (inPlayer() && untrack(toast)?.action?.label === "Back to replay") {
-      clearTimeout(toastTimer);
-      setToast(undefined);
+    if (inPlayer() && untrack(toast.current)?.action?.label === "Back to replay") {
+      toast.clear();
     }
   });
   /** The match open in Player, or the saved scene's source in Scenes, for the feedback form (spec §11a). */
@@ -417,7 +405,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     setFollowing(begun.seen ? begun.seen.peer : peer);
     // Not `peer` if that id is someone else now: the effect below says whom, once found.
     tell(begun.seen ? begun.seen.peer : null);
-    setToast(undefined);
+    toast.clear();
     // In a session the follow crosses tabs, by seat (someone without one is followed here only).
     across?.begin(begun.target.seat, begun.seen ?? was);
   };
@@ -438,13 +426,23 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   // "Follow again" after a tab was picked): this board follows them here, found in its room by
   // seat. A follow on someone who isn't in the session ends with the board's mount, as it
   // always did.
-  if (across)
+  if (across) {
+    let heldSeat = untrack(() => across.seat());
     createEffect(() => {
       const seat = across.seat();
-      if (seat !== undefined && across.holds() && untrack(following) === undefined) untrack(() => follow(FAR_PEER, seat, across.was()));
+      const holds = across.holds();
+      const prev = heldSeat;
+      heldSeat = seat;
+      if (seat !== undefined && holds && (untrack(following) === undefined || target?.seat !== seat)) {
+        untrack(() => follow(FAR_PEER, seat, across.was()));
+      } else if (seat === undefined && prev !== undefined && untrack(following) !== undefined && target?.seat === prev) {
+        untrack(() => stopFollowing());
+      }
     });
+  }
   createEffect(() => {
     recheck();
+    across?.seat();
     const f = following();
     if (f === undefined || !target) return;
     const now = Date.now();
@@ -2368,29 +2366,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
         : [],
     ].filter((g) => g.length > 0);
   });
-  const toastView = () => (
-          <Show when={toast()}>
-            {(t) => (
-              <div class="toast" role="status" data-testid="toast">
-                {t().text}
-                <Show when={t().action && (t().action!.live?.() ?? true) ? t().action : undefined}>
-                  {(a) => (
-                    <button
-                      class="link"
-                      data-testid="toast-action"
-                      onClick={() => {
-                        a().run();
-                        setToast(undefined);
-                      }}
-                    >
-                      {a().label}
-                    </button>
-                  )}
-                </Show>
-              </div>
-            )}
-          </Show>
-  );
+  const toastView = () => <Toast toast={toast} />;
 
   return (
     <>

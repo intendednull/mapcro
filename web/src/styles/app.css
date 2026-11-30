@@ -116,8 +116,9 @@ input.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix
 .callout-input { width: 100%; height: 37px; font: 600 17px var(--ui); color: var(--text); background: #0c1917; border: 2px solid var(--accent); border-radius: 6px; padding: 0 10px; outline: none; }
 .mk.down { filter: grayscale(1) brightness(0.6); opacity: 0.55; }
 .mk.gone { opacity: 0.18; filter: grayscale(1); outline: 1px dashed #ffffff55; border-radius: 50%; }
-.toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; display: flex; gap: 12px; align-items: center; padding: 8px 14px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 10px 30px #0008; font-size: 12.5px; }
-.toast .link { background: none; border: 0; color: var(--accent); font-weight: 700; padding: 0; }
+.toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 24px); padding: 8px 14px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 10px 30px #0008; font-size: 12.5px; }
+.toast .link { flex: none; white-space: nowrap; background: none; border: 0; color: var(--accent); font-weight: 700; padding: 0; text-underline-offset: 2px; }
+.toast .link:hover { text-decoration: underline; }
 .tb[disabled] { opacity: 0.35; cursor: default; }
 
 
@@ -331,7 +332,7 @@ input.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix
 .pl-head .spacer { flex: 1; }
 .pl-head .pl-id { width: 130px; height: 28px; }
 .pl-match { font: 600 12px var(--ui); color: var(--faint); }
-.pl-vision { width: auto; height: 28px; padding: 0 4px; }
+.pl-vision { width: auto; min-width: 0; max-width: 100%; height: 28px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
 .pl-side { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; height: 62vh; overflow: hidden; border-bottom: 1px solid var(--line-soft); }
 .pl-hidden { display: none !important; }
 .pl-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11.5px; }
@@ -489,11 +490,11 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 .board-app .stage > .mapfit { position: relative; }
 /* Raise the map pane above the TopBar (z-index 25) while Map layers is open so the popover is never occluded. */
 .board-app .stage > .mapfit:has(.map-layers[open]) { z-index: 30; }
-.rp-scrim { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, #030a09 38%, transparent); }
-.rp-dialog { width: min(480px, 100%); }
-.rp-dialog header { padding: 18px 22px 12px; }
+.rp-scrim { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: hidden; background: color-mix(in srgb, #030a09 38%, transparent); }
+.dialog.rp-dialog { width: min(480px, 100%); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.rp-dialog header { padding: 16px 20px 10px; }
 .rp-dialog h2 { font-size: 22px; }
-.rp-dialog .body { padding: 14px 22px 18px; }
+.rp-dialog .body { padding: 12px 20px 16px; }
 .rp-why { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text); }
 .rp-lacks { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .rp-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -648,9 +649,10 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 /* Replay workspace: existing board surfaces, with display, drawing and playback separated. */
 /* At the map pane's bottom left, just above the dock's tools and timeline (#33): the top bar's
    builds (Tab) drop over the map's top and never reach them. Map layers opens upward. */
-.map-controls { position: absolute; bottom: 4px; left: 4px; right: 4px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
-.map-controls > * { pointer-events: auto; }
-.map-controls > .vision-mark { margin-left: auto; }
+.map-controls { position: absolute; bottom: 4px; left: 4px; right: 4px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 8px); pointer-events: none; }
+.map-controls > * { pointer-events: auto; min-width: 0; max-width: 100%; }
+.map-controls > .pl-vision { flex: 0 1 auto; }
+.map-controls > .vision-mark { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .map-controls .btn, .map-controls .input { background: var(--panel); }
 .map-flip { display: inline-flex; align-items: center; gap: 5px; }
 .map-flip svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -659,7 +661,7 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 .vision-mark { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 3px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--team-c); font-size: 12px; white-space: nowrap; pointer-events: none !important; }
 .vision-mark.amber { --team-c: #D4860B; }
 .vision-mark.sapphire { --team-c: #4D75C3; }
-.vision-mark > i { width: 8px; height: 8px; border-radius: 50%; background: var(--team-c); }
+.vision-mark > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--team-c); }
 .vision-mark small { color: var(--muted); font-size: 11px; }
 .vision-mark small::before { content: "· "; }
 /* Dismissible camera-tracking pill (spec #16): floats inside .map-controls on desktop and over .p-map on phone. */
@@ -818,15 +820,30 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 .games-open .games-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games-open .games-count { flex: none; padding: 0 6px; border-radius: 999px; background: var(--bg-deep); color: var(--muted); font-size: 12px; }
 .games-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: flex; flex-direction: column; max-height: min(70dvh, 560px); padding: 0 12px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; background: var(--panel); box-shadow: 0 -8px 24px #0008; }
+@media (max-height: 440px) { .games-sheet { max-height: min(85dvh, 560px); } }
 .games-sheet:focus { outline: none; }
 .games-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 48px; }
 .games-sheet-head b { font-size: 16px; font-weight: 600; }
 .games-sheet-head .btn { border: 0; background: transparent; font-size: 20px; min-width: 44px; min-height: 44px; }
-.games-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0; list-style: none; }
+.games-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.games-list { margin: 0; padding: 0; list-style: none; }
 .games-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
 .games-row.on { background: var(--raised); box-shadow: inset 3px 0 var(--brass); }
 .games-pick { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; padding: 4px 10px; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
 .games-pick .game-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games-sheet .game-sub, .games-sheet .game-tier, .games-sheet .game-more { font-size: 12px; line-height: 16px; }
 .games-row .games-menu { flex: none; min-width: 44px; min-height: 44px; border: 0; background: transparent; font-size: 18px; }
+.games-people { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.games-people-head { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.games-people-head small { color: var(--faint); font-weight: 500; }
+.games-people-list { display: flex; flex-direction: column; gap: 4px; }
+.games-person { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 6px; border-radius: 8px; }
+.games-person .av { flex: none; border-color: var(--panel); }
+.games-person-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.games-person-name { font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.games-person-tab { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.games-person-tab.presenting { color: var(--p-coach); }
+.games-person .nofollow { flex: none; padding: 0 6px; font-size: 12px; }
+.games-follow { flex: none; justify-content: center; min-width: 76px; min-height: 44px; height: 44px; padding: 0 14px; border-radius: 22px; font-size: 13px; }
+.games-follow.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .games-add { flex: none; margin-top: 8px; min-height: 44px; }

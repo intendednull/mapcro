@@ -89,6 +89,11 @@ export interface SessionOptions {
    * holds nothing pending), so a mark made earlier is left as it is.
    */
   onEnded?: (unsent: number | undefined) => void;
+  /**
+   * An undo or redo step was popped but applied zero changes: either `decideStep` dropped every
+   * op (TD-145) or every op in the popped step was a `SetIf` / no-op skip (TD-160).
+   */
+  onStepSkipped?: (which: "undo" | "redo") => void;
 }
 
 const FINAL: CloseReason[] = ["unauthorized", "revoked"];
@@ -218,9 +223,12 @@ export class BoardSession {
   private dirtySince: number | undefined;
   /** Local storage couldn't be opened; this session keeps everything in memory. */
   storageUnavailable = false;
+  /** Called when an undo or redo step was popped but made no change (TD-160). */
+  onStepSkipped: ((which: "undo" | "redo") => void) | undefined;
 
   constructor(private o: SessionOptions) {
     this.presence.seat = o.seat ?? pageSeat();
+    this.onStepSkipped = o.onStepSkipped;
   }
 
   start(): Promise<void> {
@@ -529,27 +537,38 @@ export class BoardSession {
    * A step that no longer fits anywhere is dropped, and nothing is sent.
    */
   private step(which: "undo" | "redo"): void {
+    let popped = false;
     let dropped = false;
-    this.local((r) => {
+    const u = this.localUpdate((r) => {
       const next = JSON.parse(which === "undo" ? r.nextUndo() : r.nextRedo()) as Op[] | null;
+      popped = next !== null;
       const d = next ? decideStep(next, this.records) : undefined;
       if (!d?.changed) return which === "undo" ? r.undo() : r.redo();
       dropped = d.ops.length === 0;
       const [ops, carry] = [JSON.stringify(d.ops), JSON.stringify(d.carry)];
       return which === "undo" ? r.undoAs(ops, carry) : r.redoAs(ops, carry);
     });
+    const skipped = popped && u !== undefined && !u.refused && (dropped || u.changed.length === 0);
     // Nothing sent, but the step is gone: kept so, across a reload.
-    if (dropped) this.saveState().catch((e) => this.problems.push(`could not save locally: ${e}`));
+    if (dropped || (skipped && u.frames.length === 0)) {
+      this.saveState().catch((e) => this.problems.push(`could not save locally: ${e}`));
+    }
+    if (skipped) this.onStepSkipped?.(which);
   }
 
   private local(call: (r: BoardReplica) => string): boolean {
+    const u = this.localUpdate(call);
+    return u !== undefined && !u.refused;
+  }
+
+  private localUpdate(call: (r: BoardReplica) => string): Update | undefined {
     const r = this.replica;
-    if (!r) return false; // not loaded yet: the UI is read-only until the first Ready
-    if (this.ended) return false;
+    if (!r) return undefined; // not loaded yet: the UI is read-only until the first Ready
+    if (this.ended) return undefined;
     if (this.readOnly) {
       // View links never edit; the server would treat it as abuse and drop the connection.
       this.problems.push("this link is view-only");
-      return false;
+      return undefined;
     }
     const u = this.apply(call(r));
     if (u.refused) this.problems.push(u.refused);
@@ -557,7 +576,7 @@ export class BoardSession {
       // Offline (or refused): nothing to send. An offline edit is saved whole, and the
       // reconnect's resend waits for it (the save queue runs in order).
       if (u.changed.length) this.saveState().catch((e) => this.problems.push(`could not save locally: ${e}`));
-      return !u.refused;
+      return u;
     }
     const sock = this.socket;
     const txs = u.frames.flatMap((f) => (f.t === "msg" && "Submit" in f.msg ? [f.msg.Submit] : []));
@@ -589,7 +608,7 @@ export class BoardSession {
         if (sock === this.socket) this.retry();
       })
       .finally(() => (this.sending -= 1));
-    return !u.refused;
+    return u;
   }
 
   /**

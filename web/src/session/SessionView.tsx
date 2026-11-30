@@ -17,6 +17,7 @@ import { ShareIcon } from "../ui/ShareIcon";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { newRecordId } from "../wasm/mapcro_wasm.js";
 import { Board, type InSession } from "../board/Board";
+import { Avatar } from "../board/Presence";
 import { resetVisit } from "../board/reset";
 import { ShareDialog } from "../board/ShareDialog";
 import { addGrant, canOpen, parseSessionUrl, sessionUrl, withdrawGrant } from "../core/api";
@@ -34,6 +35,7 @@ import { timelines } from "../player/timelineCache";
 import { ContextMenu, type MenuItem } from "../ui/ContextMenu";
 import { DeadLink } from "../ui/DeadLink";
 import { InlineEdit } from "../ui/InlineEdit";
+import { Toast, type ToastAction, createToast } from "../ui/Toast";
 import { Wordmark } from "../ui/Wordmark";
 import { type AddChoice, AddMenu, refusal, takeAddOnOpen } from "./AddGame";
 import { createTabDetails, subLine, tierChip } from "./details";
@@ -84,7 +86,11 @@ export function SessionView(p: { session: string; token: string; tab: string | u
       });
     },
     went: () => setOpenable(dropAllowed),
-    onPicked: (was, seat) => say(`Stopped following ${was?.state?.name || "them"}`, seat === undefined ? {} : { again: () => follow.again(seat, was) }),
+    onPicked: (was, seat) =>
+      say(
+        `Stopped following ${was?.state?.name || "them"}`,
+        seat === undefined ? undefined : { label: "Follow again", testid: "session-follow-again", run: () => follow.again(seat, was) },
+      ),
   });
   const active = follow.tab;
   // ---- the strip's details (§8): asked for only for tabs in view, with the credential each
@@ -161,6 +167,14 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   const unavailable = (t: TabRow) => details.get(keyOf(t))?.kind === "refused" || openable().get(keyOf(t)) === false;
   /** Who is on each tab, by the session's presence (§8: the tabs' dots). */
   const people = createMemo(() => onTabs(s.peers(), s.myPeer()));
+  // Stable peer-id list and lookup for the phone Games sheet's Session people rows so presence
+  // ticks or Follow/Following toggles update in place without remounting buttons or dropping focus.
+  const elsewhereIds = createMemo(
+    () => follow.board.elsewhere().map((x) => x.peer.peer),
+    undefined,
+    { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) },
+  );
+  const elsewhereById = createMemo(() => new Map(follow.board.elsewhere().map((x) => [x.peer.peer, x] as const)));
   // Who this person is, for the session's room (§6.1): the name and colour the boards show,
   // once given (the join card asks once per session).
   const [me, setMe] = createSignal<Me | undefined>(hasJoined(p.session) ? loadMe() : undefined);
@@ -306,16 +320,11 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   // ---- the toast (§7.2: "Removed <name>", Undo) ----
   // Its Undo is for the step it names: it keeps where the history was just after that step, and
   // goes once anything else is edited, undone or redone (review 2026-11-12, finding 3).
-  // A follow that the user's own pick of a tab stopped offers the way back (`again`), as a
-  // board's own toast does.
-  const [toast, setToast] = createSignal<{ text: string; undo?: number; again?: () => void }>();
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const say = (text: string, more: { undo?: number; again?: () => void } = {}) => {
-    setToast({ text, ...more });
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => setToast(undefined), 6000);
-  };
-  onCleanup(() => clearTimeout(toastTimer));
+  // A follow that the user's own pick of a tab stopped offers the way back, as a board's own
+  // toast does.
+  const toast = createToast();
+  const say = (text: string, action?: ToastAction) => toast.show(text, action);
+  s.session.onStepSkipped = (which) => say(`Couldn't ${which}: changed elsewhere`);
 
   // ---- strip edits: each one step in the page's one undo (§7.2) ----
   // A switch waits for the pointer gesture in progress to end (§4.1): a drag released during it
@@ -362,7 +371,15 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   };
   const remove = (t: TabRow) => {
     setMenu(undefined);
-    if (s.edit(removeOps(t.id))) say(`Removed ${t.name}`, { undo: history.at() });
+    if (s.edit(removeOps(t.id))) {
+      const at = history.at();
+      say(`Removed ${t.name}`, {
+        label: "Undo",
+        testid: "session-toast-undo",
+        live: () => history.live(at),
+        run: () => void history.undoSince(at, SESSION_SIDE),
+      });
+    }
   };
   // Remove and revoke (§3.7): the grant is withdrawn first, and the tab removed only once that's
   // done (204). The removal is no step in the history: undo would bring back a tab whose grant is
@@ -726,49 +743,105 @@ export function SessionView(p: { session: string; token: string; tab: string | u
             ×
           </button>
         </header>
-        <ul class="games-list" role="tablist">
-          <For each={s.tabs()}>
-            {(t) => (
-              <li
-                class="games-row"
-                classList={{ on: t.id === active(), unavailable: unavailable(t) }}
-                data-testid="games-row"
-                data-tab={t.id}
-                data-key={keyOf(t)}
-                ref={(el) => watch(el, t)}
-              >
-                <div
-                  class="games-pick"
-                  role="tab"
-                  tabIndex={0}
-                  aria-selected={t.id === active()}
-                  aria-label={`Game tab, ${t.name}`}
-                  title={hover(t)}
-                  data-testid="games-pick"
-                  onClick={() => renaming() !== t.id && pick(t.id)}
-                  onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && pick(t.id)}
+        <div class="games-sheet-body">
+          <ul class="games-list" role="tablist">
+            <For each={s.tabs()}>
+              {(t) => (
+                <li
+                  class="games-row"
+                  classList={{ on: t.id === active(), unavailable: unavailable(t) }}
+                  data-testid="games-row"
+                  data-tab={t.id}
+                  data-key={keyOf(t)}
+                  ref={(el) => watch(el, t)}
                 >
-                  <span class="game-main">
-                    {nameEdit(t)}
-                    {sub(t)}
-                  </span>
-                  {dots(t)}
-                  <Show when={unsent().has(t.board) && t.board !== openBoard()}>
-                    <span class="game-unsent" role="img" data-testid="tab-unsent" title="Not sent" aria-label="Not sent" />
+                  <div
+                    class="games-pick"
+                    role="tab"
+                    tabIndex={0}
+                    aria-selected={t.id === active()}
+                    aria-label={`Game tab, ${t.name}`}
+                    title={hover(t)}
+                    data-testid="games-pick"
+                    onClick={() => renaming() !== t.id && pick(t.id)}
+                    onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && pick(t.id)}
+                  >
+                    <span class="game-main">
+                      {nameEdit(t)}
+                      {sub(t)}
+                    </span>
+                    {dots(t)}
+                    <Show when={unsent().has(t.board) && t.board !== openBoard()}>
+                      <span class="game-unsent" role="img" data-testid="tab-unsent" title="Not sent" aria-label="Not sent" />
+                    </Show>
+                  </div>
+                  <Show when={s.canEdit()}>
+                    <button class="btn ghost games-menu" data-testid="games-menu" aria-label="More" aria-haspopup="menu" onClick={(e) => openMenu(e, t)}>
+                      ⋯
+                    </button>
                   </Show>
-                </div>
-                <Show when={s.canEdit()}>
-                  <button class="btn ghost games-menu" data-testid="games-menu" aria-label="More" aria-haspopup="menu" onClick={(e) => openMenu(e, t)}>
-                    ⋯
-                  </button>
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
-        <Show when={!s.tabs().length}>
-          <div class="session-empty muted">No games</div>
-        </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+          <Show when={!s.tabs().length}>
+            <div class="session-empty muted">No games</div>
+          </Show>
+          <Show when={elsewhereIds().length > 0}>
+            <div class="games-people" data-testid="games-people">
+              <h3 class="games-people-head">
+                Session <small>{elsewhereIds().length}</small>
+              </h3>
+              <div class="games-people-list">
+                <For each={elsewhereIds()}>
+                  {(peerId) => {
+                    const x = () => elsewhereById().get(peerId);
+                    const name = () => x()?.peer.state?.name || "Joining";
+                    const color = () => x()?.peer.state?.color ?? 0;
+                    const seat = () => x()?.peer.state?.seat ?? undefined;
+                    const on = () => seat() !== undefined && follow.board.seat() === seat();
+                    return (
+                      <Show when={Boolean(x())}>
+                        <div class="games-person" data-testid="games-person" data-person={name()} data-tab={x()?.tab.id}>
+                          <Avatar name={name()} color={color()} />
+                          <span class="games-person-meta">
+                            <b class="games-person-name">{name()}</b>
+                            <span class="games-person-tab" classList={{ presenting: (x()?.followers ?? 0) > 0 }} data-testid="games-person-tab">
+                              {x()?.tab.name}
+                              {(x()?.followers ?? 0) > 0 ? " · presenting" : ""}
+                            </span>
+                          </span>
+                          <Show when={x()?.canFollow} fallback={<span class="nofollow">View only</span>}>
+                            <button
+                              type="button"
+                              class="pf-btn games-follow"
+                              classList={{ on: on() }}
+                              data-testid={`games-follow-${name()}`}
+                              aria-pressed={on()}
+                              aria-label={`Follow ${name()}`}
+                              onClick={() => {
+                                const cur = x();
+                                const sId = seat();
+                                if (on()) {
+                                  follow.board.end();
+                                } else if (cur && sId !== undefined) {
+                                  closeGames(false);
+                                  follow.board.begin(sId, cur.peer);
+                                }
+                              }}
+                            >
+                              {on() ? "Following" : "Follow"}
+                            </button>
+                          </Show>
+                        </div>
+                      </Show>
+                    );
+                  }}
+                </For>
+              </div>
+            </div>
+          </Show>
+        </div>
         <Show when={s.canEdit()}>
           <button
             class="btn games-add"
@@ -887,39 +960,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
         {(at) => <ContextMenu at={at()} label="All games" testid="all-games-list" items={allGamesItems()} onClose={() => ((allGamesClosed = performance.now()), setAllGames(undefined))} />}
       </Show>
       <Show when={games()}>{gamesSheet()}</Show>
-      <Show when={toast()}>
-        {(t) => (
-          <div class="toast session-toast" role="status" data-testid="session-toast">
-            {t().text}
-            <Show when={t().undo !== undefined && history.live(t().undo!)}>
-              <button
-                class="link"
-                data-testid="session-toast-undo"
-                onClick={() => {
-                  history.undoSince(t().undo!, SESSION_SIDE);
-                  setToast(undefined);
-                }}
-              >
-                Undo
-              </button>
-            </Show>
-            <Show when={t().again}>
-              {(again) => (
-                <button
-                  class="link"
-                  data-testid="session-follow-again"
-                  onClick={() => {
-                    again()();
-                    setToast(undefined);
-                  }}
-                >
-                  Follow again
-                </button>
-              )}
-            </Show>
-          </div>
-        )}
-      </Show>
+      <Toast toast={toast} class="session-toast" testid="session-toast" />
     </>
   );
 }
