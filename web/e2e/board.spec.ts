@@ -45,7 +45,7 @@ test("create a board, join it, drag a hero, and see it in a second browser and a
   const link = a.url();
   const b = await newDevice(browser);
   await b.goto(link);
-  await expect(b.getByTestId("join-here").locator('[title="Coach"]')).toBeVisible();
+  await expect(b.getByTestId("join-here").locator('[data-tip="Coach"]')).toBeVisible();
   await join(b, "Marrow");
   await expect(a.getByTestId("people")).toContainText("Marrow");
 

@@ -167,7 +167,7 @@ export function Landing() {
           <Show
             when={app}
             fallback={
-              <label class="btn ghost" title="Replay file (.dem)">
+              <label class="btn ghost" data-tip="Replay file (.dem)">
                 {file() ? file()!.name : "Select replay file"}
                 <input type="file" accept=".dem" hidden data-testid="open-match-file" onChange={(e) => setFile(e.currentTarget.files?.[0])} />
               </label>
@@ -309,13 +309,13 @@ export function Landing() {
                   </Show>
                   <span class="muted known-seen">{new Date(b.seen).toLocaleDateString()}</span>
                   <Show when={b.edit && b.kind !== "session"}>
-                    <button class="known-act" type="button" data-testid="known-rename" title="Rename" aria-label="Rename" onClick={() => rename(b)}>
+                    <button class="known-act" type="button" data-testid="known-rename" data-tip="Rename" aria-label="Rename" onClick={() => rename(b)}>
                       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />
                       </svg>
                     </button>
                   </Show>
-                  <button class="known-act" type="button" data-testid="known-remove" title="Remove" aria-label="Remove" onClick={() => remove(b)}>
+                  <button class="known-act" type="button" data-testid="known-remove" data-tip="Remove" aria-label="Remove" onClick={() => remove(b)}>
                     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
                     </svg>

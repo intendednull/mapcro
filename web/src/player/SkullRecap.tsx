@@ -52,7 +52,7 @@ export function SkullRecap(p: {
         <Show when={hero()?.portrait}>{src => <img src={src()} alt="" />}</Show>
         <span><b>{hero()?.name ?? "Hero"}</b><Show when={player() && p.name?.(player()!.team, player()!.slot)}>{n => <> · {n()}</>}</Show>
           <small>Died at {clockLabel(p.death.t)}</small></span>
-        <button type="button" class="btn small" data-testid="skull-recap-close" aria-label="Close death recap" title="Close (Esc)" onClick={() => p.onClose()}>×</button>
+        <button type="button" class="btn small" data-testid="skull-recap-close" aria-label="Close death recap" data-tip="Close (Esc)" onClick={() => p.onClose()}>×</button>
       </div>
       <DeathRecap recap={r()} timeline={p.timeline} art={p.art} open onSeek={p.onSeek} />
     </section>

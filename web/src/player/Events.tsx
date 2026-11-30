@@ -136,11 +136,11 @@ export function EventsList(p: {
       <div class="pl-events-head">
         <input class="input" data-testid="events-search" placeholder={p.queryHidden?.() ? "Filtered" : "Search"} aria-label="Search events" maxLength={VIEW_STATE["events.search"].max} value={p.queryHidden?.() ? "" : query()} onInput={(e) => typed(e.currentTarget)} />
         <Show when={p.queryHidden?.()}>
-          <button type="button" class="btn ghost small" data-testid="events-search-clear" title="Clear" aria-label="Clear" onClick={() => p.setQuery("")}>
+          <button type="button" class="btn ghost small" data-testid="events-search-clear" data-tip="Clear" aria-label="Clear" onClick={() => p.setQuery("")}>
             ×
           </button>
         </Show>
-        <label class="pl-lead" title="Lead">
+        <label class="pl-lead" data-tip="Lead">
           −
           <input type="number" min="0" max="60" data-testid="events-lead" aria-label="Lead seconds" value={lead()} onInput={(e) => setLead(Math.max(0, Math.min(60, Number(e.currentTarget.value) || 0)))} />s
         </label>

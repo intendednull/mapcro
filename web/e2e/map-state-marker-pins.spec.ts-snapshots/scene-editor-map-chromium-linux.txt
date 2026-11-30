@@ -1,4 +1,4 @@
-<div class="mapbox" data-testid="map" style="">
+<div class="mapbox" data-testid="map">
   <div class="mm-host vp-amber free" data-pack="none" data-viewpoint="amber" style="--mm-stencil-box: url(#mm-stencil-1-box); --mm-stencil-view: url(#mm-stencil-1-view); --u: 1.4px; --mk-scale: 0.9;">
     <svg aria-hidden="true" class="mm-defs" height="0" width="0">
       <clippath clipPathUnits="objectBoundingBox" id="mm-stencil-1-box">

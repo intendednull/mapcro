@@ -253,6 +253,7 @@ test("More's menu: its rows by role and app, the update dot, the rows' testids",
   for (const id of ["clone", "download", "open-in-app", "open-in-app-get"]) {
     await expect(owner.locator(`[role="menu"] [data-testid="${id}"]`)).toHaveAttribute("role", "menuitem");
     await expect(owner.locator(`[role="menu"] [data-testid="${id}"]`)).not.toHaveAttribute("title");
+    await expect(owner.locator(`[role="menu"] [data-testid="${id}"]`)).not.toHaveAttribute("data-tip");
   }
   await expect(owner.getByTestId("more-dot")).toHaveCount(0);
   const viewer = await enter(browser, await viewLink(server.url, url), "Juno");
@@ -370,7 +371,7 @@ test("the save state: a quiet check when saved, a full pill when offline or reje
   expect(Math.abs(s.width - 16)).toBeLessThanOrEqual(1);
   expect(s.x - (t.x + t.width)).toBeGreaterThanOrEqual(0);
   expect(s.x - (t.x + t.width)).toBeLessThanOrEqual(12);
-  await expect(status).toHaveAttribute("title", "Saved");
+  await expect(status).toHaveAttribute("data-tip", "Saved");
 
   // Rejected: the server refuses a title it finds too long (the socket rewrites it on the way).
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -426,7 +427,7 @@ test("a long title truncates, never under 96 px, and still renames by click", as
   expect((await title.boundingBox())!.width).toBeGreaterThanOrEqual(96);
   const el = owner.getByTestId("board-title");
   expect(await el.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
-  await expect(owner.locator("header.top .board-title b")).toHaveAttribute("title", long);
+  await expect(owner.locator("header.top .board-title b")).toHaveAttribute("data-tip", long);
   fits(await header(owner), "a long title at 1180");
   await el.click();
   await owner.getByTestId("board-title-input").fill("Short");

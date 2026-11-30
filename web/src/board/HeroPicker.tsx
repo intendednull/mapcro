@@ -100,7 +100,7 @@ export function HeroPicker(p: {
                     aria-selected={i() === at()}
                     aria-disabled={p.takenBy.has(h.id)}
                     disabled={p.takenBy.has(h.id)}
-                    title={h.name}
+                    data-tip={h.name}
                     data-i={i()}
                     data-hero={h.name}
                     onPointerEnter={() => setAt(i())}

@@ -168,7 +168,7 @@ export function MapControls(p: {
             data-testid="vision-select"
             aria-label="Vision"
             aria-keyshortcuts={p.phone ? undefined : "1 2 3"}
-            title={p.phone ? undefined : "Vision [1 2 3]"}
+            data-tip={p.phone ? undefined : "Vision [1 2 3]"}
             value={h.vision()}
             onChange={(e) => h.setVision(e.currentTarget.value as Vision)}
           >
@@ -194,7 +194,7 @@ export function MapControls(p: {
           </Show>
         </>
       </Show>
-      <button class="btn small map-flip" data-testid="viewpoint-flip" title="Flip map" aria-label="Flip map" onClick={p.flip}>
+      <button class="btn small map-flip" data-testid="viewpoint-flip" data-tip="Flip map" aria-label="Flip map" onClick={p.flip}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M5 2v11M2 10l3 3 3-3M11 14V3M8 6l3-3 3 3" />
         </svg>

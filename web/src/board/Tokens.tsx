@@ -196,6 +196,14 @@ export function Tokens(p: {
   let lastTokTap: { key: string; t: number; openedCard: boolean } | undefined;
   const DOUBLE_TAP_MS = 400;
   createEffect(on([() => p.scene, live], () => { lastTokTap = undefined; }, { defer: true }));
+  // An intervening press outside the tapped token ends the double-tap window.
+  const clearTapOnOtherPress = (e: PointerEvent) => {
+    if (!lastTokTap) return;
+    const slot = (e.target as Element | null)?.closest(".tok")?.getAttribute("data-slot")?.toLowerCase();
+    if (slot !== lastTokTap.key) lastTokTap = undefined;
+  };
+  window.addEventListener("pointerdown", clearTapOnOtherPress, true);
+  onCleanup(() => window.removeEventListener("pointerdown", clearTapOnOtherPress, true));
 
   const handleStationaryTap = (slot: Slot["slot"], tok: Element | undefined, shiftKey: boolean) => {
     if (p.tool === "erase" || tok?.getAttribute("data-fading") === "out") {

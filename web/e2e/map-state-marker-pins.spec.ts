@@ -316,7 +316,7 @@ test("a scene's bar names a slot as its token does: typed, the open match's, and
       [...document.querySelectorAll(".tb-player[data-slot]")].map((el) => {
         const slot = el.getAttribute("data-slot")!;
         const token = document.querySelector(`.mapbox .tok[data-slot="${slot}"]`);
-        return `${slot}: ${el.getAttribute("title") ?? ""} | ${token?.getAttribute("aria-label") ?? ""}`;
+        return `${slot}: ${el.getAttribute("data-tip") ?? ""} | ${token?.getAttribute("aria-label") ?? ""}`;
       }).sort().join("\n") + "\n",
     );
   await open();
@@ -347,7 +347,7 @@ test("a scene's own name is a typed name: the bar and the token say it, with Nam
   };
   const said = async () => {
     for (const slot of slots) {
-      await expect(p.locator(`.tb-player[data-slot="${slot}"]`)).toHaveAttribute("title", /^Own name/);
+      await expect(p.locator(`.tb-player[data-slot="${slot}"]`)).toHaveAttribute("data-tip", /^Own name/);
       await expect(p.locator(`.tb-player[data-slot="${slot}"] [data-testid=tb-name]`)).toHaveText("Own name");
       await expect(p.locator(`.mapbox .tok[data-slot="${slot}"]`)).toHaveAttribute("aria-label", /^Own name/);
     }

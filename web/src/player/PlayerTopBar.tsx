@@ -372,7 +372,7 @@ export function PlayerTopBar(p: {
               when={canPauseEdit()}
               fallback={
                 <Show when={unseen()}>
-                  <span class="tb-vis off" data-testid="tb-vision" title="Not seen" role="img" aria-label="Not seen">
+                  <span class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" role="img" aria-label="Not seen">
                     <EyeIcon off />
                   </span>
                 </Show>
@@ -382,7 +382,7 @@ export function PlayerTopBar(p: {
                 type="button"
                 class={cx("tb-vis", !h.inSight() && "off")}
                 data-testid="tb-vision"
-                title={h.inSight() ? "In vision" : "Not seen"}
+                data-tip={h.inSight() ? "In vision" : "Not seen"}
                 aria-label={h.inSight() ? `${label()}, In vision` : `${label()}, Not seen`}
                 aria-pressed={!h.inSight()}
                 onClick={() =>

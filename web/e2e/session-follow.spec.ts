@@ -600,7 +600,7 @@ test("someone on another tab whom nobody follows: a dot on their tab, a row in t
   // The strip: Coach's dot on the third tab, none on the others (never one's own).
   const dots = (p: Page, i: number) => tabs(p).nth(i).getByTestId("tab-people");
   await expect(dots(b, 2)).toHaveAttribute("data-count", "1");
-  await expect(dots(b, 2).locator(".game-dot")).toHaveAttribute("title", "Coach");
+  await expect(dots(b, 2).locator(".game-dot")).toHaveAttribute("data-tip", "Coach");
   await expect(dots(b, 0)).toHaveCount(0);
   await expect(dots(b, 1)).toHaveCount(0);
   await expect(dots(a, 0)).toHaveAttribute("data-count", "1");
@@ -874,8 +874,8 @@ test("the strip marks a tab left with changes not sent, until that board is open
   await on(a, m, 1);
   await expect(tabs(a).nth(0).getByTestId("tab-unsent")).toHaveCount(1);
   await expect(unsent(a)).toHaveCount(1);
-  await expect(unsent(a)).toHaveAttribute("title", "Not sent");
-  expect(await tabs(a).nth(0).getAttribute("title")).not.toContain("Not sent"); // the tab's hover is its name
+  await expect(unsent(a)).toHaveAttribute("data-tip", "Not sent");
+  expect(await tabs(a).nth(0).getAttribute("data-tip")).not.toContain("Not sent"); // the tab's hover is its name
   // The server is back: the others still don't have the move, and the mark says so; after a
   // reload too.
   await server.start();

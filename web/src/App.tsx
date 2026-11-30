@@ -6,6 +6,7 @@ import { Landing } from "./landing/Landing";
 import { SessionView } from "./session/SessionView";
 import { DeadLink } from "./ui/DeadLink";
 import { loadArt } from "./map/pack";
+import { ChromeTip } from "./ui/ChromeTip";
 import { OpenLinkKeys, UpdateBanner } from "./ui/OpenLink";
 
 export function App() {
@@ -27,6 +28,7 @@ export function App() {
     <>
     <OpenLinkKeys />
     <UpdateBanner />
+    <ChromeTip />
     <Switch fallback={<Landing />}>
       <Match when={broken()}>
         <div class="app loading">

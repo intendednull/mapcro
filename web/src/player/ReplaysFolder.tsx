@@ -205,7 +205,7 @@ export function FolderLink(p: { id: string | undefined }) {
   return (
     <Switch>
       <Match when={f.state().kind === "unlinked"}>
-        <button class="btn ghost small" type="button" data-testid="folder-link" title={REPLAYS_PATH} onClick={() => void f.link()}>
+        <button class="btn ghost small" type="button" data-testid="folder-link" data-tip={REPLAYS_PATH} onClick={() => void f.link()}>
           Link replays folder
         </button>
         {note()}
@@ -218,12 +218,12 @@ export function FolderLink(p: { id: string | undefined }) {
       </Match>
       <Match when={f.state().kind === "linked" && !folderHas(f, p.id)}>
         <Show when={p.id && !f.note()}>
-          <span class="pl-folder-note" data-testid="folder-none" title={REPLAYS_PATH}>
+          <span class="pl-folder-note" data-testid="folder-none" data-tip={REPLAYS_PATH}>
             Not in your replays folder yet
           </span>
         </Show>
         {note()}
-        <button class="btn ghost small" type="button" data-testid="folder-change" title={REPLAYS_PATH} onClick={() => void f.link()}>
+        <button class="btn ghost small" type="button" data-testid="folder-change" data-tip={REPLAYS_PATH} onClick={() => void f.link()}>
           Change folder
         </button>
       </Match>

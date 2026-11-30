@@ -66,7 +66,7 @@ export function AddGameOnBoard(p: { board: string; token: string; title: string;
   };
   return (
     <>
-      <button class="btn ghost small add-game" data-testid="add-game" title="Add game" aria-label="Add game" disabled={busy() || !p.ready} onClick={() => void go()}>
+      <button class="btn ghost small add-game" data-testid="add-game" data-tip="Add game" aria-label="Add game" disabled={busy() || !p.ready} onClick={() => void go()}>
         +<span class="add-label"> Add game</span>
       </button>
       <Show when={error()}>
@@ -232,7 +232,7 @@ export function AddMenu(p: { onAdd: (c: AddChoice) => Promise<string | undefined
             <Show
               when={app}
               fallback={
-                <label class="btn ghost" title="Replay file (.dem)">
+                <label class="btn ghost" data-tip="Replay file (.dem)">
                   {file() ? file()!.name : "Select replay file"}
                   <input ref={pick} type="file" accept=".dem" hidden data-testid="add-match-file" onChange={(e) => setFile(e.currentTarget.files?.[0])} />
                 </label>

@@ -10,6 +10,7 @@ import { For, type JSX, Show, createEffect, createResource, createRoot, createSe
 import { Portal } from "solid-js/web";
 import type { Art, BuildRecord } from "../map/pack";
 import { TIER_COSTS, type MarkupNode, type TipIcon, type TipProp, type TipValues, type Tooltips, blockShown, decodeEntities, loadTooltips, parseMarkup, shown, substitute, upgradeLines, upgraded, upgradesTo } from "../match/tooltips";
+import { GAME_TIP_EVENT } from "../ui/ChromeTip";
 import { cx } from "../ui/cx";
 
 /** The pack's tooltips for a replay build (its patch's values); undefined until loaded or
@@ -115,7 +116,7 @@ function Card(p: { prop: TipProp; values: TipValues; tips: Tooltips; spirit?: nu
           <Value prop={p.prop} values={p.values} spirit={p.spirit} scale={p.scale} />
         </div>
         <div class="gt-card-label">{decodeEntities(p.prop.label)}</div>
-        <Show when={factor()}>{(f) => <span class="gt-scale" title="Spirit Power">×{String(Math.round(f() * 100) / 100)}</span>}</Show>
+        <Show when={factor()}>{(f) => <span class="gt-scale" data-tip="Spirit Power" aria-label="Spirit Power">×{String(Math.round(f() * 100) / 100)}</span>}</Show>
       </div>
     </Show>
   );
@@ -439,10 +440,12 @@ function TipFloat(p: { anchor: () => HTMLSpanElement | undefined; hide: () => vo
     p.hide();
   };
   onMount(() => {
+    document.dispatchEvent(new CustomEvent(GAME_TIP_EVENT, { detail: true }));
     window.addEventListener("keydown", key, true);
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("scroll", hide, true);
     onCleanup(() => {
+      document.dispatchEvent(new CustomEvent(GAME_TIP_EVENT, { detail: false }));
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("scroll", hide, true);

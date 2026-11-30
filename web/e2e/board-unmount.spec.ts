@@ -78,7 +78,7 @@ async function joinBoard(p: Page) {
   await expect(p.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
 }
 
-const avatar = (p: Page, name: string) => p.locator(`[data-testid=avatars] [title="${name}"]`);
+const avatar = (p: Page, name: string) => p.locator(`[data-testid=avatars] [data-tip="${name}"]`);
 const clockAt = async (p: Page) => ((await p.getByTestId("match-clock").textContent()) ?? "").split(" / ")[0]!.trim();
 
 /** A board left: the server dropped us (the other person sees it), and nothing of it runs. Its

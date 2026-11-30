@@ -366,7 +366,7 @@ export function TopBar(p: {
                 <button
                   class={cx("tb-pick", heroId() != null && "swap")}
                   data-testid="pick-hero"
-                  title={heroId() != null ? "Change hero" : "Pick hero"}
+                  data-tip={heroId() != null ? "Change hero" : "Pick hero"}
                   aria-label={heroId() != null ? "Change hero" : "Pick hero"}
                   onClick={() => p.onPickHero?.(slot.id)}
                 >
@@ -382,7 +382,7 @@ export function TopBar(p: {
                 data-testid="tb-vision"
                 disabled={!editable()}
                 hidden={!editable() && !dimmed()}
-                title={h.inSight() ? "In vision" : "Not seen"}
+                data-tip={h.inSight() ? "In vision" : "Not seen"}
                 aria-label={h.inSight() ? `${label()}, In vision` : `${label()}, Not seen`}
                 aria-pressed={!h.inSight()}
                 onClick={() => {
@@ -461,7 +461,7 @@ export function TopBar(p: {
       teamKills={teamKills}
       extraCenter={(ctx) => (
         <Show when={retakable() && !ctx.all()}>
-          <button type="button" class={cx("tb-all-builds", "tb-retake", hasBuilds() && "second")} data-testid="retake" onClick={retake} title="Retake">
+          <button type="button" class={cx("tb-all-builds", "tb-retake", hasBuilds() && "second")} data-testid="retake" onClick={retake} data-tip="Retake">
             Retake
           </button>
         </Show>

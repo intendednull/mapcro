@@ -53,7 +53,7 @@ test("each tool's key picks it, in the toolbar's order, with the key on its hove
     await expect(on, key).toHaveAttribute("data-testid", `tool-${tool}`);
     const button = a.getByTestId(`tool-${tool}`);
     await expect(button.locator(".k")).toHaveText(key.toUpperCase());
-    await expect(button).toHaveAttribute("title", `${label} [${key.toUpperCase()}]`);
+    await expect(button).toHaveAttribute("data-tip", `${label} [${key.toUpperCase()}]`);
     await expect(button).toHaveAttribute("aria-keyshortcuts", key.toUpperCase());
   }
   // The old keys pick nothing now: R was Arrow (T was Comment: it adds a scene, below).
@@ -78,7 +78,7 @@ test("C opens and closes the Clear menu; Shift+C clears the scene at once, one u
   const url = await newBoardUrl(server, "clear keys");
   const a = await joinNew(browser, url, "Coach");
   const menu = a.getByTestId("clear-menu");
-  await expect(menu).toHaveAttribute("title", "Clear [C]");
+  await expect(menu).toHaveAttribute("data-tip", "Clear [C]");
   await expect(menu).toHaveAttribute("aria-keyshortcuts", "C Shift+C");
   await place(a);
   // C toggles the menu; Escape closes it too.
@@ -130,7 +130,7 @@ test("T adds a scene after this one, as the + does; not repeated, while typing, 
   const url = await newBoardUrl(server, "split keys");
   const a = await joinNew(browser, url, "Coach");
   const cards = a.getByTestId("scene-card");
-  await expect(a.getByTestId("scene-add")).toHaveAttribute("title", "Add scene [T]");
+  await expect(a.getByTestId("scene-add")).toHaveAttribute("data-tip", "Add scene [T]");
   await a.keyboard.press("t");
   await expect(cards).toHaveCount(2);
   await expect(cards.nth(1)).toHaveAttribute("aria-current", "true");

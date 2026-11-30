@@ -179,10 +179,10 @@ function Card(p: { replay: Replay; art: Art | undefined; now: number; current: b
             )}
           </Show>
           <span class="spacer" />
-          <span class="picker-when" data-testid="picker-when" title={when().title}>
+          <span class="picker-when" data-testid="picker-when" data-tip={when().title}>
             {when().text}
           </span>
-          <span class="picker-len" data-testid="picker-length" title={preview() ? undefined : "Not recorded"}>
+          <span class="picker-len" data-testid="picker-length" data-tip={preview() ? undefined : "Not recorded"}>
             {preview() ? lengthLabel(preview()!.duration_s) : "—"}
           </span>
         </span>
@@ -217,7 +217,7 @@ function TeamRow(p: { team: PreviewTeam; won: boolean; art: Art | undefined }) {
           {([, hero]) => {
             const h = () => p.art?.heroes.get(hero);
             return (
-              <i class="picker-hero" data-testid="picker-hero" data-hero={hero} title={h()?.name}>
+              <i class="picker-hero" data-testid="picker-hero" data-hero={hero} data-tip={h()?.name}>
                 <Show when={h()?.portrait ?? h()?.topbar} fallback={<b>{(h()?.name ?? "?").slice(0, 1)}</b>}>
                   {(src) => <img src={src()} alt={h()?.name ?? ""} draggable={false} />}
                 </Show>
@@ -226,10 +226,10 @@ function TeamRow(p: { team: PreviewTeam; won: boolean; art: Art | undefined }) {
           }}
         </For>
       </span>
-      <span class="picker-kills" data-testid="picker-kills" title="Kills">
+      <span class="picker-kills" data-testid="picker-kills" data-tip="Kills">
         {p.team.kills}
       </span>
-      <span class="picker-souls" data-testid="picker-souls" title="Souls">
+      <span class="picker-souls" data-testid="picker-souls" data-tip="Souls">
         {souls().value}
         <Show when={souls().k}>
           <small>k</small>

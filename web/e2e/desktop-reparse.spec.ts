@@ -131,7 +131,7 @@ test("in the app, a stale upload whose demo is in the folder offers Reparse; one
   await expect(p.getByTestId("match-reparse-text")).toHaveText("Outdated");
   const go = p.getByTestId("match-reparse-go");
   await expect(go).toHaveText("Reparse");
-  await expect(go).toHaveAttribute("title", "Reparse replay");
+  await expect(go).toHaveAttribute("data-tip", "Reparse replay");
   await expect(urn(p)).toHaveCount(0);
   const sent = p.waitForRequest((q) => q.method() === "POST" && q.url().endsWith(`/replays/${MATCH}/timeline`));
   await go.click();

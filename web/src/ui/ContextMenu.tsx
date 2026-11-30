@@ -111,7 +111,7 @@ export function ContextMenu(p: {
                 class={item.swatch ? "ctx-swatch" : undefined}
                 classList={{ on: !!item.checked }}
                 style={item.swatch ? { "--c": item.swatch } : undefined}
-                title={item.swatch ? item.label : undefined}
+                data-tip={item.swatch ? item.label : undefined}
                 aria-label={item.swatch ? item.label : undefined}
                 onClick={() => run(item)}
               >

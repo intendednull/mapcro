@@ -200,7 +200,7 @@ test("1 2 3 pick Hidden King, Archmother and All, each option showing its key; a
   await open(a);
   const pick = a.getByTestId("vision-select");
   const mark = a.getByTestId("vision-mark");
-  await expect(pick).toHaveAttribute("title", "Vision [1 2 3]");
+  await expect(pick).toHaveAttribute("data-tip", "Vision [1 2 3]");
   await expect(pick).toHaveAttribute("aria-keyshortcuts", "1 2 3");
   // #29: the closed list reads "Vision: All [3]"; each option has its key.
   await expect(pick.locator("option:checked")).toHaveText("Vision: All [3]");

@@ -46,7 +46,7 @@ test("the bin takes a board off this device's list, with Undo; a reload keeps it
   await expect(row(page, a).getByTestId("known-title")).toHaveText("Bin me");
   await expect(row(page, b)).toBeVisible();
   // Reachable without hover (touch): the button is there and named.
-  await expect(row(page, a).getByTestId("known-remove")).toHaveAttribute("title", "Remove");
+  await expect(row(page, a).getByTestId("known-remove")).toHaveAttribute("data-tip", "Remove");
 
   await row(page, a).getByTestId("known-remove").click();
   await expect(row(page, a)).toHaveCount(0);

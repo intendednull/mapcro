@@ -128,16 +128,16 @@ test("the scoreboard shows the build's calculated stats from its own patch's tab
   // 6837's table (6839 reads it): (700 + 4 boons · 50) · 1.09 (800 vitality) + 100 + 20 pickup.
   // 6860's would give 1201; the recorded 777 is replaced.
   await expect(c.getByTestId("stat-max-health")).toContainText("1101");
-  await expect(c.getByTestId("stat-max-health")).toHaveAttribute("title", "Max health");
+  await expect(c.getByTestId("stat-max-health")).toHaveAttribute("data-tip", "Max health");
   // 12 (1,600 weapon souls) + 14 + 3 pickup.
   await expect(c.getByTestId("stat-weapon-damage")).toHaveText("29%");
-  await expect(c.getByTestId("stat-weapon-damage")).toHaveAttribute("title", "Weapon damage");
+  await expect(c.getByTestId("stat-weapon-damage")).toHaveAttribute("data-tip", "Weapon damage");
   await expect(c.getByTestId("stat-spirit-power")).toHaveText("5");
-  await expect(c.getByTestId("stat-spirit-power")).toHaveAttribute("title", "Spirit power");
+  await expect(c.getByTestId("stat-spirit-power")).toHaveAttribute("data-tip", "Spirit power");
   await expect(c.getByTestId("stat-bullet-resist")).toHaveText("10%");
-  await expect(c.getByTestId("stat-bullet-resist")).toHaveAttribute("title", "Bullet resist");
+  await expect(c.getByTestId("stat-bullet-resist")).toHaveAttribute("data-tip", "Bullet resist");
   await expect(c.getByTestId("stat-spirit-resist")).toHaveText("0%");
-  await expect(c.getByTestId("stat-spirit-resist")).toHaveAttribute("title", "Spirit resist");
+  await expect(c.getByTestId("stat-spirit-resist")).toHaveAttribute("data-tip", "Spirit resist");
   // Calculated values carry the quiet "≈" (spec §4b rule 5), drawn by CSS so the text stays the number.
   for (const k of ["max-health", "weapon-damage", "spirit-power", "bullet-resist", "spirit-resist"]) await expect(c.getByTestId(`stat-${k}`)).toHaveClass(/\bcalc\b/);
   expect(await c.getByTestId("stat-weapon-damage").evaluate((el) => getComputedStyle(el, "::before").content)).toBe('"≈"');
@@ -147,9 +147,9 @@ test("the scoreboard shows the build's calculated stats from its own patch's tab
   await expect(bar("weapon")).toHaveAttribute("data-fill", "0.140");
   await expect(bar("vitality")).toHaveAttribute("data-fill", "0.070");
   await expect(bar("spirit")).toHaveAttribute("data-fill", "0.000");
-  await expect(bar("weapon")).toHaveAttribute("title", "Weapon invest");
-  await expect(bar("spirit")).toHaveAttribute("title", "Spirit invest");
-  await expect(bar("vitality")).toHaveAttribute("title", "Vitality invest");
+  await expect(bar("weapon")).toHaveAttribute("data-tip", "Weapon invest");
+  await expect(bar("spirit")).toHaveAttribute("data-tip", "Spirit invest");
+  await expect(bar("vitality")).toHaveAttribute("data-tip", "Vitality invest");
   await expect(bar("weapon")).toHaveAttribute("aria-label", "Weapon invest, 1,600");
   const height = await bar("weapon").locator("i").evaluate((el) => (el as HTMLElement).style.height);
   expect(parseFloat(height)).toBeCloseTo(14, 3);
@@ -188,6 +188,6 @@ test("a build no table covers shows — and the recorded max health", async ({ b
   await expect(c.getByTestId("stat-max-health")).not.toHaveClass(/\bcalc\b/);
   for (const k of ["weapon-damage", "spirit-power", "bullet-resist", "spirit-resist"]) {
     await expect(c.getByTestId(`stat-${k}`)).toHaveText("—");
-    await expect(c.getByTestId(`stat-${k}`)).toHaveAttribute("title", "Not recorded");
+    await expect(c.getByTestId(`stat-${k}`)).toHaveAttribute("data-tip", "Not recorded");
   }
 });

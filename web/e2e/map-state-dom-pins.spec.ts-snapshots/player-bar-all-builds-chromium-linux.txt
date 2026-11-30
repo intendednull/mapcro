@@ -1,25 +1,29 @@
-<div class="tb-host pl-topbar all-builds" data-mode="player" data-testid="topbar" style="--u: 0.7px;">
+<div class="tb-host pl-topbar editable all-builds" data-mode="player" data-testid="topbar" style="--u: 0.7px;">
   <div class="tb-bar">
     <div class="tb-team friend amber">
-      <div class="tb-player amber friend build-open" data-alive="true" data-hero="1" data-seen="true" data-slot="Amber-0" title="King 1">
+      <div class="tb-player amber friend build-open" data-alive="true" data-hero="1" data-seen="true" data-slot="Amber-0" data-tip="King 1">
         <button aria-controls="build-Amber-0" aria-expanded="true" aria-label="King 1 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="2500" data-testid="souls"> 2.5
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> K1
-        <button aria-controls="build-Amber-0" aria-expanded="true" aria-label="Inspect King 1" class="tb-focus" data-testid="focus-hero" title="Inspect King 1">
+        <button aria-label="King 1, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Amber-0" aria-expanded="true" aria-label="Inspect King 1" class="tb-focus" data-testid="focus-hero" data-tip="Inspect King 1">
         <div aria-label="King 1 health, 100%" class="tb-health" data-health="100" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 100%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 3
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 3
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="King 1 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="King 1 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Amber-0">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Amber-0">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -36,31 +40,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9000" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9000" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -68,7 +72,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -76,7 +80,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -84,7 +88,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -93,29 +97,33 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player amber friend dead build-open" data-alive="false" data-hero="2" data-seen="true" data-slot="Amber-1" title="King 2">
+      <div class="tb-player amber friend dead build-open" data-alive="false" data-hero="2" data-seen="true" data-slot="Amber-1" data-tip="King 2">
         <button aria-controls="build-Amber-1" aria-expanded="true" aria-label="King 2 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="2800" data-testid="souls"> 2.8
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> K2
-        <button aria-controls="build-Amber-1" aria-expanded="true" aria-label="Inspect King 2" class="tb-focus" data-testid="focus-hero" title="Inspect King 2">
+        <button aria-label="King 2, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Amber-1" aria-expanded="true" aria-label="Inspect King 2" class="tb-focus" data-testid="focus-hero" data-tip="Inspect King 2">
         <span aria-label="King 2 respawn, 5 s" class="tb-respawn" data-respawn="5" data-testid="tb-respawn"> 5
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 4
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 4
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="King 2 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="King 2 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Amber-1">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Amber-1">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -132,31 +140,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9001" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9001" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -164,7 +172,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -172,7 +180,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -180,7 +188,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -189,32 +197,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player amber friend build-open" data-alive="true" data-hero="3" data-seen="true" data-slot="Amber-2" title="King 3">
+      <div class="tb-player amber friend build-open" data-alive="true" data-hero="3" data-seen="true" data-slot="Amber-2" data-tip="King 3">
         <button aria-controls="build-Amber-2" aria-expanded="true" aria-label="King 3 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="3100" data-testid="souls"> 3.1
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> K3
-        <button aria-controls="build-Amber-2" aria-expanded="true" aria-label="Inspect King 3" class="tb-focus" data-testid="focus-hero" title="Inspect King 3">
+        <button aria-label="King 3, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Amber-2" aria-expanded="true" aria-label="Inspect King 3" class="tb-focus" data-testid="focus-hero" data-tip="Inspect King 3">
         <div aria-label="King 3 health, 76%" class="tb-health" data-health="76" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 76%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 5
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 5
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="King 3 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="King 3 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Amber-2">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Amber-2">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -231,31 +243,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9002" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9002" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -263,7 +275,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -271,7 +283,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -279,7 +291,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -288,32 +300,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player amber friend build-open" data-alive="true" data-hero="4" data-seen="true" data-slot="Amber-3" title="King 4">
+      <div class="tb-player amber friend build-open" data-alive="true" data-hero="4" data-seen="true" data-slot="Amber-3" data-tip="King 4">
         <button aria-controls="build-Amber-3" aria-expanded="true" aria-label="King 4 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="3400" data-testid="souls"> 3.4
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> K4
-        <button aria-controls="build-Amber-3" aria-expanded="true" aria-label="Inspect King 4" class="tb-focus" data-testid="focus-hero" title="Inspect King 4">
+        <button aria-label="King 4, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Amber-3" aria-expanded="true" aria-label="Inspect King 4" class="tb-focus" data-testid="focus-hero" data-tip="Inspect King 4">
         <div aria-label="King 4 health, 64%" class="tb-health" data-health="64" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 64%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 6
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 6
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="King 4 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="King 4 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Amber-3">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Amber-3">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -330,31 +346,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9003" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9003" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -362,7 +378,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -370,7 +386,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -378,7 +394,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -387,32 +403,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player amber friend build-open" data-alive="true" data-hero="5" data-seen="true" data-slot="Amber-4" title="King 5">
+      <div class="tb-player amber friend build-open" data-alive="true" data-hero="5" data-seen="true" data-slot="Amber-4" data-tip="King 5">
         <button aria-controls="build-Amber-4" aria-expanded="true" aria-label="King 5 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="3700" data-testid="souls"> 3.7
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> K5
-        <button aria-controls="build-Amber-4" aria-expanded="true" aria-label="Inspect King 5" class="tb-focus" data-testid="focus-hero" title="Inspect King 5">
+        <button aria-label="King 5, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Amber-4" aria-expanded="true" aria-label="Inspect King 5" class="tb-focus" data-testid="focus-hero" data-tip="Inspect King 5">
         <div aria-label="King 5 health, 52%" class="tb-health" data-health="52" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 52%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 7
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 7
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="King 5 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="King 5 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Amber-4">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Amber-4">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -429,31 +449,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9004" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9004" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -461,7 +481,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -469,7 +489,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -477,7 +497,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -486,32 +506,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player amber friend build-open" data-alive="true" data-hero="6" data-seen="true" data-slot="Amber-5" title="King 6">
+      <div class="tb-player amber friend build-open" data-alive="true" data-hero="6" data-seen="true" data-slot="Amber-5" data-tip="King 6">
         <button aria-controls="build-Amber-5" aria-expanded="true" aria-label="King 6 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="4000" data-testid="souls"> 4.0
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> K6
-        <button aria-controls="build-Amber-5" aria-expanded="true" aria-label="Inspect King 6" class="tb-focus" data-testid="focus-hero" title="Inspect King 6">
+        <button aria-label="King 6, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Amber-5" aria-expanded="true" aria-label="Inspect King 6" class="tb-focus" data-testid="focus-hero" data-tip="Inspect King 6">
         <div aria-label="King 6 health, 40%" class="tb-health" data-health="40" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 40%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 8
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 8
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="King 6 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="King 6 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Amber-5">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Amber-5">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -528,31 +552,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9005" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9005" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -560,7 +584,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -568,7 +592,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -576,7 +600,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -585,33 +609,37 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
     <div class="tb-team enemy sapphire">
-      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="1" data-seen="true" data-slot="Sapphire-0" title="Archmother 1">
+      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="1" data-seen="true" data-slot="Sapphire-0" data-tip="Archmother 1">
         <button aria-controls="build-Sapphire-0" aria-expanded="true" aria-label="Archmother 1 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="2500" data-testid="souls"> 2.5
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> A1
-        <button aria-controls="build-Sapphire-0" aria-expanded="true" aria-label="Inspect Archmother 1" class="tb-focus" data-testid="focus-hero" title="Inspect Archmother 1">
+        <button aria-label="Archmother 1, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Sapphire-0" aria-expanded="true" aria-label="Inspect Archmother 1" class="tb-focus" data-testid="focus-hero" data-tip="Inspect Archmother 1">
         <div aria-label="Archmother 1 health, 100%" class="tb-health" data-health="100" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 100%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 3
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 3
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="Archmother 1 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="Archmother 1 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Sapphire-0">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Sapphire-0">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -628,31 +656,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9000" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9000" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -660,7 +688,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -668,7 +696,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -676,7 +704,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -685,32 +713,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="2" data-seen="true" data-slot="Sapphire-1" title="Archmother 2">
+      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="2" data-seen="true" data-slot="Sapphire-1" data-tip="Archmother 2">
         <button aria-controls="build-Sapphire-1" aria-expanded="true" aria-label="Archmother 2 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="2800" data-testid="souls"> 2.8
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> A2
-        <button aria-controls="build-Sapphire-1" aria-expanded="true" aria-label="Inspect Archmother 2" class="tb-focus" data-testid="focus-hero" title="Inspect Archmother 2">
+        <button aria-label="Archmother 2, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Sapphire-1" aria-expanded="true" aria-label="Inspect Archmother 2" class="tb-focus" data-testid="focus-hero" data-tip="Inspect Archmother 2">
         <div aria-label="Archmother 2 health, 88%" class="tb-health" data-health="88" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 88%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 4
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 4
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="Archmother 2 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="Archmother 2 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Sapphire-1">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Sapphire-1">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -727,31 +759,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9001" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9001" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -759,7 +791,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -767,7 +799,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -775,7 +807,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -784,32 +816,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="3" data-seen="true" data-slot="Sapphire-2" title="Archmother 3">
+      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="3" data-seen="true" data-slot="Sapphire-2" data-tip="Archmother 3">
         <button aria-controls="build-Sapphire-2" aria-expanded="true" aria-label="Archmother 3 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="3100" data-testid="souls"> 3.1
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> A3
-        <button aria-controls="build-Sapphire-2" aria-expanded="true" aria-label="Inspect Archmother 3" class="tb-focus" data-testid="focus-hero" title="Inspect Archmother 3">
+        <button aria-label="Archmother 3, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Sapphire-2" aria-expanded="true" aria-label="Inspect Archmother 3" class="tb-focus" data-testid="focus-hero" data-tip="Inspect Archmother 3">
         <div aria-label="Archmother 3 health, 76%" class="tb-health" data-health="76" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 76%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 5
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 5
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="Archmother 3 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="Archmother 3 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Sapphire-2">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Sapphire-2">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -826,31 +862,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9002" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9002" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -858,7 +894,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -866,7 +902,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -874,7 +910,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -883,32 +919,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="4" data-seen="true" data-slot="Sapphire-3" title="Archmother 4">
+      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="4" data-seen="true" data-slot="Sapphire-3" data-tip="Archmother 4">
         <button aria-controls="build-Sapphire-3" aria-expanded="true" aria-label="Archmother 4 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="3400" data-testid="souls"> 3.4
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> A4
-        <button aria-controls="build-Sapphire-3" aria-expanded="true" aria-label="Inspect Archmother 4" class="tb-focus" data-testid="focus-hero" title="Inspect Archmother 4">
+        <button aria-label="Archmother 4, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Sapphire-3" aria-expanded="true" aria-label="Inspect Archmother 4" class="tb-focus" data-testid="focus-hero" data-tip="Inspect Archmother 4">
         <div aria-label="Archmother 4 health, 64%" class="tb-health" data-health="64" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 64%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 6
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 6
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="Archmother 4 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="Archmother 4 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Sapphire-3">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Sapphire-3">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -925,31 +965,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9003" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9003" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -957,7 +997,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -965,7 +1005,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -973,7 +1013,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -982,32 +1022,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="5" data-seen="true" data-slot="Sapphire-4" title="Archmother 5">
+      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="5" data-seen="true" data-slot="Sapphire-4" data-tip="Archmother 5">
         <button aria-controls="build-Sapphire-4" aria-expanded="true" aria-label="Archmother 5 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="3700" data-testid="souls"> 3.7
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> A5
-        <button aria-controls="build-Sapphire-4" aria-expanded="true" aria-label="Inspect Archmother 5" class="tb-focus" data-testid="focus-hero" title="Inspect Archmother 5">
+        <button aria-label="Archmother 5, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Sapphire-4" aria-expanded="true" aria-label="Inspect Archmother 5" class="tb-focus" data-testid="focus-hero" data-tip="Inspect Archmother 5">
         <div aria-label="Archmother 5 health, 52%" class="tb-health" data-health="52" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 52%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 7
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 7
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="Archmother 5 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="Archmother 5 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Sapphire-4">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Sapphire-4">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -1024,31 +1068,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9004" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9004" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -1056,7 +1100,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -1064,7 +1108,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -1072,7 +1116,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -1081,32 +1125,36 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
-      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="6" data-seen="true" data-slot="Sapphire-5" title="Archmother 6">
+      <div class="tb-player sapphire enemy build-open" data-alive="true" data-hero="6" data-seen="true" data-slot="Sapphire-5" data-tip="Archmother 6">
         <button aria-controls="build-Sapphire-5" aria-expanded="true" aria-label="Archmother 6 build" class="tb-souls tb-build-trigger" data-testid="souls-banner" type="button">
           <span class="tb-souls-value" data-souls="4000" data-testid="souls"> 4.0
             <span class="demote"> k
         <div class="tb-badge">
           <i class="tb-disc"> A6
-        <button aria-controls="build-Sapphire-5" aria-expanded="true" aria-label="Inspect Archmother 6" class="tb-focus" data-testid="focus-hero" title="Inspect Archmother 6">
+        <button aria-label="Archmother 6, Not seen" aria-pressed="true" class="tb-vis off" data-testid="tb-vision" data-tip="Not seen" type="button">
+          <svg aria-hidden="true" viewBox="-8 -8 16 16">
+            <path d="M-6 0s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z">
+            <path d="M-6 6L6 -6">
+        <button aria-controls="build-Sapphire-5" aria-expanded="true" aria-label="Inspect Archmother 6" class="tb-focus" data-testid="focus-hero" data-tip="Inspect Archmother 6">
         <div aria-label="Archmother 6 health, 40%" class="tb-health" data-health="40" data-testid="tb-health">
           <i class="tb-health-back">
           <i class="tb-health-fill" style="height: 40%;">
           <i class="tb-health-border">
-        <span class="tb-level" data-testid="tb-level" title="Hero level"> 8
+        <span class="tb-level" data-testid="tb-level" data-tip="Hero level"> 8
         <span class="gt-anchor" data-testid="ult-hover">
-          <div aria-label="Archmother 6 ult cooldown" class="tb-ult ready" data-testid="ult" data-ult="0" style="" title="Ult ready">
+          <div aria-label="Archmother 6 ult cooldown" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="tb-ult ready" data-testid="ult" data-tip="Ult ready" data-ult="0" role="slider" style="">
             <i class="tb-ult-bg">
             <i class="tb-ult-icon">
             <i class="tb-ult-sweep">
             <i class="tb-ult-fb">
-        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" id="build-Sapphire-5">
+        <section aria-label="Hero build" class="tb-build-column" data-testid="hero-build" data-tip="" id="build-Sapphire-5">
           <div class="tb-build-hero"> Hero
           <div aria-label="Kills, deaths, assists" class="tb-build-kda">
             <span class="gt-anchor" data-testid="kda-kills">
@@ -1123,31 +1171,31 @@
                 <b> —
           <div class="tb-build-investment">
             <span class="gt-anchor">
-              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" role="img" title="Weapon invest">
+              <span aria-label="Weapon invest, 0" class="weapon" data-fill="0" data-testid="invest-weapon" data-tip="Weapon invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" role="img" title="Spirit invest">
+              <span aria-label="Spirit invest, 0" class="spirit" data-fill="0" data-testid="invest-spirit" data-tip="Spirit invest" role="img">
                 <i style="height: 0%;">
             <span class="gt-anchor">
-              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" role="img" title="Vitality invest">
+              <span aria-label="Vitality invest, 0" class="vitality" data-fill="0" data-testid="invest-vitality" data-tip="Vitality invest" role="img">
                 <i style="height: 0%;">
           <div class="tb-build-vitals" data-testid="build-stats">
             <span class="gt-anchor">
-              <div data-testid="stat-max-health" title="Not recorded">
+              <div data-testid="stat-max-health" data-tip="Not recorded">
                 <span aria-hidden="true"> ♥
                 <span class="tb-stat-v"> —
               <div class="tb-build-resists">
                 <span aria-hidden="true"> ⛨
-                <b data-testid="stat-bullet-resist" title="Not recorded"> —
-                <b class="spirit" data-testid="stat-spirit-resist" title="Not recorded"> —
+                <b data-testid="stat-bullet-resist" data-tip="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-resist" data-tip="Not recorded"> —
             <div class="tb-build-power">
               <span class="gt-anchor">
-                <b class="weapon" data-testid="stat-weapon-damage" title="Not recorded"> —
+                <b class="weapon" data-testid="stat-weapon-damage" data-tip="Not recorded"> —
               <span class="gt-anchor">
-                <b class="spirit" data-testid="stat-spirit-power" title="Not recorded"> —
+                <b class="spirit" data-testid="stat-spirit-power" data-tip="Not recorded"> —
           <div aria-label="Abilities" class="tb-build-abilities">
             <span class="gt-anchor">
-              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9005" data-level="2" role="img" title="Ability 1">
+              <div aria-label="Ability 1, Tier 1" class="tb-build-ability" data-ability-id="9005" data-level="2" data-tip="Ability 1" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i class="on">
                   <i>
@@ -1155,7 +1203,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 1
             <span class="gt-anchor">
-              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 2">
+              <div aria-label="Ability 2, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 2" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -1163,7 +1211,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 2
             <span class="gt-anchor">
-              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 3">
+              <div aria-label="Ability 3, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 3" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -1171,7 +1219,7 @@
                 <div class="tb-build-circle">
                   <span class="tb-build-fallback"> 3
             <span class="gt-anchor">
-              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" role="img" title="Ability 4">
+              <div aria-label="Ability 4, Not recorded" class="tb-build-ability" data-level="unknown" data-tip="Ability 4" role="img">
                 <div aria-hidden="true" class="tb-build-levels">
                   <i>
                   <i>
@@ -1180,17 +1228,17 @@
                   <span class="tb-build-fallback"> 4
           <div aria-label="Equipped items" class="tb-build-items">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="715762406" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
             <span class="gt-anchor">
-              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" role="img" title="Unknown item">
+              <div aria-label="Unknown item" class="tb-build-item" data-item-id="1009965641" data-tip="Unknown item" role="img">
                 <span class="tb-build-fallback"> ?
                 <span aria-hidden="true" class="tb-build-tier">
     <div class="tb-center">
       <div class="tb-clock">
         <span class="tb-clock-label" data-testid="tb-clock"> 0:25
-      <button aria-expanded="true" class="tb-all-builds" title="All builds" type="button"> ▴ All builds
+      <button aria-expanded="true" class="tb-all-builds" data-tip="All builds" type="button"> ▴ All builds
         <kbd> Hold Tab
       <div class="tb-build-team-kills">
         <b> —
