@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { initSync, presenceFrameOk } from "../src/wasm/mapcro_wasm.js";
 import { VIEW_STATE } from "../src/gen/viewState";
 import { PLACE_SCALE, type HeroPanelOpen, heroPanelsFromWire, heroPanelsToWire, placeFromWire, placeToWire } from "../src/player/layers";
-import { BESIDE_GAP, type Pane, beside, cascade, clampSpot, opening, paneOf, placeOf, spotOf } from "../src/player/panelPlace";
+import { BESIDE_GAP, PANE_CONTROL_SELECTOR, type Pane, beside, cascade, clampSpot, opening, paneControls, paneOf, placeOf, spotOf } from "../src/player/panelPlace";
 import { createViewState, type Values, VIEW_KEYS } from "../src/player/viewstate";
 
 initSync({ module: readFileSync(join(resolve(__dirname, "../.."), "web/src/wasm/mapcro_wasm_bg.wasm")) });
@@ -146,6 +146,44 @@ describe("the pane's own controls", () => {
     expect(got).toEqual({ w: 500, h: 400, top: 82 - 50 + 4, bottom: 450 - 410 + 4 });
     expect(paneOf(paneEl, [])).toEqual({ w: 500, h: 400, top: 0, bottom: 0 });
   });
+  it("picks up [data-pane-control] alongside .map-controls > * and deduplicates shared elements (TD-37)", () => {
+    const topBar = rect(110, 56, 180, 24);
+    const sharedCtrl = rect(110, 412, 160, 26); // matches both .map-controls > * and [data-pane-control]
+    const extraBottom = rect(300, 396, 120, 44); // only carries [data-pane-control], taller than sharedCtrl
+    const offPane = rect(700, 60, 80, 30);
+    const parent = {
+      querySelectorAll(sel: string) {
+        if (sel === PANE_CONTROL_SELECTOR) return [sharedCtrl, topBar, sharedCtrl, extraBottom, offPane];
+        if (sel === "[data-pane-control]") return [sharedCtrl, extraBottom, offPane];
+        if (sel === ".map-controls > *") return [topBar, sharedCtrl];
+        return [];
+      },
+    };
+    const paneEl = {
+      getBoundingClientRect: () => ({ left: 100, top: 50, width: 500, height: 400, right: 600, bottom: 450 }),
+      parentElement: parent,
+    } as unknown as HTMLElement;
+
+    // paneControls deduplicates an element matching both selectors.
+    expect(paneControls(paneEl)).toEqual([sharedCtrl, topBar, extraBottom, offPane]);
+
+    // Omitting explicit controls discovers both .map-controls > * and [data-pane-control].
+    expect(paneOf(paneEl)).toEqual({
+      w: 500,
+      h: 400,
+      top: 56 + 24 - 50 + 4,
+      bottom: 450 - 396 + 4,
+    });
+
+    // Even when a caller passes only .map-controls > * (as Board.tsx does), [data-pane-control]
+    // controls in the pane container are still cleared and deduplicated.
+    expect(paneOf(paneEl, [topBar, sharedCtrl])).toEqual({
+      w: 500,
+      h: 400,
+      top: 56 + 24 - 50 + 4,
+      bottom: 450 - 396 + 4,
+    });
+  });
 });
 
 describe("the store's hero panels", () => {
@@ -198,14 +236,15 @@ describe("panels as presence carries them", () => {
       "recap.skull.place": { x: 10_000, y: 10_000, right: true, bottom: true },
       "heroes.panels": ["amber", "sapphire"].flatMap((team) => [0, 1, 2, 3, 4, 5].map((n) => ({ slot: `${team}-${n}`, at: { x: 10_000, y: 10_000, right: true, bottom: true } }))),
     } as Values);
-    const playback = { player: true, match_id: 999_999_999_999, t: 86_400, playing: true, speed: 16, ...(s.wire("playback").playback as { hero_panels: unknown[] }) };
+    const pbWire = s.wire("playback").playback!;
+    const playback = { player: true, match_id: 999_999_999_999, t: 86_400, playing: true, speed: 16, ...pbWire };
     expect(playback.hero_panels).toHaveLength(MAX);
     const frame = (pb: object) => JSON.stringify({ t: "presence", state: { name: "n", color: 1, cursor: null, laser: [], laser_starts: [], drag: null, drag_group: [], picked: [], focus: null, following: null, ink: null, ping: null, laser_color: null, scene: null, floor: "surface", view: null, hover: null, layers: 127, playback: pb } });
     expect(presenceFrameOk(frame(playback))).toBe(true);
     // One past the cap, the same hero twice, a slot or a place past the bounds (a newer
     // client's): the presence is still taken, those entries dropped or clipped (wire.rs
     // `lenient_panels`, which its tests pin). What isn't a list is left out.
-    const panels = playback.hero_panels;
+    const panels = playback.hero_panels!;
     expect(presenceFrameOk(frame({ ...playback, hero_panels: [...panels, { team: "Amber", slot: 6 }] }))).toBe(true);
     expect(presenceFrameOk(frame({ ...playback, hero_panels: [panels[0], panels[0], { team: "Amber", slot: 16 }] }))).toBe(true);
     expect(presenceFrameOk(frame({ ...playback, skull_place: { x: 10_001, y: 0 }, hero_panels: [{ team: "Amber", slot: 1, at: { x: 0, y: 20_000 } }] }))).toBe(true);
