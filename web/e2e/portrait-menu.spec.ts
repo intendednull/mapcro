@@ -39,13 +39,13 @@ test("right-click a portrait: kill, revive and vision, seen by another editor; t
   // With no hero yet the last item picks one, and the menu can show it on the map (the portrait
   // is the picker then); with one, it changes it.
   await openMenu(a, "Amber-1");
-  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Show on the map", "Rename…", "Pick hero…"]);
+  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Track hero", "Show on the map", "Rename…", "Pick hero…"]);
   await a.keyboard.press("Escape");
   await pickHero(a, "Amber-1", "Testhero A");
   await pickHero(a, "Amber-3", "Testhero B");
   await expect(portrait(a, "Amber-1").getByTestId("focus-hero")).toHaveCount(1);
   await openMenu(a, "Amber-1");
-  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Rename…", "Change hero…"]);
+  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Track hero", "Rename…", "Change hero…"]);
   // At the pointer (the column's middle), inside the window.
   const pb = (await portrait(a, "Amber-1").boundingBox())!;
   const mb = (await menu(a).boundingBox())!;
@@ -102,8 +102,8 @@ test("the menu by keyboard: focus on the first item, arrows move and wrap, Enter
   expect(await focused()).toBe("hero-menu-life");
   await a.keyboard.press("ArrowDown");
   expect(await focused()).toBe("hero-menu-vision");
-  // Show on the map, Rename…, Pick hero…, then past the last: back to the first.
-  for (let i = 0; i < 4; i++) await a.keyboard.press("ArrowDown");
+  // Track hero, Show on the map, Rename…, Pick hero…, then past the last: back to the first.
+  for (let i = 0; i < 5; i++) await a.keyboard.press("ArrowDown");
   expect(await focused()).toBe("hero-menu-life");
   await a.keyboard.press("ArrowUp"); // before the first: the last
   expect(await focused()).toBe("hero-menu-hero");
@@ -171,7 +171,7 @@ test("right-click a hero's token: the portrait's menu, kill and revive, vision; 
   const at = await centre("Amber-1");
   await tok(a, "Amber-1").click({ button: "right" });
   await expect(menu(a)).toBeVisible();
-  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Rename…", "Change hero…"]);
+  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Track hero", "Rename…", "Change hero…"]);
   const mb = (await menu(a).boundingBox())!;
   expect(Math.abs(mb.x - at.x)).toBeLessThan(4);
   expect(Math.abs(mb.y - at.y)).toBeLessThan(4);
@@ -191,7 +191,7 @@ test("right-click a hero's token: the portrait's menu, kill and revive, vision; 
 
   // Vision, from a hero with none picked, and back.
   await tok(a, "Sapphire-2").click({ button: "right" });
-  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Show on the map", "Rename…", "Pick hero…"]);
+  await expect(menu(a).getByRole("menuitem")).toHaveText(["Kill", "Mark not seen", "Track hero", "Show on the map", "Rename…", "Pick hero…"]);
   await menu(a).getByRole("menuitem", { name: "Mark not seen" }).click();
   await expect(tok(b, "Sapphire-2")).toHaveAttribute("data-visible", "false");
   await tok(a, "Sapphire-2").click({ button: "right" });

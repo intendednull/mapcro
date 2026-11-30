@@ -228,15 +228,8 @@
   @container dock (width < 880px) {
     .board-app .dock .pl-transport > .pl-keys { margin-bottom: 6px; }
   }
-  /* Wide enough for the source, the keys and the clock on one row at these sizes. */
-  @container dock (800px <= width < 880px) {
-    .board-app .dock > .pl-bar:has(> .pl-transport) {
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-      grid-template-areas: "scene scene scene" "up up up" "note note note" "lane lane lane" "src keys tail";
-    }
-    .board-app .dock .pl-transport > .pl-keys { margin-bottom: 0; }
-  }
-  @container dock (720px <= width < 800px) {
+  /* Wide enough for the source, the keys and the clock on one row when Reset isn't shown. */
+  @container dock (720px <= width < 880px) {
     .board-app .dock > .pl-bar:has(> .pl-transport):not(:has(> .pl-transport > .pl-tail > .pl-save-group > [data-testid=match-reset])) {
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       grid-template-areas: "scene scene scene" "up up up" "note note note" "lane lane lane" "src keys tail";
