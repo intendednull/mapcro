@@ -54,7 +54,7 @@ app's cache folder and deletes it afterwards.
 
 ## IPC allow-list
 
-The page reaches the native side only through these eight commands. `capabilities/site.json`
+The page reaches the native side only through these ten commands. `capabilities/site.json`
 grants them to `https://mapcro.dmgdeadlock.com/*` only, in the `main` window. No plugin command
 is granted to the page; the folder chooser and the Save as dialog (`tauri-plugin-dialog`) and the
 updater are driven from Rust.
@@ -64,9 +64,11 @@ updater are driven from Rust.
 | `replays_list` | nothing | `[{id, lastModified, size}]`, newest first |
 | `replay_read` | `id` (match id, digits) | the `.dem` bytes (fallback upload, ≤ 1 GiB) |
 | `replay_preview` | `id` | the card's preview read from the demo (`{match_id, start_time, duration_s, game_mode, winner, teams, build}`), or a reason code (`corrupt`, `parse_failed`, …) |
-| `replay_timeline` | `id` | the timeline JSON, gzipped, or a reason code (`old_map`, `brawl`, …) |
+| `replay_timeline` | `id`, optional `parseId` / `parse_id` (`[A-Za-z0-9_-]{1,64}`) | the timeline JSON, gzipped, or a reason code (`old_map`, `brawl`, `cancelled`, …) |
+| `replay_cancel` | `parseId` / `parse_id` | kills the matching parse child immediately; `true` if running, `false` if not yet started (pre-cancelled) or already done |
 | `replays_choose_folder` | nothing | `chosen` or `cancelled` (the system's folder chooser; the path stays in the app) |
-| `app_update` | nothing | the newer version the update feed offers and how the page offers it, `{version, kind}` (`install` or `link`), or `null` (up to date, a .deb, updates off). It asks the feed once per run and never downloads (Updates, below) |
+| `parser_info` | nothing | `{parser_format}` (`mapcro_replay::timeline::FORMAT` embedded in this app) |
+| `app_update` | nothing | the newer version the update feed offers and how the page offers it, `{version, kind, parser_format}` (`install` or `link`), or `null` (up to date, a .deb, updates off). It asks the feed once per run and never downloads (Updates, below) |
 | `app_update_install` | `version` (the one `app_update` gave) | downloads, verifies and installs it, then restarts the app; any other version is `no_update`, a second call while one runs `busy`, a failure `failed`. Only where `app_update` offered `install` |
 | `board_file_save` | `name` (the suggested file name), `contents` (the board's text, ≤ 8 MiB) | the system's Save as dialog, the name pre-filled and a `.mapcro.json` filter; writes the text where the user chose and gives `saved` or `cancelled`; `failed`, or `too_large` over the cap (before any dialog). The page passes no path (feedback #47) |
 
@@ -112,7 +114,7 @@ unhandled new-window request. The opener stays the app's: no opener command is g
 page.
 
 **A debug build only** takes `MAPCRO_URL` (for example `http://127.0.0.1:5173/`, `just dev`) and
-grants the same eight commands to that origin at run time (`dev_capability`). A release build
+grants the same ten commands to that origin at run time (`dev_capability`). A release build
 ignores the variable, as it does `MAPCRO_UPDATE_FEED` (the update feed's URL instead of the
 configured one: the smoke test's local `latest.json`).
 

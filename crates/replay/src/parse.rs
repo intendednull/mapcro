@@ -365,12 +365,15 @@ impl ObjTracker {
 pub type Failure = &'static str;
 
 /// The demo's content build and server start tick, from its header alone (cheap: read before
-/// the full parse).
-#[cfg(feature = "mmap")]
+/// the full parse, streamed without mapping the file).
 pub fn header(path: &Path) -> Result<(u32, i32), Failure> {
-    let parser = boon::Parser::from_file(path).map_err(|_| reason::NOT_A_REPLAY)?;
-    parser.verify().map_err(|_| reason::NOT_A_REPLAY)?;
-    checked(parser.file_header().map_err(|_| reason::NOT_A_REPLAY)?)
+    let mut f = std::fs::File::open(path).map_err(|_| reason::NOT_A_REPLAY)?;
+    header_reader(&mut f)
+}
+
+/// [`header`] from any [`std::io::Read`], reading only the 16-byte header and `DEM_FileHeader`.
+pub fn header_reader(r: &mut impl std::io::Read) -> Result<(u32, i32), Failure> {
+    peek_header(r).map(|(h, _)| h)
 }
 
 /// A Deadlock demo's content build and server start tick from its `DEM_FileHeader`.
@@ -460,27 +463,35 @@ pub fn observe_stream<R: std::io::Read>(
 /// The header checks on a stream's first command (`DEM_FileHeader`), before its signon is
 /// parsed, as [`header`] does for a file. Returns the bytes it read, to be read again.
 fn peek_header(r: &mut impl std::io::Read) -> Result<((u32, i32), Vec<u8>), Failure> {
-    use crate::preview::{cmd, header};
-    // The file header (16 bytes) and the longest command header (three 5-byte varints).
-    let mut read = vec![0; 16 + 15];
-    r.read_exact(&mut read).map_err(|_| reason::NOT_A_REPLAY)?;
+    use crate::preview::{MAX_HEADER_BYTES, cmd, decompress_capped, header};
+    // The file header (16 bytes) and up to the longest command header (three 5-byte varints).
+    let mut read = Vec::with_capacity(16 + 15);
+    r.take(16 + 15)
+        .read_to_end(&mut read)
+        .map_err(|_| reason::NOT_A_REPLAY)?;
+    if read.len() < 16 {
+        return Err(reason::NOT_A_REPLAY);
+    }
     let h = header(&read[16..])
         .filter(|h| {
-            read[..8] == *crate::DEM_MAGIC && h.cmd == cmd::FILE_HEADER && h.size <= 1 << 20
+            read[..8] == *crate::DEM_MAGIC
+                && h.cmd == cmd::FILE_HEADER
+                && h.size <= MAX_HEADER_BYTES as u32
         })
         .ok_or(reason::NOT_A_REPLAY)?;
-    let body = 16 + h.len..16 + h.len + h.size as usize;
-    if read.len() < body.end {
+    let start = 16usize.checked_add(h.len).ok_or(reason::NOT_A_REPLAY)?;
+    let end = start
+        .checked_add(h.size as usize)
+        .ok_or(reason::NOT_A_REPLAY)?;
+    if read.len() < end {
         let have = read.len();
-        read.resize(body.end, 0);
+        read.resize(end, 0);
         r.read_exact(&mut read[have..])
             .map_err(|_| reason::NOT_A_REPLAY)?;
     }
-    let raw = &read[body];
+    let raw = read.get(start..end).ok_or(reason::NOT_A_REPLAY)?;
     let raw = if h.compressed {
-        snap::raw::Decoder::new()
-            .decompress_vec(raw)
-            .map_err(|_| reason::NOT_A_REPLAY)?
+        decompress_capped(raw, MAX_HEADER_BYTES).ok_or(reason::NOT_A_REPLAY)?
     } else {
         raw.to_vec()
     };
@@ -1865,5 +1876,50 @@ mod tests {
         assert_eq!((r.raw[2].partner, r.raw[2].link_s), (Some(0), Some(12.0)));
         r.close_open(50.0);
         assert!(r.active.is_empty());
+    }
+
+    #[test]
+    fn header_reader_rejects_snappy_bomb_and_oversize_varints() {
+        fn push_varint(mut v: u32, out: &mut Vec<u8>) {
+            loop {
+                let b = (v & 0x7f) as u8;
+                v >>= 7;
+                if v == 0 {
+                    out.push(b);
+                    return;
+                }
+                out.push(b | 0x80);
+            }
+        }
+
+        // 5-byte Snappy bomb declaring `u32::MAX` (~4 GiB) uncompressed bytes.
+        const BOMB: [u8; 5] = [0xff, 0xff, 0xff, 0xff, 0x0f];
+        assert_eq!(snap::raw::decompress_len(&BOMB), Ok(u32::MAX as usize));
+
+        let mut demo = Vec::from(crate::DEM_MAGIC);
+        demo.extend_from_slice(&[0u8; 8]);
+        push_varint(
+            crate::preview::cmd::FILE_HEADER | crate::preview::cmd::COMPRESSED,
+            &mut demo,
+        );
+        push_varint(0, &mut demo);
+        push_varint(BOMB.len() as u32, &mut demo);
+        demo.extend_from_slice(&BOMB);
+        assert_eq!(
+            header_reader(&mut std::io::Cursor::new(demo)),
+            Err(reason::NOT_A_REPLAY)
+        );
+
+        for bad_size in [u32::MAX, u32::MAX - 7] {
+            let mut d = Vec::from(crate::DEM_MAGIC);
+            d.extend_from_slice(&[0u8; 8]);
+            push_varint(crate::preview::cmd::FILE_HEADER, &mut d);
+            push_varint(0, &mut d);
+            push_varint(bad_size, &mut d);
+            assert_eq!(
+                header_reader(&mut std::io::Cursor::new(d)),
+                Err(reason::NOT_A_REPLAY)
+            );
+        }
     }
 }

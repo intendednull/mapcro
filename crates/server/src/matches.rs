@@ -1331,31 +1331,9 @@ async fn summary(
 
 // ---- the replay picker's preview card (spec §6a, "Previews") ----
 
-/// A match at a glance, for the Windows app's replay picker: who played (heroes by slot), the
-/// score and the winner. Derived from the summary timeline, so it carries no names and no ids.
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
-pub struct Preview {
-    pub match_id: u64,
-    pub start_time: u64,
-    pub duration_s: u32,
-    /// `ECitadelGameMode` (1 standard).
-    pub game_mode: i64,
-    /// "amber" or "sapphire"; `null` when the summary doesn't say.
-    pub winner: Option<String>,
-    /// Amber, then Sapphire.
-    pub teams: Vec<PreviewTeam>,
-}
-
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
-pub struct PreviewTeam {
-    pub team: String,
-    /// `[slot, hero_id]`, in slot order.
-    pub heroes: Vec<[u32; 2]>,
-    /// The players' scoreboard kills summed; without them, the other team's deaths.
-    pub kills: u32,
-    /// The players' last souls samples (net worth) summed.
-    pub souls: u32,
-}
+/// Shared preview card shape (`mapcro_replay::preview`): who played (heroes by slot), the score
+/// and the winner. Derived from the summary timeline, so it carries no names, no ids and no build.
+pub use mapcro_replay::preview::{Preview, PreviewTeam};
 
 /// The preview of a summary timeline.
 pub fn preview_of(t: &Timeline) -> Preview {
@@ -1390,6 +1368,7 @@ pub fn preview_of(t: &Timeline) -> Preview {
         game_mode: t.game_mode.unwrap_or(mapcro_replay::STANDARD_GAME_MODE),
         winner: t.winner.clone(),
         teams,
+        build: None,
     }
 }
 
@@ -1663,5 +1642,66 @@ mod tests {
         assert!(p.join("200.preview.json").exists(), "newer preview kept");
         assert!(p.join("999.refused").exists(), "refused marker preserved");
         assert!(p.join(".inflight.tmp").exists(), "hidden tmp preserved");
+    }
+
+    #[test]
+    fn preview_of_shares_replay_shape_and_omits_absent_build() {
+        let mut t: Timeline = serde_json::from_value(serde_json::json!({
+            "format": 1,
+            "source": "summary",
+            "match_id": 129_738_985_u64,
+            "start_time": 1_700_000_000_u64,
+            "duration_s": 2640,
+            "winner": "amber",
+            "game_mode": 1,
+            "team_kills": [39, 35],
+            "players": [
+                {
+                    "slot": 0, "team": "amber", "hero_id": 6,
+                    "x": [], "y": [], "z": [], "alive": [], "health": [], "ult": [],
+                    "souls": [[2640, 29000]], "deaths": []
+                },
+                {
+                    "slot": 0, "team": "sapphire", "hero_id": 13,
+                    "x": [], "y": [], "z": [], "alive": [], "health": [], "ult": [],
+                    "souls": [[2640, 27000]], "deaths": []
+                }
+            ],
+            "objectives": [],
+            "mid_boss": [],
+            "reanchored": 0,
+            "events": []
+        }))
+        .expect("timeline");
+        let p = preview_of(&t);
+        assert_eq!(p.build, None);
+        let wire = serde_json::to_value(&p).expect("json");
+        assert_eq!(
+            wire,
+            serde_json::json!({
+                "match_id": 129_738_985_u64,
+                "start_time": 1_700_000_000_u64,
+                "duration_s": 2640,
+                "game_mode": 1,
+                "winner": "amber",
+                "teams": [
+                    { "team": "amber", "heroes": [[0, 6]], "kills": 39, "souls": 29000 },
+                    { "team": "sapphire", "heroes": [[0, 13]], "kills": 35, "souls": 27000 }
+                ]
+            })
+        );
+        // Round-trips even if a caller passes a local preview carrying `build`.
+        t.team_kills = None;
+        let with_build: Preview = serde_json::from_value(serde_json::json!({
+            "match_id": 129_738_985_u64,
+            "start_time": 0,
+            "duration_s": 2640,
+            "game_mode": 1,
+            "winner": "amber",
+            "teams": wire["teams"],
+            "build": 6839
+        }))
+        .expect("preview with build");
+        assert_eq!(with_build.build, Some(6839));
     }
 }

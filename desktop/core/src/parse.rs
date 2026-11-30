@@ -16,16 +16,45 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// The argument that makes the app's executable a parse child.
 pub const CHILD_ARG: &str = "--mapcro-parse-replay";
+
+/// The timeline format this app's embedded parser produces (`mapcro_replay::timeline::FORMAT`).
+pub const PARSER_FORMAT: u32 = timeline::FORMAT;
+
+/// Returned when the caller cancels a parse in flight (`CancelHandle::cancel`).
+pub const CANCELLED: &str = "cancelled";
 
 /// A demo bigger than this isn't parsed (the worker's default, `worker::Limits`).
 pub const MAX_DEM_BYTES: u64 = 1 << 30;
 
 /// The child is killed after this (the 504 MB reference replay takes ~5 s on one core).
 pub const TIMEOUT: Duration = Duration::from_secs(300);
+
+static NEXT_OUT_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Cancellation token shared with [`parse_cancellable`]; setting it kills the child parser.
+#[derive(Debug, Default)]
+pub struct CancelHandle {
+    cancelled: AtomicBool,
+}
+
+impl CancelHandle {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+}
 
 /// In the app's `main`, before anything else: when started as a parse child, parse and return
 /// the exit code. `args` is `std::env::args_os()`.
@@ -60,6 +89,21 @@ pub fn parse(
     scratch: &Path,
     timeout: Duration,
 ) -> Result<Vec<u8>, &'static str> {
+    parse_cancellable(exe, demo, id, scratch, timeout, None)
+}
+
+/// [`parse`] with an optional [`CancelHandle`] that kills the child parser immediately when set.
+pub fn parse_cancellable(
+    exe: &Path,
+    demo: &Path,
+    id: u64,
+    scratch: &Path,
+    timeout: Duration,
+    cancel: Option<&CancelHandle>,
+) -> Result<Vec<u8>, &'static str> {
+    if cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Err(CANCELLED);
+    }
     let len = std::fs::metadata(demo)
         .map_err(|_| reason::PARSE_FAILED)?
         .len();
@@ -67,12 +111,18 @@ pub fn parse(
         return Err(reason::TOO_LARGE);
     }
     std::fs::create_dir_all(scratch).map_err(|_| reason::PARSE_FAILED)?;
-    let out = scratch.join(format!("{id}-{}.json", std::process::id()));
+    let seq = NEXT_OUT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let out = scratch.join(format!("{id}-{}-{seq}.json", std::process::id()));
     let _ = std::fs::remove_file(&out);
-    let result = run_child(exe, demo, &out, id, timeout).and_then(|()| read_timeline(&out, id));
+    let result =
+        run_child(exe, demo, &out, id, timeout, cancel).and_then(|()| read_timeline(&out, id));
     let _ = std::fs::remove_file(&out);
     let _ = std::fs::remove_file(out.with_extension("dem"));
-    result.and_then(|json| gzip(&json))
+    let gz = result.and_then(|json| gzip(&json))?;
+    if cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Err(CANCELLED);
+    }
+    Ok(gz)
 }
 
 fn run_child(
@@ -81,7 +131,11 @@ fn run_child(
     out: &Path,
     id: u64,
     timeout: Duration,
+    cancel: Option<&CancelHandle>,
 ) -> Result<(), &'static str> {
+    if cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Err(CANCELLED);
+    }
     let mut cmd = Command::new(exe);
     cmd.arg(CHILD_ARG)
         .arg(demo)
@@ -94,6 +148,11 @@ fn run_child(
     let mut child = cmd.spawn().map_err(|_| reason::PARSE_FAILED)?;
     let started = Instant::now();
     let status = loop {
+        if cancel.is_some_and(CancelHandle::is_cancelled) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CANCELLED);
+        }
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if started.elapsed() >= timeout => {
@@ -101,10 +160,13 @@ fn run_child(
                 let _ = child.wait();
                 return Err(reason::TIMEOUT);
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(_) => return Err(reason::PARSE_FAILED),
         }
     };
+    if cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Err(CANCELLED);
+    }
     let mut said = String::new();
     if let Some(o) = child.stdout.take() {
         let _ = o.take(64).read_to_string(&mut said);
@@ -219,6 +281,16 @@ mod tests {
             )
             .expect("script");
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+            // A parallel test's fork can still hold the script's write fd for a moment, and exec
+            // then fails with "Text file busy" (ETXTBSY); wait until it runs (it exits 9 here).
+            for _ in 0..200 {
+                match Command::new(&p).arg("probe").status() {
+                    Err(e) if e.raw_os_error() == Some(26) => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => break,
+                }
+            }
             p
         }
         fn demo(dir: &Path) -> std::path::PathBuf {
@@ -280,6 +352,106 @@ mod tests {
                     .expect("scratch")
                     .count(),
                 0
+            );
+        }
+
+        #[test]
+        fn a_cancelled_parse_kills_the_child_immediately_and_cleans_up() {
+            use std::sync::Arc;
+            let t = tempfile::tempdir().expect("tempdir");
+            let exe = child(t.path(), "echo partial > \"$3\"; exec sleep 30");
+            let demo_path = demo(t.path());
+            let scratch = t.path().join("s");
+            let cancel = Arc::new(CancelHandle::new());
+            let killer = Arc::clone(&cancel);
+            let stopper = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                killer.cancel();
+            });
+            let started = Instant::now();
+            assert_eq!(
+                parse_cancellable(&exe, &demo_path, 5, &scratch, TIMEOUT, Some(&cancel)),
+                Err(CANCELLED)
+            );
+            stopper.join().expect("stopper");
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert_eq!(
+                std::fs::read_dir(&scratch).expect("scratch").count(),
+                0,
+                "partial scratch file cleaned up on cancel"
+            );
+
+            // Pre-cancelled handle never spawns the child at all.
+            let marker = t.path().join("spawned");
+            let never = child(t.path(), &format!("touch '{}'; exit 0", marker.display()));
+            let pre = CancelHandle::new();
+            pre.cancel();
+            assert_eq!(
+                parse_cancellable(&never, &demo_path, 5, &scratch, TIMEOUT, Some(&pre)),
+                Err(CANCELLED)
+            );
+            assert!(
+                !marker.exists(),
+                "pre-cancelled handle must not spawn child"
+            );
+        }
+
+        #[test]
+        fn a_late_cancel_after_the_child_exits_still_returns_cancelled() {
+            use std::sync::Arc;
+            let t = tempfile::tempdir().expect("tempdir");
+            let demo_path = demo(t.path());
+            let scratch = t.path().join("s");
+            let valid_tl = r#"{"match_id":5,"start_time":0,"duration_s":0,"source":"replay","tier":"replay","build":6839,"players":[],"objectives":[],"mid_boss":[],"reanchored":0,"rifts":[],"powerups":[]}"#;
+
+            let run_with_fifo = |late_cancel: bool| {
+                let notice = t.path().join(format!("fifo-{late_cancel}"));
+                let tmp = t.path().join(format!("fifo-{late_cancel}.tmp"));
+                let exe = child(
+                    t.path(),
+                    &format!(
+                        "rm -f \"$3\" && mkfifo \"$3\" && printf '%s' \"$3\" > '{}' && mv '{}' '{}' && exit 0",
+                        tmp.display(),
+                        tmp.display(),
+                        notice.display(),
+                    ),
+                );
+                let cancel = Arc::new(CancelHandle::new());
+                let writer_cancel = Arc::clone(&cancel);
+                let writer = std::thread::spawn(move || {
+                    while !notice.exists() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    let fifo = std::fs::read_to_string(&notice).expect("fifo path");
+                    // `open(O_WRONLY)` blocks until `read_timeline` opens `out` (`O_RDONLY`),
+                    // guaranteeing `run_child` has already exited 0 with `is_cancelled() == false`.
+                    let mut f = std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(fifo)
+                        .expect("open fifo");
+                    if late_cancel {
+                        writer_cancel.cancel();
+                    }
+                    f.write_all(valid_tl.as_bytes()).expect("write timeline");
+                });
+                let res = parse_cancellable(&exe, &demo_path, 5, &scratch, TIMEOUT, Some(&cancel));
+                writer.join().expect("writer");
+                res
+            };
+
+            assert!(
+                run_with_fifo(false).is_ok(),
+                "uncancelled FIFO timeline succeeds"
+            );
+            assert_eq!(
+                run_with_fifo(true),
+                Err(CANCELLED),
+                "late cancel during read_timeline/gzip must return CANCELLED"
+            );
+            assert_eq!(
+                std::fs::read_dir(&scratch).expect("scratch").count(),
+                0,
+                "scratch directory cleaned up after late cancel"
             );
         }
     }

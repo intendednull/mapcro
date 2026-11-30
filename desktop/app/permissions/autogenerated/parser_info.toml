@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parser-info"
+description = "Enables the parser_info command without any pre-configured scope."
+commands.allow = ["parser_info"]
+
+[[permission]]
+identifier = "deny-parser-info"
+description = "Denies the parser_info command without any pre-configured scope."
+commands.deny = ["parser_info"]

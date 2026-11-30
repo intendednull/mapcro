@@ -220,6 +220,12 @@ try {
   const call = (cmd, args = {}) => exec(`return await window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})`);
   const bad = await call("replay_read", { id: "../1" });
   check("replay_read refuses an id that isn't digits", bad.e === "bad_id", JSON.stringify(bad));
+  const pinfo = await call("parser_info");
+  check("parser_info reports the embedded timeline format", Number.isInteger(pinfo.v?.parser_format) && pinfo.v.parser_format >= 1, JSON.stringify(pinfo));
+  const badCancel = await call("replay_cancel", { parseId: "../1" });
+  check("replay_cancel refuses an unsafe parseId", badCancel.e === "bad_id", JSON.stringify(badCancel));
+  const noopCancel = await call("replay_cancel", { parseId: "smoke-idle-1" });
+  check("replay_cancel answers false when no matching parse is running", noopCancel.v === false, JSON.stringify(noopCancel));
   // A board over the cap is refused before the Save as dialog would open (so this stays headless);
   // the dialog itself, like the folder chooser, is never opened here.
   const huge = await call("board_file_save", { name: "Board", contents: "x".repeat(8 * 1024 * 1024 + 1) });

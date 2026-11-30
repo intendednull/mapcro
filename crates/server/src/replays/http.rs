@@ -72,6 +72,11 @@ pub(super) async fn editor(
     }
 }
 
+fn status_json(mut v: serde_json::Value) -> Response {
+    v["timeline_format"] = mapcro_replay::timeline::FORMAT.into();
+    json(v)
+}
+
 /// `GET /api/boards/{board}/replays/{id}`: the replay tier's state for this board and match.
 /// The board's own upload comes first, then a CDN fetch.
 pub(super) async fn status(
@@ -86,7 +91,7 @@ pub(super) async fn status(
         return err(StatusCode::BAD_REQUEST, "bad_id");
     }
     if root(&app).is_none() {
-        return json(serde_json::json!({ "state": "off" }));
+        return status_json(serde_json::json!({ "state": "off" }));
     }
     let mine = job_name(&id, &scope_of(&board));
     let up = job_state(&app, &mine);
@@ -105,7 +110,7 @@ pub(super) async fn status(
                 v["client"] = true.into();
             }
         }
-        return json(v);
+        return status_json(v);
     }
     let mut cdn = job_state(&app, &job_name(&id, "cdn"));
     if cdn == State_::None {
@@ -130,7 +135,7 @@ pub(super) async fn status(
     {
         cdn = State_::Failed("expired");
     }
-    json(state_json(&cdn, "cdn"))
+    status_json(state_json(&cdn, "cdn"))
 }
 
 /// `GET /api/boards/{board}/matches/{id}`: the richest timeline there is for this board: its

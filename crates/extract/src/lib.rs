@@ -136,9 +136,35 @@ pub fn extract_with(game_dir: &Path, out_dir: &Path, options: &Options) -> Resul
         )?;
     }
 
-    let (heroes, signature) = extract_heroes(&vpk, &game, out_dir, &mut pack, &mut files)?;
+    let heroes_root = read_vdata(&vpk, HEROES_PATH, &mut pack)?;
+    let abilities_root = read_vdata(&vpk, ABILITIES_PATH, &mut pack)?;
+    let generic_root = read_vdata(&vpk, GENERIC_PATH, &mut pack)?;
+    let ability_names = match &abilities_root {
+        Some(_) => read_ability_names(&vpk, &game, &mut pack)?,
+        None => BTreeMap::new(),
+    };
+
+    let (heroes, signature) = extract_heroes(
+        &vpk,
+        &game,
+        out_dir,
+        heroes_root.as_ref(),
+        &mut pack,
+        &mut files,
+    )?;
     pack.heroes = heroes;
-    extract_abilities(&vpk, &game, out_dir, &signature, &mut pack, &mut files)?;
+    if let Some(abilities) = abilities_root.as_ref() {
+        extract_abilities(
+            &vpk,
+            out_dir,
+            abilities,
+            generic_root.as_ref(),
+            &ability_names,
+            &signature,
+            &mut pack,
+            &mut files,
+        )?;
+    }
 
     let entities = match Vpk::open(&game, ENTITIES_VPK) {
         Ok(map) => extract_entities(&map, &mut pack)?,
@@ -171,18 +197,29 @@ pub fn extract_with(game_dir: &Path, out_dir: &Path, options: &Options) -> Resul
         .collect();
     pack.geometry_hash = entities.geometry_hash;
 
+    let abilities_json = abilities_root.as_ref().map(stats::to_json);
     let install = match (
-        read_vdata(&vpk, HEROES_PATH, &mut pack)?,
-        read_vdata(&vpk, ABILITIES_PATH, &mut pack)?,
-        read_vdata(&vpk, GENERIC_PATH, &mut pack)?,
+        heroes_root.as_ref(),
+        abilities_json.as_ref(),
+        generic_root.as_ref(),
     ) {
         (Some(heroes), Some(abilities), Some(generic)) => u32::try_from(steam.client_version)
             .ok()
-            .map(|v| stats::install_table(v, &heroes, &abilities, &generic)),
+            .map(|v| stats::install_table_with_abilities_json(v, heroes, abilities, generic)),
         _ => None,
     };
     stats::write(out_dir, &mut pack, &mut files, install, boon.as_ref())?;
-    extract_tooltips(&vpk, &game, out_dir, boon.as_ref(), &mut pack, &mut files)?;
+    if let Some(abilities) = abilities_json.as_ref() {
+        extract_tooltips(
+            &vpk,
+            out_dir,
+            abilities,
+            &ability_names,
+            boon.as_ref(),
+            &mut pack,
+            &mut files,
+        )?;
+    }
 
     icons::extract(&vpk, out_dir, &mut pack, &mut files)?;
     topbar::extract(&vpk, out_dir, &mut pack, &mut files)?;
@@ -205,10 +242,11 @@ fn extract_heroes(
     vpk: &Vpk,
     game: &GameDir,
     out_dir: &Path,
+    root: Option<&Value>,
     pack: &mut Pack,
     files: &mut Vec<String>,
 ) -> Result<(Vec<Hero>, BTreeSet<String>)> {
-    let Some(root) = read_vdata(vpk, HEROES_PATH, pack)? else {
+    let Some(root) = root else {
         return Ok((Vec::new(), BTreeSet::new()));
     };
 
@@ -217,7 +255,7 @@ fn extract_heroes(
         None => BTreeMap::new(),
     };
 
-    let heroes = heroes::parse(&root, &names)?;
+    let heroes = heroes::parse(root, &names)?;
     let mut output = Vec::with_capacity(heroes.len());
     let mut signature = BTreeSet::new();
 
@@ -338,24 +376,12 @@ fn read_vdata(vpk: &Vpk, path: &str, pack: &mut Pack) -> Result<Option<Value>> {
     Ok(Some(root))
 }
 
-/// The items, abilities and modifiers names table (`data/abilities.json`) and their icons.
-fn extract_abilities(
+/// Read and merge the five ability localisation files once; first file wins a key, keys lower-cased.
+fn read_ability_names(
     vpk: &Vpk,
     game: &GameDir,
-    out_dir: &Path,
-    signature: &BTreeSet<String>,
     pack: &mut Pack,
-    files: &mut Vec<String>,
-) -> Result<()> {
-    let Some(abilities_root) = read_vdata(vpk, ABILITIES_PATH, pack)? else {
-        return Ok(());
-    };
-    let modifiers_root = read_vdata(vpk, MODIFIERS_PATH, pack)?;
-    let prices = read_vdata(vpk, GENERIC_PATH, pack)?
-        .map(|generic| abilities::prices(&generic))
-        .unwrap_or_default();
-
-    // First file wins a key (allow::ABILITY_NAMES is in lookup order); keys are lower-cased.
+) -> Result<BTreeMap<String, String>> {
     let mut names = BTreeMap::new();
     for path in allow::ABILITY_NAMES {
         if let Some(text) = read_localisation(vpk, game, pack, path)? {
@@ -364,6 +390,23 @@ fn extract_abilities(
             }
         }
     }
+    Ok(names)
+}
+
+/// The items, abilities and modifiers names table (`data/abilities.json`) and their icons.
+#[allow(clippy::too_many_arguments)]
+fn extract_abilities(
+    vpk: &Vpk,
+    out_dir: &Path,
+    abilities_root: &Value,
+    generic_root: Option<&Value>,
+    names: &BTreeMap<String, String>,
+    signature: &BTreeSet<String>,
+    pack: &mut Pack,
+    files: &mut Vec<String>,
+) -> Result<()> {
+    let modifiers_root = read_vdata(vpk, MODIFIERS_PATH, pack)?;
+    let prices = generic_root.map(abilities::prices).unwrap_or_default();
 
     let mut hosts = Vec::new();
     for path in MODIFIER_HOSTS {
@@ -374,10 +417,10 @@ fn extract_abilities(
     let hosts: Vec<&Value> = hosts.iter().collect();
 
     let mut table = abilities::parse(
-        &abilities_root,
+        abilities_root,
         modifiers_root.as_ref(),
         &hosts,
-        &names,
+        names,
         &prices,
     );
     abilities::fill_from_ability(&mut table);
@@ -445,27 +488,17 @@ fn extract_abilities(
 /// tooltip with the install's values, the chrome's localised strings, the property and inline
 /// attribute icons, and the frame art; plus one value overlay per boon-data snapshot a build reads
 /// (`data/tooltips/<stat key>.json`), holding what that patch changes.
+#[allow(clippy::too_many_arguments)]
 fn extract_tooltips(
     vpk: &Vpk,
-    game: &GameDir,
     out_dir: &Path,
+    abilities: &serde_json::Value,
+    names: &BTreeMap<String, String>,
     boon: Option<&BoonTables>,
     pack: &mut Pack,
     files: &mut Vec<String>,
 ) -> Result<()> {
-    let Some(abilities) = read_vdata(vpk, ABILITIES_PATH, pack)? else {
-        return Ok(());
-    };
-    let abilities = stats::to_json(&abilities);
-    let mut names = BTreeMap::new();
-    for path in allow::ABILITY_NAMES {
-        if let Some(text) = read_localisation(vpk, game, pack, path)? {
-            for (key, value) in kv1::flatten(&text)? {
-                names.entry(key.to_ascii_lowercase()).or_insert(value);
-            }
-        }
-    }
-    let tips = tooltips::tips(&abilities, &names);
+    let tips = tooltips::tips(abilities, names);
     let base = tooltips::values(
         abilities
             .as_object()
@@ -482,7 +515,7 @@ fn extract_tooltips(
             strings.insert(key.to_owned(), v.clone());
         }
     }
-    for (key, v) in &names {
+    for (key, v) in names {
         // Lower-cased, as the localisation's keys are case-blind: the client looks up
         // `inlineattribute_<name lower-cased>`.
         if key.starts_with("inlineattribute_") {

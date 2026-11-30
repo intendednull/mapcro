@@ -5,7 +5,7 @@
 //! ```text
 //! mapcro-server stats summary  [--since 24h]
 //! mapcro-server stats failures [--since 7d] [--kind http|storage|upstream|replay_job]
-//! mapcro-server stats funnel   [--since 7d] [--path cached|fetched|uploaded]
+//! mapcro-server stats funnel   [--since 7d] [--path cached|fetched|uploaded|client]
 //! mapcro-server stats limits
 //! mapcro-server stats usage    [--since 30d] [--by day|week]
 //! mapcro-server stats series <metric> [--since 24h] [--labels k=v,…]
@@ -26,7 +26,7 @@ use std::path::PathBuf;
 const USAGE: &str = "usage: mapcro-server stats <summary|failures|funnel|limits|usage|series|timelines> [flags]
   summary  [--since 24h]                          health, usage, speed, limits vs the period before
   failures [--since 7d] [--kind KIND]             the recent-failures log, grouped
-  funnel   [--since 7d] [--path cached|fetched|uploaded]   time to usable/full per day
+  funnel   [--since 7d] [--path cached|fetched|uploaded|client]   time to usable/full per day
   limits                                          each resource against its cap: now, peak, trend
   usage    [--since 30d] [--by day|week]          people, boards, matches, features
   series   METRIC [--since 24h] [--labels k=v,…]  one metric's raw rows
@@ -104,9 +104,9 @@ fn parse_args(a: &[String]) -> Result<Args, String> {
         return Err("--by is day or week".into());
     }
     if let Some(p) = &args.path
-        && !matches!(p.as_str(), "cached" | "fetched" | "uploaded")
+        && !matches!(p.as_str(), "cached" | "fetched" | "uploaded" | "client")
     {
-        return Err("--path is cached, fetched or uploaded".into());
+        return Err("--path is cached, fetched, uploaded or client".into());
     }
     Ok(args)
 }
@@ -805,6 +805,7 @@ fn funnel(c: &Connection, now: i64, len: i64, path: Option<&str>) -> Res<Report>
     let source = |p: Option<&str>| match p {
         Some("fetched") => Some("fetched"),
         Some("uploaded") => Some("uploaded"),
+        Some("client") => Some("client"),
         _ => None,
     };
     let mut days = Vec::new();
@@ -1221,5 +1222,19 @@ mod tests {
         );
         assert_eq!(label("route=match", "nope"), None);
         assert_eq!(short("route=match,status_class=5xx"), "match/5xx");
+    }
+
+    #[test]
+    fn funnel_accepts_client_path_and_rejects_unknown_paths() {
+        for valid in ["cached", "fetched", "uploaded", "client"] {
+            let args = parse_args(&["funnel".into(), "--path".into(), valid.into()])
+                .unwrap_or_else(|e| panic!("expected {valid} to parse: {e}"));
+            assert_eq!(args.path.as_deref(), Some(valid));
+        }
+        let err = match parse_args(&["funnel".into(), "--path".into(), "bogus".into()]) {
+            Err(e) => e,
+            Ok(_) => panic!("expected bogus --path to fail"),
+        };
+        assert_eq!(err, "--path is cached, fetched, uploaded or client");
     }
 }

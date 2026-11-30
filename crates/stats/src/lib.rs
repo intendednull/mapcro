@@ -420,11 +420,20 @@ impl StatTable {
     pub fn from_boon_data(heroes: &[u8], abilities: &[u8], misc: &[u8]) -> Result<Self, String> {
         let parse =
             |b: &[u8], f: &str| serde_json::from_slice::<Value>(b).map_err(|e| format!("{f}: {e}"));
-        reduce::boon_data(
+        Self::from_boon_values(
             &parse(heroes, "heroes")?,
             &parse(abilities, "abilities")?,
             &parse(misc, "misc")?,
         )
+    }
+
+    /// A boon-data snapshot already parsed as JSON (`heroes.json`, `abilities.json`, `misc.json`).
+    pub fn from_boon_values(
+        heroes: &Value,
+        abilities: &Value,
+        misc: &Value,
+    ) -> Result<Self, String> {
+        reduce::boon_data(heroes, abilities, misc)
     }
 
     /// A boon-data snapshot directory.
