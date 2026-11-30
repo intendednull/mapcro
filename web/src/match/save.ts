@@ -309,7 +309,7 @@ export function matchSceneOps(
   const second = opts.overrides ? pauseClock(t) : Math.floor(t);
   const order = keyBetween(opts.after ?? scenes[i]?.scene.order, scenes[i + 1]?.scene.order);
   const name = opts.name ?? "Match moment";
-  const scene = { name: sceneName(name, second), order, clock: second, ...(opts.source ? { source: { ...opts.source, t: second } } : {}) };
+  const scene = { name: savedSceneName(name, second), order, clock: second, ...(opts.source ? { source: { ...opts.source, t: second } } : {}) };
   const sceneAndHeroes: Op[] = [{ Create: { id, record: { Scene: scene } } }];
   const written = opts.written ?? WRITTEN;
   const usePhase5 = opts.builds !== false && written > 16;
@@ -1274,7 +1274,7 @@ export interface SceneOpts {
  * the time (operator, 2026-11-08); within the schema's 48 characters (`max_scene_name`, counted
  * as the server counts them: characters, so a cut never splits a surrogate pair).
  */
-export function sceneName(label: string, _second?: number): string {
+export function savedSceneName(label: string, _second?: number): string {
   const chars = [...label];
   return chars.length > LIMITS.max_scene_name ? `${chars.slice(0, LIMITS.max_scene_name - 1).join("")}…` : label;
 }

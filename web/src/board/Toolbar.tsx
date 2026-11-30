@@ -5,10 +5,9 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Palette } from "./Palette";
 import { cx } from "../ui/cx";
+import { Ico } from "../ui/Ico";
 import { boardKeys } from "../core/keys";
 import { ICON_CLEAR, ICON_COMMENTS, ICON_REDO, ICON_UNDO, TOOLS, type Tool, VIEWER_TOOLS, toolbarKey } from "./tools";
-
-const Ico = (p: { d: string }) => <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" innerHTML={p.d} />;
 
 export type ClearKind = "ink" | "arrows" | "comments" | "all";
 const CLEARS: Array<{ kind: ClearKind; label: string }> = [

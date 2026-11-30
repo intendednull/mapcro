@@ -4,9 +4,10 @@ export const MAX_CLOCK = 4 * 3600; // the schema's bound
 
 export function formatClock(s: number | null | undefined): string {
   if (s == null) return "";
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = String(s % 60).padStart(2, "0");
+  const w = Math.max(0, Math.floor(s));
+  const h = Math.floor(w / 3600);
+  const m = Math.floor((w % 3600) / 60);
+  const sec = String(w % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 

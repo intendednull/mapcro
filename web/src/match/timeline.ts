@@ -3,6 +3,7 @@
 // rifts, powerups, zipline colours and jungle camps. Two tiers, one shape: the metadata
 // timeline (crates/server/src/matches.rs) lacks the replay's extra fields. Pure.
 
+import { formatClock } from "../core/clock";
 import type { Marker } from "../map/model";
 import { FALLBACK } from "../map/fallback-data";
 import { worldToMap } from "../map/transform";
@@ -676,4 +677,4 @@ export function doorsAt(tl: Pick<Timeline, "doors" | "players">, ds: number): Do
   return out;
 }
 
-export const clockLabel = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+export const clockLabel = (t: number): string => formatClock(t);

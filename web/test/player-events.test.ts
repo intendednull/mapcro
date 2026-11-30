@@ -5,7 +5,7 @@ import { FALLBACK } from "../src/map/fallback-data";
 import { modelFromFallback } from "../src/map/model";
 import type { MatchEvent, Timeline } from "../src/match/timeline";
 import { groupOf, jumpAt, label, labelParts, namesFor, placeOf, search, shortLabel } from "../src/player/events";
-import { sceneName } from "../src/match/save";
+import { savedSceneName } from "../src/match/save";
 
 const tl = {
   match_id: 1, start_time: 0, duration_s: 900, source: "", reanchored: 0, objectives: [], mid_boss: [],
@@ -67,17 +67,20 @@ describe("player events", () => {
     expect(placeOf(ev[1]!, markers)).toEqual(markers.find((m) => m.key === "walker:sapphire:lane6:1")!.at);
     // The metadata names the patron by Valve's lane; this board's marker is keyed lane0.
     expect(placeOf({ t: 9, kind: "objective", key: "patron:sapphire:lane3:1" }, markers)).toEqual(markers.find((m) => m.key === "patron:sapphire:lane0:1")!.at);
-    expect(sceneName(shortLabel(ev[0]!, n))).toBe("Infernus died");
+    expect(savedSceneName(shortLabel(ev[0]!, n))).toBe("Infernus died");
     // Within a scene name's 48 characters (feedback #56), counted as the server counts them.
-    expect(sceneName("A very long hero name has died here")).toBe("A very long hero name has died here");
+    expect(savedSceneName("A very long hero name has died here")).toBe("A very long hero name has died here");
     const long = "A very long hero name has died here, by the Yellow walker";
-    expect(sceneName(long)).toBe(`${long.slice(0, 47)}…`);
-    expect([...sceneName(long)].length).toBe(48);
+    expect(savedSceneName(long)).toBe(`${long.slice(0, 47)}…`);
+    expect([...savedSceneName(long)].length).toBe(48);
     // A cut never splits a character that takes two UTF-16 units.
     const astral = "😀".repeat(60);
-    expect(sceneName(astral)).toBe(`${"😀".repeat(47)}…`);
-    expect([...sceneName(astral)].length).toBe(48);
-    expect(sceneName("😀".repeat(48))).toBe("😀".repeat(48));
+    expect(savedSceneName(astral)).toBe(`${"😀".repeat(47)}…`);
+    expect([...savedSceneName(astral)].length).toBe(48);
+    expect(savedSceneName("😀".repeat(48))).toBe("😀".repeat(48));
+    // Events at >= 60 min search by h:mm:ss clock format.
+    const late: MatchEvent[] = [{ t: 3660, kind: "mid_boss", team: "amber" }];
+    expect(search(late, n, "1:01:00", new Set()).map((e) => e.t)).toEqual([3660]);
   });
 
   it("resolves localized ult ability names from the pack catalog and excludes non-ult casts", () => {

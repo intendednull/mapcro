@@ -5,6 +5,7 @@
 import { For, Show, createResource, createSignal, onMount } from "solid-js";
 import { Api, sessionUrl, shareUrl } from "../core/api";
 import { cx } from "../ui/cx";
+import { Ico } from "../ui/Ico";
 import { linkIdOf, linkTree, mintedTokens, rememberMinted } from "./share";
 import { LIMITS } from "../gen/limits";
 import { ModalScrim } from "../ui/ModalScrim";
@@ -13,7 +14,6 @@ import { dialogKeys } from "../ui/modal";
 const X = '<path d="M6 6l12 12M18 6L6 18"/>';
 const KEY_ICO = '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>';
 const COPY = '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>';
-const Ico = (p: { d: string }) => <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" innerHTML={p.d} />;
 
 async function copy(text: string) {
   try {

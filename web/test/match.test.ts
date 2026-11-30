@@ -54,5 +54,6 @@ describe("match timeline", () => {
     const { respawn: _, ...older } = tl.players[0]!;
     expect(playersAt({ ...tl, players: [older] }, 3)[0]!.respawn).toBeNull();
     expect(clockLabel(725)).toBe("12:05");
+    expect(clockLabel(3660)).toBe("1:01:00");
   });
 });
