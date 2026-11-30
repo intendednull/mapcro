@@ -757,6 +757,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67df7112613f8bfd9150013a0314e196f4800d3201ae742489d999db2f979f08"
 dependencies = [
  "cfg-if",
+ "futures-util",
  "once_cell",
  "wasm-bindgen",
 ]
@@ -900,6 +901,18 @@ dependencies = [
  "snap",
  "tempfile",
  "zstd",
+]
+
+[[package]]
+name = "mapcro-replay-wasm"
+version = "0.0.0"
+dependencies = [
+ "boon-proto",
+ "js-sys",
+ "mapcro-replay",
+ "prost",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

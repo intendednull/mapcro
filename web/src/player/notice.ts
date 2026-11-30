@@ -2,8 +2,8 @@
 // (operator, 2026-11-08: labels and short lines only). Pure, so the landing and Player say the
 // same thing for the same code; `notice.test.ts` covers the table.
 
-/** What a notice offers: try the step that failed again, or upload the replay file. */
-export type NoticeAction = "retry" | "upload";
+/** What a notice offers: try the step that failed again, upload the replay file, or parse it in this browser. */
+export type NoticeAction = "retry" | "upload" | "browser";
 
 export interface Notice {
   /** The outcome and the action, a short line. */
@@ -25,11 +25,14 @@ export function noticeFor(code: string, step: Step): Notice | undefined {
     case "not_found":
       return { text: "Match not found yet.", line: "New matches can take a while to reach deadlock-api. Try again later.", actions: ["retry", "upload"] };
     case "upstream_limited":
+      return step === "upload" ? { text: "Busy. Try again in a few minutes.", actions: ["upload"] } : BUSY;
     case "rate_limited":
     case "busy":
     case "queue_full":
-      // An upload refused for room is tried again by uploading again.
-      return step === "upload" ? { text: "Busy. Try again in a few minutes.", actions: ["upload"] } : BUSY;
+      // An upload refused for room is tried again by uploading again, or parsed in this browser.
+      return step === "upload"
+        ? { text: "Busy. Try again in a few minutes.", actions: ["upload", "browser"] }
+        : { text: "Busy. Try again in a few minutes.", actions: ["retry", "upload", "browser"] };
     case "upstream_down":
     case "upstream_shape":
       return DOWN;

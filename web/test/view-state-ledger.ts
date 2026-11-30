@@ -35,6 +35,8 @@ export const SIGNALS: Record<string, Entries> = {
     job: ["local", "data"],
     problem: ["local", "data"],
     sent: ["local", "this tab's upload"],
+    localFile: ["local", "this tab's picked .dem file, kept for browser parsing"],
+    parsePct: ["local", "this tab's browser WASM parse progress"],
     playback: ["wired", "playback.t, playing, speed"],
     now: ["local", "the frame clock"],
     highlight: ["local", "the jump ring, from playback.jump"],

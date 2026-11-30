@@ -132,23 +132,28 @@ gets every field right except the tough crates (70 of 78).
 **Streamed parse** (branch `stream-parse`, [parser-memory](parser-memory.md) "Streamed";
 `crates/vendor/VENDORED.md`): boon and pbdems2 are vendored with `StreamParser`, a forward run
 over any `Read` through a 256 KiB buffer. 129738985's timeline is **byte-identical** to the
-mapped parse from the `.dem`, a `.zst` and a `.bz2`, and from a wasm32 build run in node (30.7 MiB
-of wasm memory, 21 s). A job's VmHWM drops from ~540 MB to 37–40 MB, the anonymous peak from 35 to
-33 MB, a download writes 1.9 MB instead of 506 MB, and wall time is unchanged. It parses under a
-34M cap; the mapped one is killed there. A stream can't see a later schema command ahead, so a run
-with a property filter that meets one fails (`Error::is_schema_change`) and `observe_stream` plays
-the demo again in full. A cdylib over the `parse` feature builds for wasm32 with no C code. Branch
+mapped parse from the `.dem`, a `.zst` and a `.bz2`, and from the wasm32 build. A job's VmHWM drops
+from ~540 MB to 37–40 MB, the anonymous peak from 35 to 33 MB, a download writes 1.9 MB instead of
+506 MB, and wall time is unchanged. It parses under a 34M cap; the mapped one is killed there. A
+stream can't see a later schema command ahead, so a run with a property filter that meets one fails
+(`Error::is_schema_change`) and `observe_stream` plays the demo again in full. Branch
 `td8-td10-replay` (TD-8, [parser-memory](parser-memory.md) §6) replaces per-tick full-entity walks
 with `entity_index.rs` over `entity_changes()` and slims `Obs` (deduplicated `player_names`,
 change-only `ObjObs`, narrowed integers), cutting 129738985's streamed `observe` from 13.1–13.7 s
 to 5.3–5.5 s, max RssAnon from 30.5–30.8 MB to 23.3–23.9 MB, and VmHWM from 34.3 MB to 27.1–27.3 MB
-with the identical timeline SHA-256.
+with the identical timeline SHA-256. Branch `browser-wasm-parser` ([parser-memory](parser-memory.md)
+§7; `crates/replay-wasm`, `web/src/player/{wasmWorker.ts,wasmParse.ts}`) ships the browser
+WebAssembly fallback (`wasm-opt -O2`: **859.5 KiB raw / 323.3 KiB gzipped** `.wasm`, zero initial
+bundle cost): streaming 129738985 in 1 MiB `FileReaderSync` slices finishes in **7.27–7.79 s** in
+Node 24 V8, peaks at **25.13 MiB** of WASM linear memory (reclaimed via `worker.terminate()`), and
+emits the exact same **1,576,224 B** timeline (**508.2 KiB** gzipped via `CompressionStream("gzip")`).
 
 **Client-parsed timelines** (`replays.rs` `client_timeline`; spec §6a "Timelines parsed on the
-user's machine"): a timeline sent by the desktop app is refused unless its `format` equals
-`FORMAT` (`outdated_parser` / `newer_parser`), checked before the shape, so a parser change that
-bumps `FORMAT` needs an app update before its users' timelines are taken again. Stored in the
-board's scope with `source: "client"`; the stamp is the server's, not the client's.
+user's machine"): a timeline sent by the desktop app or the browser's WebAssembly fallback
+(`POST /api/boards/{board}/replays/{id}/timeline`, gzipped or plain JSON) is refused unless its
+`format` equals `FORMAT` (`outdated_parser` / `newer_parser`), checked before the shape, so a parser
+change that bumps `FORMAT` needs an app/client update before its users' timelines are taken again.
+Stored in the board's scope with `source: "client"`; the stamp is the server's, not the client's.
 
 ## Game files → pack
 

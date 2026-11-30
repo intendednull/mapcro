@@ -83,6 +83,7 @@ export function Player(p: {
   const h = p.host;
   let idInput!: HTMLInputElement;
   let file!: HTMLInputElement;
+  let browserFile!: HTMLInputElement;
   const canEdit = () => p.state.canEdit();
   const markers = () => p.art.model.markers;
   const lanes = () => p.art.model.lanes.map((l) => l.key);
@@ -280,6 +281,12 @@ export function Player(p: {
       </button>
     </Show>
   );
+  const startBrowserParse = () => (h.hasLocalFile() ? void h.parseInBrowser() : browserFile.click());
+  const ParseBrowserButton = () => (
+    <button class="btn small" type="button" data-testid="parse-browser" onClick={startBrowserParse}>
+      Parse in this browser
+    </button>
+  );
   // In the app, a stale upload whose demo is still in the replays folder is parsed again on one
   // click (`reparse.ts`): the folder is asked when one shows, and again when the window regains
   // focus (a replay downloaded meanwhile).
@@ -473,6 +480,9 @@ export function Player(p: {
           <Show when={canUpload() && !h.notice()}>
             <FolderFound id={h.matchId()} onFile={(f) => void take(f)} />
             <UploadButton />
+            <Show when={!app && h.unavailable() === "busy"}>
+              <ParseBrowserButton />
+            </Show>
             <button class="btn ghost small" type="button" data-testid="match-fetch" onClick={() => void h.fetchReplay()} title="Fetch replay">
               Fetch replay
             </button>
@@ -490,6 +500,18 @@ export function Player(p: {
               const f = e.currentTarget.files?.[0];
               e.currentTarget.value = "";
               if (f) void take(f);
+            }}
+          />
+          <input
+            ref={browserFile}
+            type="file"
+            accept=".dem"
+            hidden
+            data-testid="parse-browser-file"
+            onChange={(e) => {
+              const f = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (f) void h.parseInBrowser(f);
             }}
           />
         </form>
@@ -522,12 +544,27 @@ export function Player(p: {
                     {pct()}% · {sizeLabel(u().loaded, u().total)}
                   </span>
                 </Show>
+                <Show when={!app && h.job()?.state === "waiting" && h.hasLocalFile()}>
+                  <ParseBrowserButton />
+                </Show>
                 <button class="btn ghost small" type="button" data-testid="upload-cancel" onClick={() => h.cancelUpload()}>
                   Cancel
                 </button>
               </div>
             );
           }}
+        </Show>
+        <Show when={watching() && h.browserParsePct() !== undefined}>
+          <div class="pl-upload" data-testid="upload-progress">
+            <span class="pl-upload-label">Parsing</span>
+            <progress class="pl-upload-bar" data-testid="upload-bar" max={100} value={h.browserParsePct() ?? 0} />
+            <span class="pl-upload-size" data-testid="upload-size">
+              {h.browserParsePct() ?? 0}%
+            </span>
+            <button class="btn ghost small" type="button" data-testid="upload-cancel" onClick={() => h.cancelUpload()}>
+              Cancel
+            </button>
+          </div>
         </Show>
         <Show when={watching() && h.notice()}>
           {(n) => (
@@ -548,8 +585,14 @@ export function Player(p: {
               <Show when={n().actions.includes("upload") && canUpload()}>
                 <FolderFound id={h.matchId()} onFile={(f) => void take(f)} />
                 <UploadButton />
+                <Show when={!app && n().actions.includes("browser")}>
+                  <ParseBrowserButton />
+                </Show>
                 <ReplayHelp id={h.matchId()} />
                 <FolderLink id={h.matchId()} />
+              </Show>
+              <Show when={!app && n().actions.includes("browser") && !n().actions.includes("upload") && canUpload()}>
+                <ParseBrowserButton />
               </Show>
             </div>
           )}

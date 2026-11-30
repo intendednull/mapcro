@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src/wasm/
+src/wasm-replay/
 test-results/
 playwright-report/
 shots/

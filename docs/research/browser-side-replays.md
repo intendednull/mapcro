@@ -224,25 +224,23 @@ back to the forwarding variant only if priming fails.
 
 ## Later (backlog)
 
-**Superseded in part (2026-11-11):** boon is vendored with a streamed reader and the parse built
-for wasm32 ran in node in 30.7 MiB with the same timeline ([parser-memory](parser-memory.md) §5);
-reqwest and memmap2 are features now. The notes below are from before.
-
-**Parsing in the browser (WebAssembly): not built, not measured.** Learned so far:
-- boon-deadlock 0.19.0 has `Parser::from_bytes(Vec<u8>)` (its docs mention WASM). `from_file`
-  memory-maps the file.
-- boon's unconditional dependencies include `memmap2`, `reqwest` (blocking, rustls), `tempfile`,
-  `snap` and `sha2`. The parse path doesn't need reqwest or tempfile, but they are compiled in.
-  Whether they build for `wasm32-unknown-unknown` is untested.
-- No rayon or threads were found in boon's parser.
-- `crates/replay/src/parse.rs` takes a `&Path` and opens the parser twice (`header`, then
-  `observe`). A from-bytes entry point means refactoring both to share one buffer.
-- bzip2 and zstd are only in `worker.rs` (decompressing downloads). A user's own `.dem` from the
-  game folder is already uncompressed, so a browser parse needs neither.
-- boon reads the demo as one `&[u8]`, so a 504 MB demo means a 504 MB+ buffer in wasm memory. It
-  can't stream from `File.slice` without changes upstream. That is likely out of reach for
-  phones, and plausible on desktops (wasm32 memory limit 4 GB).
-- Not measured: build success, parse time (native is ~5.3 s), peak memory, timeline size.
+**Parsing in the browser (WebAssembly): built (2026-11-29, branch `browser-wasm-parser`;
+[parser-memory](parser-memory.md) §7).**
+- `crates/replay-wasm` wraps `mapcro-replay` (`default-features = false, features = ["parse"]`) via
+  `wasm-bindgen`, with zero C / `-sys` dependencies (`reqwest` and `memmap2` are gated off). After
+  `wasm-opt -O2` (`packages.replay-wasm`), `mapcro_replay_wasm_bg.wasm` is **880,105 B (859.5 KiB)
+  raw / 331,083 B (323.3 KiB) gzipped** (+ 7,879 B raw / 2,307 B gzipped JS glue), lazily loaded
+  only when the user chooses "Parse in this browser".
+- `web/src/player/wasmWorker.ts` runs in a dedicated module Web Worker, streaming 1 MiB
+  `file.slice(offset, end)` chunks via `FileReaderSync` into `observe_stream` → `derive::derive` →
+  `serde_json::to_vec`, compressing the timeline via `CompressionStream("gzip")` (plain JSON
+  fallback), and terminating the worker in `finally` (and on `Cancel`) to reclaim linear memory
+  immediately. The result uploads to `POST /api/boards/{board}/replays/{id}/timeline` (board-scoped,
+  `source: "client"`, zero server trust-boundary change).
+- Measured on 129738985 (481.2 MiB `.dem`, `match_id = 0`, format 11, Node 24 V8): **7.27–7.79 s**
+  wall time (~1.4× native's 5.35–5.53 s), **25.13 MiB** peak WASM linear memory (`26,345,472` B),
+  and **1,576,224 B** raw JSON (**520,384 B / 508.2 KiB** gzipped in 76–88 ms) with the exact same
+  SHA-256 (`519fe388b97474383d4ea192ea175983962fdb53f4e1d934dab633c06a9c2a6f`) as native.
 
 **deadlock-api `/v1/matches/demo/query`: not tried.** It is asynchronous (returns a job id;
 poll `/demo/query/{job_id}`; the result is a public Parquet or NDJSON.zst URL), takes ~13 s and
