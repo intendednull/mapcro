@@ -86,6 +86,36 @@ The cause is unknown. A guess is that the server skips or repeats samples per pl
 fixes the clock between deaths **[inference]**. This needs checking on more matches before we
 trust a "12:00" scene to the second.
 
+**Addendum (2026-11-29): path drift does not come from in-game pauses.** Checked against the
+trimmed raw metadata of match `130816395` (`crates/server/tests/fixtures/match-130816395-trimmed.json`,
+first 1,300 s, covering the 29 s pause at 538 s) and three local standard 6v6 cached summaries
+(`108440637`, `129738985`, `134623152`):
+
+- **No pause plateau around 538 s in `130816395`.** Across `535..575`, 9 of 12 players have zero
+  repeated `(x, y)` samples; none has a 29-sample stationary run.
+- **Non-drifting players stay aligned across the pause.** In `130816395`, 8 of 12 players have
+  `0` sample offset on deaths immediately after 538 s (e.g. slot 4 has 7 deaths from 358 s to
+  1,228 s all at offset `0`; slot 10 has 7 deaths from 250 s to 1,104 s all at offset `0`;
+  slots 3 and 9 still read offset `0` at 599 s and 603 s, after the pause).
+- **Drifting players diverge independently, including across pause-free stretches.** In `130816395`,
+  slot 2 drifts `+14` at 845 s → `+16` at 1,003 s; slot 3 goes `0` at 599 s → `+2` at 879 s;
+  slot 9 goes `0` at 603 s → `+2` at 983 s; and slot 8 grows monotonically (`0` at 170 s → `+21`
+  at 727 s → `+30` at 851 s → `+36` at 1,132 s → `+40` at 1,208 s, reaching `+59` by 2,096 s —
+  more than double the single 29 s pause).
+- **Consistent across other standard matches.** Local cached summaries show per-player drift rather
+  than whole-match shifts: `108440637` (~9.16 s pause) re-anchors 5/12 players, `129738985`
+  (~26.6 s pause at 2:28) re-anchors 6/12 players, and `134623152` re-anchors 9/12 players.
+- **Extra zero-health runs are 3 s Rejuvenator revives in place.** Across all 36 player paths in
+  `108440637`, `129738985`, and `134623152`, every zero-health run without a `death_details` entry
+  (12 of 12) has length `3` (matching `crates/replay/src/derive/heroes.rs`'s in-place revive check),
+  whereas real completed deaths last ≥ 8 s (and occasionally shorter than `death_duration_s` when
+  Rejuvenator cuts a respawn timer).
+- **Conclusion:** Do **not** subtract `match_pauses` uniformly from `match_paths` — doing so would
+  shift the non-drifting half of the roster early by the pause duration. Keep per-player death
+  re-anchoring in `crates/server/src/matches.rs::anchors()`, hardened to sort/dedup deaths, skip
+  completed `<= 4`-sample in-place revive runs (while preserving match-end truncated runs), and
+  bound the search window relative to the running cumulative drift (`want + prev_off + 120`).
+
 Decoding is `x = x_min + x_pos / x_resolution × (x_max − x_min)`, and likewise for y. That is
 inferred from the field names, and §4 confirms it: decoded spawn positions land on our spawns.
 While a hero is dead, its sample is `(0, 0)`, which decodes to the box corner and must be hidden.
