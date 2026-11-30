@@ -392,18 +392,35 @@ describe("no state in Player or the board without a follow policy", () => {
   const src = new URL("../src/", import.meta.url);
   const files = [...SCANNED.dirs.flatMap((d) => readdirSync(new URL(`${d}/`, src)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`)), ...SCANNED.files].sort();
   const found = (re: RegExp) =>
-    Object.fromEntries(files.map((f) => [f, [...readFileSync(new URL(f, src), "utf8").matchAll(re)].map((m) => m[1]!)] as const).filter(([, names]) => names.length > 0));
+    Object.fromEntries(
+      files
+        .map((f) => [f, [...readFileSync(new URL(f, src), "utf8").matchAll(re)].map((m) => m[1] ?? m[2]!)] as const)
+        .filter(([, names]) => names.length > 0),
+    );
   const HOW = "say what following does with it: a row in crates/engine/src/view_state.rs (and the store), or an entry in web/test/view-state-ledger.ts";
 
-  it("every createSignal is in the ledger", () => {
-    const signals = found(/\[\s*(\w+)\s*(?:,\s*\w+\s*)?\]\s*=\s*createSignal\b/g);
+  it("every createSignal and solid-js/store createStore is in the ledger", () => {
+    const signals = found(/(?:\[\s*(\w+)\s*(?:,\s*\w+\s*)?\]\s*=\s*createSignal\b|\b(\w+)\s*:\s*createSignal\b)/g);
     const calls = found(/(createSignal)\s*[<(]/g);
     for (const f of files) {
-      // Every call is destructured where it is made, so the name scan sees them all.
-      expect((signals[f] ?? []).length, `${f}: a createSignal the guard can't name; destructure it as [get, set]`).toBe((calls[f] ?? []).length);
-      for (const name of signals[f] ?? []) expect(SIGNALS[f]?.[name], `${f}: signal \`${name}\` has no follow policy; ${HOW}`).toBeDefined();
+      const text = readFileSync(new URL(f, src), "utf8");
+      const names = [...(signals[f] ?? [])];
+      let expected = (calls[f] ?? []).length;
+      if (/from\s+["']solid-js\/store["']/.test(text)) {
+        const storeNames = [...text.matchAll(/(?:\[\s*(\w+)\s*(?:,\s*\w+\s*)?\]\s*=\s*createStore\b|\b(\w+)\s*:\s*createStore\b)/g)].map((m) => m[1] ?? m[2]!);
+        const storeCalls = [...text.matchAll(/\bcreateStore\s*[<(]/g)].length;
+        names.push(...storeNames);
+        expected += storeCalls;
+      }
+      // Every call is destructured or property-assigned where it is made, so the name scan sees them all.
+      expect(names.length, `${f}: a createSignal/createStore the guard can't name; destructure it as [get, set]`).toBe(expected);
+      for (const name of names) expect(SIGNALS[f]?.[name], `${f}: signal/store \`${name}\` has no follow policy; ${HOW}`).toBeDefined();
     }
-    for (const [f, entries] of Object.entries(SIGNALS)) for (const name of Object.keys(entries)) expect(signals[f] ?? [], `ledger: ${f} has no signal \`${name}\` any more; remove the entry`).toContain(name);
+    for (const [f, entries] of Object.entries(SIGNALS)) {
+      const text = readFileSync(new URL(f, src), "utf8");
+      const all = [...(signals[f] ?? []), ...(/from\s+["']solid-js\/store["']/.test(text) ? [...text.matchAll(/(?:\[\s*(\w+)\s*(?:,\s*\w+\s*)?\]\s*=\s*createStore\b|\b(\w+)\s*:\s*createStore\b)/g)].map((m) => m[1] ?? m[2]!) : [])];
+      for (const name of Object.keys(entries)) expect(all, `ledger: ${f} has no signal/store \`${name}\` any more; remove the entry`).toContain(name);
+    }
   });
 
   it("every <details> is in the ledger", () => {

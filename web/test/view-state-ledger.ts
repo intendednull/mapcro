@@ -131,6 +131,41 @@ export const SIGNALS: Record<string, Entries> = {
     sceneDrawer: ["local", "the phone's drawer"],
     mapPx: ["local", "the layout"],
   },
+  "board/Layers.tsx": {
+    drawing: ["local", "a gesture in progress: freehand ink stroke"],
+    arrowing: ["local", "a gesture in progress: arrow drag"],
+    erasing: ["local", "a gesture in progress: erase scrub preview"],
+    dragCallout: ["local", "a gesture in progress: callout drag preview"],
+    editing: ["local", "text being typed: callout editor"],
+    laser: ["wired", "presence: your active laser trail while held"],
+    box: ["local", "a gesture in progress: marquee selection box"],
+    pings: ["local", "transient map ping animations from peers"],
+    movingArrow: ["local", "a gesture in progress: arrow endpoint drag"],
+    movingStroke: ["local", "a gesture in progress: stroke drag preview"],
+    menu: ["local", "a placed item's context menu"],
+    doorMenu: ["local", "a doorway's context menu"],
+    objMenu: ["local", "an objective's context menu"],
+    mapMenu: ["local", "empty-map context menu"],
+    laserNow: ["local", "animation clock for laser trail fade"],
+    b: ["local", "per-segment laser geometry endpoint"],
+    clip: ["local", "per-segment laser joint clip path"],
+  },
+  "board/Tokens.tsx": {
+    drag: ["local", "a gesture in progress: hero token drag"],
+    hovered: ["local", "the hero token under your pointer for local edit/key affordance"],
+    timing: ["local", "text being typed: respawn countdown editor"],
+    armed: ["local", "a gesture in progress: touch long-press state"],
+    el: ["local", "an element"],
+    echo: ["local", "transient last-seen ghost fade after hero reappears"],
+  },
+  "board/TopBar.tsx": {
+    renaming: ["local", "text being typed: hero slot rename"],
+  },
+  "board/TopBarParts.tsx": {
+    unit: ["local", "the layout: ResizeObserver scale unit"],
+    preview: ["local", "a gesture in progress: ult ring drag preview"],
+    menu: ["local", "a hero's context menu"],
+  },
   // A session's own (sessions.md §6): the open tab is the registry's `session.tab`, held in the
   // session's store (session/follow.ts); the rest is listed here.
   "session/follow.ts": {
@@ -174,6 +209,20 @@ export const DISCLOSURES: Record<string, Entries> = {
   "player/MapControls.tsx": { "map-layers": ["personal", "the Map layers popover being open: layout (operator 2026-11-11)"] },
 };
 
-/** The files the guard reads: Player, the board's root, the map's hover, and the session's view
- * and follow. A new file under player/ is covered without a change here. */
-export const SCANNED = { dirs: ["player"], files: ["board/Board.tsx", "map/HoverLabel.tsx", "session/SessionView.tsx", "session/follow.ts", "session/state.ts"] };
+/** The files the guard reads: Player, the board's core view/chrome modules, the map's hover, and
+ * the session's view and follow. A new file under player/ is covered without a change here. */
+export const SCANNED = {
+  dirs: ["player"],
+  files: [
+    "board/Board.tsx",
+    "board/Layers.tsx",
+    "board/PhoneBuildSheet.tsx",
+    "board/Tokens.tsx",
+    "board/TopBar.tsx",
+    "board/TopBarParts.tsx",
+    "map/HoverLabel.tsx",
+    "session/SessionView.tsx",
+    "session/follow.ts",
+    "session/state.ts",
+  ],
+};
