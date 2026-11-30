@@ -8,15 +8,15 @@
 // - the presenter's open builds (one hero's, or All builds) open for the follower.
 
 import { createServer } from "node:http";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Page, expect, test } from "./fixtures";
 import { joinNew, revealControls } from "./helpers";
-import { Server, TIMELINE_FORMAT, newBoardUrl } from "./server";
+import { followTimeline, loadSyntheticMatch, scrubTo as scrubMatch } from "./match-helpers";
+import { Server, newBoardUrl } from "./server";
 
 const ID = "129000091";
-const N = 60;
 const queue = mkdtempSync(join(tmpdir(), "mapcro-e2e-follow-view-"));
 let upstream: ReturnType<typeof createServer>;
 let server: Server;
@@ -36,80 +36,10 @@ test.afterAll(() => {
   upstream.close();
 });
 
-const range = <T,>(f: (s: number) => T) => Array.from({ length: N + 1 }, (_, s) => f(s));
-const pack = (rows: [number, number, number][]) => {
-  const b = Buffer.alloc(rows.length * 6);
-  rows.forEach(([id, x, y], i) => {
-    b.writeUInt16LE(id, i * 6);
-    b.writeInt16LE(x, i * 6 + 2);
-    b.writeInt16LE(y, i * 6 + 4);
-  });
-  return b.toString("base64");
-};
-
-/**
- * - Amber 1 dies at 20 (back at 30), seen by Sapphire 10–19.8 s; Sapphire 2 dies at 40 (back at
- *   50), never seen by Amber. Both deaths have recaps, and both are in the events list.
- * - Sapphire 0 is stunned 10–30 s (CC) and above ground all match (Elevation); four troopers.
- */
-function timeline() {
-  return {
-    match_id: Number(ID), start_time: 0, duration_s: N, source: "replay", tier: "replay", build: 6839, reanchored: 0, format: TIMELINE_FORMAT,
-    players: (["amber", "sapphire"] as const).flatMap((team) =>
-      [0, 1, 2, 3, 4, 5].map((slot) => {
-        const a1 = team === "amber" && slot === 1;
-        const s2 = team === "sapphire" && slot === 2;
-        const s0 = team === "sapphire" && slot === 0;
-        const dead = (s: number) => (a1 && s >= 20 && s < 30) || (s2 && s >= 40 && s < 50);
-        const at = { x: slot * 1500 - 4000, y: team === "amber" ? -3000 : 3000 };
-        return {
-          team, slot, hero_id: 1 + slot, name: `${team === "amber" ? "A" : "S"}${slot}`,
-          x: range((s) => (dead(s) ? null : at.x)),
-          y: range((s) => (dead(s) ? null : at.y)),
-          health: range((s) => (dead(s) ? 0 : 100)),
-          deaths: a1 ? [20] : s2 ? [40] : [],
-          respawn: a1 ? [[20, 30]] : s2 ? [[40, 50]] : [],
-          souls: [[0, 500]], ult: range(() => 0),
-          seen: a1 ? [[100, 198]] : [],
-          items: [[50, 715_762_406, 0]],
-          abilities: [], casts: [], charges: [], effects: [],
-          cc: s0 ? [[100, 300, 20, 255, 0]] : [],
-          height: s0 ? [[0, 1]] : [],
-          recaps: a1 ? [{ t: 200, damage: [[7, 0, 640], [255, 0, 120]], cc: [] }] : s2 ? [{ t: 400, damage: [[1, 0, 900]], cc: [] }] : [],
-        };
-      }),
-    ),
-    objectives: [], mid_boss: [], rifts: [], powerups: [],
-    events: [
-      { t: 20, kind: "death", team: "amber", slot: 1, hero_id: 2, x: -2500, y: -3000 },
-      { t: 40, kind: "death", team: "sapphire", slot: 2, hero_id: 3, x: -1000, y: 3000 },
-    ],
-    waves: [{ lane: "lane4", t: range(() => 500), stale: [] }],
-    troopers: { every_s: 1, amber: range(() => pack([[0, 0, -1000], [1, 150, -1000]])), sapphire: range(() => pack([[10, 0, 1000], [11, 150, 1000]])) },
-  };
-}
-
 const answered = new Set<string>();
-async function open(p: Page) {
-  await p.getByTestId("mode-player").click();
-  await revealControls(p, "match-id");
-  await p.getByTestId("match-id").fill(ID);
-  await p.getByTestId("match-load").click();
-  await p.getByTestId("match-file").setInputFiles({ name: `${ID}.dem`, mimeType: "application/octet-stream", buffer: Buffer.concat([Buffer.from("PBDEMS2\0", "binary"), Buffer.alloc(4096)]) });
-  let job = "";
-  await expect.poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${ID}-`) && f.endsWith(".dem") && !answered.has(f)) ?? "")).not.toBe("");
-  answered.add(job);
-  writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(timeline()));
-  await expect(p.getByTestId("match-tier")).toHaveText("Full replay");
-}
-
-async function scrubTo(p: Page, t: number) {
-  await p.getByTestId("match-time").evaluate((el, t) => {
-    (el as HTMLInputElement).value = String(t);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }, t);
-  await expect(p.getByTestId("match-clock")).toContainText(`0:${String(t).padStart(2, "0")} /`);
-}
+const open = (p: Page) =>
+  loadSyntheticMatch(p, queue, ID, () => followTimeline(ID, { troopers: true, objectiveEvent: false }), { answered, waitClock: false });
+const scrubTo = (p: Page, t: number) => scrubMatch(p, t, true);
 
 const TOGGLES = ["troopers", "health", "pings", "cc", "movement", "heals", "crates"] as const;
 type Layers = Record<(typeof TOGGLES)[number], boolean>;

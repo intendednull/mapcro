@@ -18,15 +18,15 @@
 // landing left while Open match makes its board doesn't move the user after; and the same board
 // under another token mounts afresh with the stroke the old mount just drew.
 
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Page, type Route, expect, test } from "./fixtures";
-import { editLink, gesture, joinNew, revealControls } from "./helpers";
-import { Server, TIMELINE_FORMAT, newBoardUrl } from "./server";
+import { type Fresh, beyond, editLink, freshLanding as freshLandingAt, gesture, joinNew, markWatch, revealControls, running, sinceOf, watch } from "./helpers";
+import { loadSyntheticMatch, stillTimeline } from "./match-helpers";
+import { Server, newBoardUrl } from "./server";
 
-const N = 120;
 const queue = mkdtempSync(join(tmpdir(), "mapcro-e2e-board-unmount-"));
 let upstream: ReturnType<typeof createServer>;
 let server: Server;
@@ -46,295 +46,9 @@ test.afterAll(() => {
   upstream.close();
 });
 
-const range = <T,>(f: (s: number) => T) => Array.from({ length: N + 1 }, (_, s) => f(s));
-/** A match whose heroes stand still, `shift` apart between matches (so a hover carried from one
- * board to the other would label a token away from the pointer). */
-function timeline(id: string, shift: number) {
-  return {
-    match_id: Number(id), start_time: 0, duration_s: N, source: "replay", tier: "replay", build: 6839, reanchored: 0, format: TIMELINE_FORMAT,
-    players: (["amber", "sapphire"] as const).flatMap((team) =>
-      [0, 1, 2, 3, 4, 5].map((slot) => ({
-        team, slot, hero_id: 1 + slot, name: `${team === "amber" ? "A" : "S"}${slot}`,
-        x: range(() => slot * 1500 - 4000 + shift), y: range(() => (team === "amber" ? -3000 : 3000) + shift),
-        health: range(() => 100), deaths: [], respawn: [], souls: [[0, 500]], ult: range(() => 0), seen: [],
-        items: [[50, 715_762_406, 0]], abilities: [], casts: [], charges: [], effects: [], cc: [], height: [], recaps: [],
-      })),
-    ),
-    objectives: [], mid_boss: [], rifts: [], powerups: [], events: [],
-    waves: [{ lane: "lane4", t: range(() => 500), stale: [] }],
-    troopers: { every_s: 1, amber: range(() => ""), sapphire: range(() => "") },
-  };
-}
-
-/** Load a match as an editor does, the worker's answer written by hand (as follow-matrix). */
-async function load(p: Page, id: string, shift: number) {
-  const bar = p.getByTestId("player");
-  if (!(await bar.count()) || (await bar.getAttribute("data-state")) !== "match") await p.getByTestId("mode-player").first().click();
-  await revealControls(p, "match-id");
-  await p.getByTestId("match-id").fill(id);
-  await p.getByTestId("match-load").click();
-  await p.getByTestId("match-file").setInputFiles({ name: `${id}.dem`, mimeType: "application/octet-stream", buffer: Buffer.concat([Buffer.from("PBDEMS2\0", "binary"), Buffer.alloc(4096)]) });
-  let job = "";
-  await expect.poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${id}-`) && f.endsWith(".dem")) ?? "")).not.toBe("");
-  writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(timeline(id, shift)));
-  await expect(p.getByTestId("match-tier")).toHaveText("Full replay");
-  await expect(p.getByTestId("match-clock")).toBeVisible();
-}
-
-// ---- the instrument: what a page has running, counted from before the app loads ----
-
-interface Running {
-  intervals: string[];
-  /** Timeouts set, rAF callbacks asked for and requests made (method and path) during the quiet
-   * window. */
-  timeoutsSet: string[];
-  rafs: string[];
-  requests: string[];
-  /** One-shot timeouts set and not yet run or cleared (where each was set). */
-  pending: string[];
-  /** Uploads (XHR) not yet ended. */
-  xhrs: number;
-  /** Body children left inert (a modal's). */
-  inert: number;
-  /** IndexedDB connections open. */
-  idb: number;
-  /** Listeners on window and document, as `target type` (a `once` one until it runs). */
-  listeners: string[];
-  /** Observers observing something (made and not disconnected). */
-  observers: string[];
-  sockets: number;
-}
-
-function watch() {
-  type Site = string;
-  // Where a call came from, in the app's own code: the first two frames of the app's bundle.
-  // Playwright's own (its injected script, anonymous) are left out of every count.
-  const site = (): Site | undefined => {
-    const lines = (new Error().stack ?? "").split("\n").filter((l) => l.includes("/assets/"));
-    return lines.length ? lines.slice(0, 2).map((l) => l.trim().replace(/^at /, "").replace(/https?:\/\/[^/]+\//, "")).join(" < ") : undefined;
-  };
-  const intervals = new Map<number, Site>();
-  /** One-shot timeouts set and not yet run or cleared. */
-  const pending = new Map<number, Site>();
-  type Log = { timeouts: Site[]; rafs: Site[]; requests: string[] };
-  const log = (): Log => ({ timeouts: [], rafs: [], requests: [] });
-  let quiet: Log | undefined;
-  /** What was set or asked for since `__mark` (the board being left), or since the page loaded:
-   * a long one-shot timer set as the board goes (a 5 s retry, a reconnect's backoff) shows here
-   * even if it fires after the quiet window, and in `pending` while it waits. */
-  let since = log();
-  const request = (what: string) => {
-    quiet?.requests.push(what);
-    since.requests.push(what);
-  };
-  const w = window as unknown as Record<string, unknown>;
-  const si = window.setInterval.bind(window);
-  const ci = window.clearInterval.bind(window);
-  const st = window.setTimeout.bind(window);
-  const ct = window.clearTimeout.bind(window);
-  const ra = window.requestAnimationFrame.bind(window);
-  w.setInterval = (fn: TimerHandler, ms?: number, ...a: unknown[]) => {
-    const id = si(fn, ms, ...a);
-    const at = site();
-    if (at) intervals.set(id, at);
-    return id;
-  };
-  w.setTimeout = (fn: TimerHandler, ms?: number, ...a: unknown[]) => {
-    const at = site();
-    if (!at || typeof fn !== "function") return st(fn, ms, ...a);
-    quiet?.timeouts.push(at);
-    since.timeouts.push(at);
-    const id: number = st((...b: unknown[]) => {
-      pending.delete(id);
-      (fn as (...b: unknown[]) => void)(...b);
-    }, ms, ...a);
-    pending.set(id, at);
-    return id;
-  };
-  // A timeout and an interval share ids: either clear stops either.
-  w.clearTimeout = (id?: number) => {
-    if (id !== undefined) {
-      intervals.delete(id);
-      pending.delete(id);
-    }
-    ct(id);
-  };
-  w.clearInterval = (id?: number) => {
-    if (id !== undefined) {
-      intervals.delete(id);
-      pending.delete(id);
-    }
-    ci(id);
-  };
-  w.requestAnimationFrame = (fn: FrameRequestCallback) => {
-    const at = site();
-    if (at) {
-      quiet?.rafs.push(at);
-      since.rafs.push(at);
-    }
-    return ra(fn);
-  };
-  // Listeners on window and document (an element's go with it).
-  const listening = new Map<string, number>();
-  const key = (t: EventTarget, type: string, o?: boolean | AddEventListenerOptions) => `${t === window ? "window" : "document"} ${type}${(typeof o === "boolean" ? o : !!o?.capture) ? " capture" : ""}`;
-  const handlers = new WeakMap<object, Set<string>>();
-  // A `once` listener is counted until it runs: it's added as a wrapper that uncounts itself
-  // first (and is what a removeEventListener of the original removes).
-  const wrappers = new WeakMap<object, Map<string, EventListener>>();
-  const add = EventTarget.prototype.addEventListener;
-  const remove = EventTarget.prototype.removeEventListener;
-  const uncount = (fn: object, k: string) => {
-    if (handlers.get(fn)?.delete(k)) listening.set(k, listening.get(k)! - 1);
-  };
-  EventTarget.prototype.addEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) {
-    if ((this === window || this === document) && fn && site()) {
-      const k = key(this, type, o);
-      const seen = handlers.get(fn) ?? new Set();
-      if (!seen.has(k)) {
-        seen.add(k);
-        handlers.set(fn, seen);
-        listening.set(k, (listening.get(k) ?? 0) + 1);
-        // A listener given an AbortSignal goes when it aborts, with no remove.
-        if (typeof o === "object" && o.signal) o.signal.addEventListener("abort", () => uncount(fn, k), { once: true });
-        if (typeof o === "object" && o.once) {
-          const run: EventListener = (e) => {
-            uncount(fn, k);
-            wrappers.get(fn)?.delete(k);
-            return typeof fn === "function" ? fn.call(this, e) : fn.handleEvent(e);
-          };
-          const ws = wrappers.get(fn) ?? new Map<string, EventListener>();
-          ws.set(k, run);
-          wrappers.set(fn, ws);
-          return add.call(this, type, run, o);
-        }
-      }
-    }
-    return add.call(this, type, fn, o);
-  };
-  EventTarget.prototype.removeEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions) {
-    if ((this === window || this === document) && fn) {
-      const k = key(this, type, o);
-      uncount(fn, k);
-      const run = wrappers.get(fn)?.get(k);
-      if (run) {
-        wrappers.get(fn)!.delete(k);
-        return remove.call(this, type, run, o);
-      }
-    }
-    return remove.call(this, type, fn, o);
-  };
-  // Observers, and sockets.
-  const observing = new Map<object, string>();
-  for (const name of ["ResizeObserver", "IntersectionObserver", "MutationObserver"] as const) {
-    const Base = w[name] as { new (...a: never[]): { observe(...a: unknown[]): void; disconnect(): void } };
-    w[name] = class extends Base {
-      override observe(...a: unknown[]) {
-        const at = site();
-        if (at) observing.set(this, `${name} ${at}`);
-        return super.observe(...a);
-      }
-      override disconnect() {
-        observing.delete(this);
-        return super.disconnect();
-      }
-    };
-  }
-  // Requests: fetch and XHR.
-  const path = (u: unknown) => new URL(String(u instanceof Request ? u.url : u), location.href).pathname.replace(/[A-Za-z0-9_-]{22}/, "<board>").replace(/\d{6,}/, "<match>");
-  const f = window.fetch.bind(window);
-  w.fetch = (u: RequestInfo | URL, init?: RequestInit) => {
-    if (site()) request(`${init?.method ?? "GET"} ${path(u)}`);
-    return f(u, init);
-  };
-  let xhrs = 0;
-  const open = XMLHttpRequest.prototype.open;
-  const send = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, m: string, u: string | URL, ...a: unknown[]) {
-    request(`${m} ${path(u)}`);
-    return (open as (...a: unknown[]) => void).call(this, m, u, ...a);
-  };
-  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
-    xhrs++;
-    this.addEventListener("loadend", () => xhrs--, { once: true });
-    return send.call(this, body);
-  };
-  // IndexedDB connections: opened, and not closed (by us or a version change).
-  let idb = 0;
-  const idbOpen = IDBFactory.prototype.open;
-  IDBFactory.prototype.open = function (this: IDBFactory, name: string, version?: number) {
-    const req = idbOpen.call(this, name, version);
-    req.addEventListener("success", () => {
-      idb++;
-      let closed = false;
-      const db = req.result;
-      const close = db.close.bind(db);
-      db.close = () => {
-        if (!closed) idb--;
-        closed = true;
-        close();
-      };
-      db.addEventListener("close", () => {
-        if (!closed) idb--;
-        closed = true;
-      });
-    });
-    return req;
-  };
-  const sockets: WebSocket[] = [];
-  const WS = window.WebSocket;
-  w.WebSocket = class extends WS {
-    constructor(url: string | URL, protocols?: string | string[]) {
-      super(url, protocols);
-      sockets.push(this);
-    }
-  };
-  w.__mark = () => void (since = log());
-  w.__since = () => ({ timeouts: [...since.timeouts].sort(), rafs: [...since.rafs].sort(), requests: [...since.requests].sort() });
-  w.__running = async (ms: number) => {
-    quiet = log();
-    await new Promise((r) => st(r, ms));
-    const q = quiet;
-    quiet = undefined;
-    return {
-      intervals: [...intervals.values()].sort(),
-      timeoutsSet: q.timeouts.sort(),
-      rafs: q.rafs.sort(),
-      requests: q.requests.sort(),
-      pending: [...pending.values()].sort(),
-      xhrs,
-      idb,
-      inert: [...document.body.children].filter((c) => (c as HTMLElement).inert).length,
-      listeners: [...listening].flatMap(([k, n]) => Array<string>(Math.max(0, n)).fill(k)).sort(),
-      observers: [...observing.values()].sort(),
-      sockets: sockets.filter((s) => s.readyState === WebSocket.CONNECTING || s.readyState === WebSocket.OPEN).length,
-    } satisfies Running;
-  };
-}
-
-/** What the page runs over a quiet 2.5 s (no input meanwhile): longer than the board's polls
- * (the replay job's 1.5 s, the upload queue's 2 s). */
-const running = (p: Page): Promise<Running> => p.evaluate(() => (window as unknown as { __running: (ms: number) => Promise<Running> }).__running(2500));
-/** Timeouts set, rAFs asked for and requests made since the board was left (or the page loaded). */
-interface Since {
-  timeouts: string[];
-  rafs: string[];
-  requests: string[];
-}
-const sinceOf = (p: Page): Promise<Since> => p.evaluate(() => (window as unknown as { __since: () => Since }).__since());
-/** The landing on a fresh page: what it runs, and what it set going as it loaded. */
-interface Fresh {
-  running: Running;
-  since: Since;
-}
-async function freshLanding(p: Page): Promise<Fresh> {
-  await p.goto(`${server.url}/`);
-  await expect(p.getByTestId("open-match")).toBeVisible();
-  const r = await running(p);
-  expect(r.sockets).toBe(0);
-  return { running: r, since: await sinceOf(p) };
-}
-/** The places in `now` that `base` never set from. */
-const beyond = (now: string[], base: string[]) => [...new Set(now)].filter((at) => !base.includes(at));
+const load = (p: Page, id: string, shift: number) =>
+  loadSyntheticMatch(p, queue, id, () => stillTimeline(id, { duration: 120, shift }));
+const freshLanding = (p: Page): Promise<Fresh> => freshLandingAt(p, server.url);
 
 /** Show `url` as back or forward does: a history entry for it, then a traversal onto it. */
 async function open(p: Page, url: string) {
@@ -349,10 +63,8 @@ async function open(p: Page, url: string) {
 /** Leave the board by the browser's Back (`steps` entries back): to the landing, the page never
  * reloaded. Requests, timeouts and rAFs are counted from here. */
 async function back(p: Page, steps = 1) {
-  await p.evaluate((n) => {
-    (window as unknown as { __mark: () => void }).__mark();
-    history.go(-n);
-  }, steps);
+  await markWatch(p);
+  await p.evaluate((n) => history.go(-n), steps);
   await expect(p.getByTestId("open-match")).toBeVisible();
 }
 
