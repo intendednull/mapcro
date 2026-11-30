@@ -58,6 +58,7 @@ export const SIGNALS: Record<string, Entries> = {
   },
   "player/Player.tsx": {
     picking: ["local", "a dialog"],
+    parserFmt: ["local", "data: this desktop build's embedded parser format"],
     why: ["local", "a disclosure in the replay notice"],
     fresh: ["local", "the replay notice"],
   },
@@ -125,7 +126,7 @@ export const SIGNALS: Record<string, Entries> = {
     phone: ["local", "the layout"],
     landscape: ["local", "the layout: the orientation, which picks the docked panel"],
     phoneEdit: ["personal", "your editing tools and gestures"],
-    phoneSheet: ["personal", "the phone's open sheet (Events, Map layers, More): layout"],
+    phoneSheet: ["personal", "the phone's open sheet (Events, Map layers, Notes, More): layout"],
     lastBuild: ["personal", "the build the landscape dock's Build tab reopens: layout, like phoneSheet"],
     noteDraft: ["local", "text being typed"],
     sceneDrawer: ["local", "the phone's drawer"],

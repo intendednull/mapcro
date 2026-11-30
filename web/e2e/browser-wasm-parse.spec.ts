@@ -229,7 +229,7 @@ test("queue_full upload and busy source offer Parse in this browser, running rea
     });
 
     await expect(second.page.getByTestId("match-tier")).toHaveText("Full replay", { timeout: 15_000 });
-    await expect(second.page.getByTestId("match-credit")).toHaveText("Replay: uploaded");
+    await expect(second.page.getByTestId("match-credit")).toHaveText("Replay: parsed on your machine");
     await second.guards.assertClean();
   } finally {
     await waiter.release();
@@ -271,7 +271,7 @@ test("waiting bar offers Parse in this browser beside Cancel, releases reservati
   await waitingParseBtn.click();
   await expect(page.getByTestId("match-tier")).toHaveText("Full replay", { timeout: 15_000 });
   await expect(page.getByTestId("upload-progress")).toHaveCount(0);
-  await expect(page.getByTestId("match-credit")).toHaveText("Replay: uploaded");
+  await expect(page.getByTestId("match-credit")).toHaveText("Replay: parsed on your machine");
   expect(releaseCalls).toBe(1);
   expect(timelineEncoding).toBe("gzip");
 

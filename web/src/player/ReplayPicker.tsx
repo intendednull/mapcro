@@ -19,7 +19,7 @@ import { type CardData, PAGE, PICKER_POLL_MS, type Preview, type PreviewTeam, le
 /** A replay picked from the folder: its id, its parse (gzipped timeline) and its file. */
 export interface Picked {
   id: string;
-  timeline: () => Promise<Blob>;
+  timeline: (opts?: { signal?: AbortSignal }) => Promise<Blob>;
   file: () => Promise<File>;
 }
 
@@ -86,7 +86,7 @@ export function ReplayPicker(p: { source: LocalSource; art?: Art | undefined; cu
       // The chooser couldn't open: the folder stays as it was.
     }
   };
-  const pick = (id: string) => p.onPick({ id, timeline: () => p.source.timeline(id), file: () => p.source.read(id) });
+  const pick = (id: string) => p.onPick({ id, timeline: (opts) => p.source.timeline(id, opts), file: () => p.source.read(id) });
 
   return (
     <ModalScrim testid="replay-picker-scrim" class="picker-scrim" onClose={p.onClose}>

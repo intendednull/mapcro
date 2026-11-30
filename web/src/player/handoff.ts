@@ -8,7 +8,7 @@ export interface Handoff {
   file?: File | undefined;
   /** In the Windows app, the replay picked from its folder: parsed there, and only the timeline
    * sent (the file is the fallback for a server without the timeline route). */
-  local?: { timeline: () => Promise<Blob>; file: () => Promise<File> } | undefined;
+  local?: { timeline: (opts?: { signal?: AbortSignal }) => Promise<Blob>; file: () => Promise<File> } | undefined;
   /** The upload started and the match is attached: the landing's "Your boards" keeps it. */
   opened: () => void;
 }

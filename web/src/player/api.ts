@@ -54,6 +54,10 @@ export interface JobState {
   /** Done, from this board's upload, but parsed by an older worker: uploading the file again
    * gives the newer layers (its demo went with its parse, so it can't be parsed again). */
   stale?: boolean;
+  /** Done, from a timeline parsed on the user's machine (`POST …/replays/{id}/timeline`). */
+  client?: boolean;
+  /** Current server timeline format version, stamped on status answers (`TD-48`). */
+  timeline_format?: number;
 }
 
 /** This board's upload, parsed by an older worker (spec §6a, format versions). */

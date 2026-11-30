@@ -3,8 +3,8 @@
 // app's "Update available" (desktop/README.md, Updates): the installed app's banner with Install
 // and Later, the portable app's link to the new zip.
 
-import { Match, Show, Switch, createResource, createSignal, onCleanup, onMount } from "solid-js";
-import { type PromptState, WINDOWS_APP_PORTABLE_URL, appUpdate, bridge, desktopAppLinks, updatePrompt } from "../player/desktop";
+import { Match, Show, Switch, createResource, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { type PromptState, UPDATE_NEEDED_EVENT, WINDOWS_APP_PORTABLE_URL, appUpdate, bridge, desktopAppLinks, updatePrompt } from "../player/desktop";
 import { type BoardLink, linkHref, openInAppHref, parseLink } from "../core/applink";
 import { ModalScrim } from "./ModalScrim";
 import { dialogKeys } from "./modal";
@@ -132,7 +132,14 @@ export function UpdateLink(p: { class?: string; sep?: string }) {
 export function UpdateBanner() {
   const [state, setState] = createSignal<PromptState>({ kind: "hidden" });
   const prompt = updatePrompt(setState);
-  onMount(() => void prompt.start());
+  onMount(() => {
+    void prompt.start();
+    const wake = () => {
+      if (untrack(state).kind === "hidden") void prompt.start();
+    };
+    window.addEventListener(UPDATE_NEEDED_EVENT, wake);
+    onCleanup(() => window.removeEventListener(UPDATE_NEEDED_EVENT, wake));
+  });
   return (
     <Show when={state().kind !== "hidden"}>
       <div class="app-update" role="status" data-testid="app-update-banner" data-state={state().kind}>

@@ -12,13 +12,16 @@ import {
   WINDOWS_APP_PORTABLE_URL,
   WINDOWS_APP_URL,
   LATER_KEY,
+  UPDATE_NEEDED_EVENT,
   type PromptState,
   appUpdate,
   desktopAppLinks,
+  desktopParserFormat,
   installUpdate,
   updatePrompt,
   desktopOs,
 } from "../src/player/desktop";
+import { markOutdated } from "../src/player/reparse";
 import { openInAppHref } from "../src/core/applink";
 
 const UA = {
@@ -126,6 +129,13 @@ describe("appUpdate", () => {
   it("is the version the app reports, and how to offer it", async () => {
     expect(await appUpdate(answering({ version: "0.2.3", kind: "install" }))).toEqual({ version: "0.2.3", kind: "install" });
     expect(await appUpdate(answering({ version: "0.2.3", kind: "link" }))).toEqual({ version: "0.2.3", kind: "link" });
+    expect(await appUpdate(answering({ version: "0.2.3", kind: "install", parser_format: 11 }))).toEqual({ version: "0.2.3", kind: "install", parserFormat: 11 });
+  });
+  it("desktopParserFormat reads parser_info first and falls back to app_update (TD-48)", async () => {
+    expect(await desktopParserFormat(async (cmd) => (cmd === "parser_info" ? { parser_format: 10 } : null))).toBe(10);
+    expect(await desktopParserFormat(async (cmd) => (cmd === "app_update" ? { version: "0.2.3", kind: "install", parser_format: 9 } : Promise.reject("unknown_command")))).toBe(9);
+    expect(await desktopParserFormat(async () => Promise.reject("unknown_command"))).toBeUndefined();
+    expect(await desktopParserFormat(undefined)).toBeUndefined();
   });
   it("takes an app before 0.2.2's bare version as the portable link (only portable answered one)", async () => {
     expect(await appUpdate(answering("0.2.0"))).toEqual({ version: "0.2.0", kind: "link" });
@@ -221,6 +231,17 @@ describe("updatePrompt (the installed app's banner)", () => {
     const newer: PromptState[] = [];
     await updatePrompt((s) => newer.push(s), { invoke: updatingApp({ offer: { version: "0.2.4", kind: "install" } }).invoke, storage }).start();
     expect(newer).toEqual([{ kind: "offer", version: "0.2.4" }]);
+
+    // If outdated_parser is flagged after Later, Later is cleared so the same version offers Install again.
+    storage.m.set(LATER_KEY, "0.2.4");
+    let notified = 0;
+    const events = new EventTarget();
+    events.addEventListener(UPDATE_NEEDED_EVENT, () => void notified++);
+    markOutdated(storage, events);
+    expect(notified).toBe(1);
+    const revived: PromptState[] = [];
+    await updatePrompt((s) => revived.push(s), { invoke: updatingApp({ offer: { version: "0.2.4", kind: "install" } }).invoke, storage }).start();
+    expect(revived).toEqual([{ kind: "offer", version: "0.2.4" }]);
   });
 
   it("shows nothing in a browser, when up to date, in the portable app (its link instead) or an older app", async () => {

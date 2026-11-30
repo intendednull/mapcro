@@ -4,6 +4,8 @@
 // small alert offers one click: "Outdated" with Reparse, through the same path as a pick
 // (`host.takeLocal`). Pure, so `reparse.test.ts` covers the table.
 
+import { UPDATE_NEEDED_EVENT, clearUpdateLater } from "./desktop";
+
 /** What the alert offers: Reparse; the update (the app's parser is older than the server's, so
  * a reparse can't help); or nothing, and the source panel's upload stays the way (today's). */
 export type ReparseOffer = "reparse" | "update" | undefined;
@@ -27,16 +29,21 @@ export function reparseOffer(o: {
   inFolder: boolean;
   /** This run's app had a timeline refused as `outdated_parser`. */
   outdated: boolean;
+  /** This desktop build's embedded parser format (`desktop.ts` `desktopParserFormat`). */
+  parserFormat?: number | undefined;
+  /** Current server timeline format (`status.timeline_format`). */
+  timelineFormat?: number | undefined;
 }): ReparseOffer {
   if (!o.app || !o.stale || !o.canUpload) return undefined;
-  if (o.outdated) return "update";
+  const behind = o.parserFormat !== undefined && o.timelineFormat !== undefined && o.parserFormat < o.timelineFormat;
+  if (o.outdated || behind) return "update";
   return o.inFolder ? "reparse" : undefined;
 }
 
 /** Where "this app's parser is older than the server's" is kept: the window's sessionStorage, which
  * a page load in the app keeps and quitting the app (the only way to a new parser) drops. */
 export const OUTDATED_KEY = "mapcro.app-outdated";
-type Session = Pick<Storage, "getItem" | "setItem">;
+type Session = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "removeItem">>;
 
 const session = (): Session | undefined => {
   try {
@@ -46,12 +53,21 @@ const session = (): Session | undefined => {
   }
 };
 
-/** The server refused this app's timeline as older than its format. */
-export function markOutdated(storage: Session | undefined = session()) {
+/** The server refused (or pre-check flagged) this app's parser as older than its format. */
+export function markOutdated(
+  storage: Session | undefined = session(),
+  target: { dispatchEvent?: (e: Event) => boolean } | undefined = globalThis,
+) {
   try {
     storage?.setItem(OUTDATED_KEY, "1");
   } catch {
     // Storage full or off: Reparse is offered again, and refused the same way.
+  }
+  clearUpdateLater(storage);
+  try {
+    target?.dispatchEvent?.(new Event(UPDATE_NEEDED_EVENT));
+  } catch {
+    // Non-DOM test environment without Event/dispatchEvent.
   }
 }
 
