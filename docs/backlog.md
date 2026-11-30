@@ -264,6 +264,9 @@ didn't grow with match time; it was per frame of playback. Branch `late-perf` cu
 per frame by about two thirds (main thread 51% → 31% at 1x; 27 → 47 fps at 4x; tooltips at 4x
 while playing 156 → 96 ms), see its commit. What's left:
 
+- **Playback style storm fixed (`player-playback-perf`, 2026-11-29, `16c56d02`, [player-render-cost](research/player-render-cost.md)):**
+  - After phone `:has()` rules landed, quiet-box `just perf-player 134623152 300,1735 1,4` (`4380a6ab`) showed `UpdateLayoutTree` had jumped 15× to `1,160–1,164 ms / 3 s` (4× playing `20.0–21.3 fps`, 4× hover `453 ms`).
+  - Replacing `html:has(.phone)`/`body:has(.phone-player)` with `html.phone-shell`/`html.phone-player-shell`, narrowing `:has()` to `>`, memoizing per-frame attributes on `Tokens.tsx`/`TrooperDots`/`Events`/`PlayerTopBar`/`Skulls`/`Urn`/`Lanes`, moving `--p` to leaf `.match-range`, and batching `ease` into a single shared rAF cut `UpdateLayoutTree` by **~91%** (`1,164 → 101 ms` at 1×), `style %` `31.3 → 3.4%`, `main %` `64.5 → 34.4%`, raised 4× playing from **`20.0 → 47.7 fps`** (`15` long tasks / `1,189 ms` → `1` / `50 ms`), cut 4× hover **`452.8 → 103.9 ms`** and 1× hover **`114.2 → 32.4 ms`**, and cut 4× Tab **`198.3/359.6 → 136.3/163.7 ms`**. Extended `player-topbar-writes.spec.ts` guards `0` redundant writes across portraits, tokens, troopers, and `.pl-scrub` (`TD-53` done).
 - **The map's drawing is now the bulk of a frame** (trace at 1x, 3 s of play at 28:55): Layerize
   200 ms, PrePaint 118, HitTest 115, Paint 111, style 76, layout 51, against 309 ms of JS. Hiding
   the map cuts Layerize to 62 and HitTest to 56; most of the invalidations are troopers (about
