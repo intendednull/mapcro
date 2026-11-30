@@ -239,7 +239,7 @@ describe("Player's frame", () => {
         const move = replayTier ? movementAt(p, t) : undefined;
         return {
           present: true, hero: p.hero_id, name: p.name ?? null, alive: x.pos !== null, pos: x.pos, last: x.last, respawn: x.respawn,
-          souls: x.souls, ult: x.ult, health: x.health,
+          souls: x.souls, ult: x.ult, health: x.health, level: scoreboardValueAt(p.level, t) ?? undefined,
           inSight: s?.seen === true,
           lastSeen: s && !s.seen ? { at: s.at, ago: s.ago } : null,
           cc: replayTier ? crowdControlAt(p, t) : undefined,
@@ -298,7 +298,7 @@ describe("Player's frame", () => {
   it("MapState: a slot, marker or lane the match doesn't have is empty; so is everything with no timeline", () => {
     const m = replay();
     const { state, setTl, dispose } = stateOf(m, 4.25);
-    const none = { present: false, hero: null, name: null, alive: false, pos: null, last: null, respawn: null, souls: null, ult: null, health: null, inSight: true, lastSeen: null, cc: undefined, height: undefined, zipline: false };
+    const none = { present: false, hero: null, name: null, alive: false, pos: null, last: null, respawn: null, souls: null, ult: null, health: null, level: undefined, inSight: true, lastSeen: null, cc: undefined, height: undefined, zipline: false };
     const noMarker = { down: false, site: undefined, shopClosed: false, camp: undefined, powerup: undefined, health: undefined, rift: undefined };
     const values = (o: object) => Object.fromEntries(Object.entries(o).map(([k, f]) => [k, (f as () => unknown)()]));
     expect(values(state.hero("amber-9"))).toEqual(none);
@@ -355,6 +355,7 @@ describe("Player's frame", () => {
 
   it("MapState: a reader of one field runs when that value changes, not each frame", () => {
     const m = replay();
+    m.players[7]!.level = [[0, 1], [4, 5], [9, 12]];
     const { state, setT, dispose } = stateOf(m, 3);
     createRoot((stop) => {
       const count = (read: () => unknown) => {
@@ -365,18 +366,20 @@ describe("Player's frame", () => {
       const h = state.hero("sapphire-1"); // i = 7: souls move at 2 and 9, its place every frame
       const koth = state.marker(keyOf("koth"));
       const readers = {
-        souls: count(h.souls), ult: count(h.ult), health: count(h.health), alive: count(h.alive), hero: count(h.hero), pos: count(h.pos), inSight: count(h.inSight), cc: count(h.cc),
+        souls: count(h.souls), ult: count(h.ult), health: count(h.health), level: count(h.level), alive: count(h.alive), hero: count(h.hero), pos: count(h.pos), inSight: count(h.inSight), cc: count(h.cc),
         height: count(h.height), zipline: count(h.zipline),
         down: count(state.marker("walker:amber:lane1:1").down), camp: count(state.marker(keyOf("camp", 3)).camp), rift: count(koth.rift), site: count(koth.site),
         lane: count(state.lane("lane4").edges), rejuv: count(state.scene().rejuv), urn: count(state.scene().urn),
       };
+      expect(h.level()).toBe(1);
       // 120 frames across two seconds (3.0 to just under 5.0).
       for (let f = 0; f < 120; f++) setT(3 + f / 60);
+      expect(h.level()).toBe(5);
       const n = Object.fromEntries(Object.entries(readers).map(([k, r]) => [k, r()]));
       // Unchanged over the two seconds: read once.
       expect({ souls: n.souls, hero: n.hero, alive: n.alive, down: n.down, lane: n.lane, height: n.height }).toEqual({ souls: 1, hero: 1, alive: 1, down: 1, lane: 1, height: 1 });
       // The second's samples that moved at 4: twice.
-      expect({ ult: n.ult, health: n.health, camp: n.camp, zipline: n.zipline, rejuv: n.rejuv }).toEqual({ ult: 2, health: 2, camp: 2, zipline: 2, rejuv: 2 });
+      expect({ ult: n.ult, health: n.health, level: n.level, camp: n.camp, zipline: n.zipline, rejuv: n.rejuv }).toEqual({ ult: 2, health: 2, level: 2, camp: 2, zipline: 2, rejuv: 2 });
       // The tenth's: at most once a tenth, and only when the value moves.
       expect(n.inSight).toBeLessThanOrEqual(3);
       expect(n.cc).toBeLessThanOrEqual(20);

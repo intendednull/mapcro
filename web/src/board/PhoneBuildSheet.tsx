@@ -1,12 +1,12 @@
 // Touch build sheet for phone and tablet Scenes (`<TopBar compact>`): single-hero `BuildColumn`
-// and the 12-row `All builds` list, mirroring `PlayerTopBar`'s `.phone-build-sheet` over a
-// scene's captured snapshot (`sceneBuildView`). Driven by `host`'s shared build view state so
-// presenter -> follower mirroring works identically to desktop scenes.
+// and the shared 12-row `All builds` list (`PhoneAllBuildsList`, also used by Player's compact
+// `.phone-roster`). Driven by `host`'s shared build view state so presenter -> follower mirroring
+// works identically to desktop scenes.
 
 import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
-import type { Art } from "../map/pack";
+import type { Art, Hero } from "../map/pack";
 import type { CapturedSnapshot } from "../mapstate/build";
-import { holdsBuild, sceneBuildView } from "../mapstate/buildView";
+import { type BuildView, holdsBuild, sceneBuildView } from "../mapstate/buildView";
 import type { MapState } from "../mapstate/state";
 import { slotKey } from "../match/save";
 import type { LoadedTable } from "../match/stats";
@@ -16,6 +16,90 @@ import { modalOpen } from "../ui/modal";
 import { HeroBadge } from "./HeroBadge";
 import { slotPlaceholder } from "./roster";
 import type { Player, Slot } from "./state";
+
+export interface PhoneAllBuildsRow {
+  slot: Slot["slot"];
+  hero: () => Hero | undefined;
+  label: () => string;
+  valid: () => boolean;
+  dead?: (() => boolean) | undefined;
+  souls: () => number | null;
+  view: BuildView;
+  onSelect: () => void;
+}
+
+/** Shared 12-row touch `All builds` list (portrait, K/D/A, souls, equipped item icons) used by
+ * both Scene `PhoneBuildSheet` and Player's compact `.phone-build-sheet`. */
+export function PhoneAllBuildsList<M>(p: {
+  ref?: ((el: HTMLDivElement) => void) | undefined;
+  art: Art;
+  teams: () => readonly ("Amber" | "Sapphire")[];
+  members: (team: "Amber" | "Sapphire") => ReadonlyArray<M>;
+  row: (item: M, team: "Amber" | "Sapphire") => PhoneAllBuildsRow;
+}) {
+  return (
+    <div ref={p.ref} class="phone-build-content phone-build-list" id="phone-all-builds-list" data-testid="all-builds-list">
+      <div class="phone-build-row phone-build-head" data-testid="all-builds-head">
+        <span />
+        <span>K / D / A</span>
+        <span>Souls</span>
+        <span />
+      </div>
+      <For each={p.teams()}>
+        {(team) => (
+          <For each={p.members(team)}>
+            {(item) => {
+              const r = p.row(item, team);
+              const valid = createMemo(() => r.valid());
+              const items = createMemo(() => (valid() ? (r.view.build().items ?? []) : []));
+              const kda = () => {
+                if (!valid()) return "—";
+                const k = r.view.kills();
+                const d = r.view.deaths();
+                const a = r.view.assists();
+                return `${k ?? "—"} / ${d ?? "—"} / ${a ?? "—"}`;
+              };
+              const souls = () => {
+                const s = r.souls();
+                return s != null ? s.toLocaleString("en-US") : "—";
+              };
+              const rowCls = createMemo(() => cx("phone-build-row", team.toLowerCase(), !valid() && "no-build"));
+              const playerCls = createMemo(() => cx("tb-player", r.dead?.() && "dead"));
+              return (
+                <button
+                  type="button"
+                  class={rowCls()}
+                  data-testid="all-builds-row"
+                  data-slot={`${team}-${r.slot.slot}`}
+                  disabled={!valid()}
+                  aria-label={valid() ? `${r.hero()?.name ?? r.label()} build` : `${r.hero()?.name ?? r.label()}, Not recorded`}
+                  onClick={() => {
+                    if (!valid()) return;
+                    r.onSelect();
+                  }}
+                >
+                  <span class={playerCls()}>
+                    <HeroBadge art={p.art} slot={r.slot} hero={r.hero()} />
+                  </span>
+                  <span class="phone-row-kda">{kda()}</span>
+                  <span class="phone-row-souls">{souls()}</span>
+                  <span class="phone-row-items">
+                    <For each={items()}>
+                      {(it) => {
+                        const icon = () => p.art.buildCatalog?.records.get(it.id)?.icon;
+                        return <Show when={icon()}>{(src) => <img src={src()} data-item-id={it.id} alt="" />}</Show>;
+                      }}
+                    </For>
+                  </span>
+                </button>
+              );
+            }}
+          </For>
+        )}
+      </For>
+    </div>
+  );
+}
 
 export function PhoneBuildSheet(p: {
   art: Art;
@@ -239,76 +323,36 @@ export function PhoneBuildSheet(p: {
           </div>
         }
       >
-        <div ref={(e) => (contentEl = e)} class="phone-build-content phone-build-list" id="phone-all-builds-list" data-testid="all-builds-list">
-          <div class="phone-build-row phone-build-head" data-testid="all-builds-head">
-            <span />
-            <span>K / D / A</span>
-            <span>Souls</span>
-            <span />
-          </div>
-          <For each={p.teams()}>
-            {(team) => (
-              <For each={p.members(team)}>
-                {({ slot, player }) => {
-                  const key = slotKey(team, slot.slot.slot);
-                  const h = p.ms.hero(key);
-                  const heroId = h.hero;
-                  const hero = () => (heroId() != null ? p.art.heroes.get(heroId()!) : undefined);
-                  const label = () => h.name() || slotPlaceholder(team, slot.slot.slot);
-                  const valid = createMemo(() => holdsBuild(player.state.more, p.snap().rows, heroId(), p.snap().heroes));
-                  const view = sceneBuildView({
-                    more: () => player.state.more,
-                    rows: () => p.snap().rows,
-                    hero: () => heroId() ?? 0,
-                    alive: h.alive,
-                    patch: () => p.snap().patch,
-                    time: p.frameT,
-                  });
-                  const kda = () => {
-                    if (!valid()) return "—";
-                    const k = view.kills();
-                    const d = view.deaths();
-                    const a = view.assists();
-                    return `${k ?? "—"} / ${d ?? "—"} / ${a ?? "—"}`;
-                  };
-                  const items = createMemo(() => (valid() ? (view.build().items ?? []) : []));
-                  const souls = () => {
-                    const s = h.souls();
-                    return s != null ? s.toLocaleString("en-US") : "—";
-                  };
-                  return (
-                    <button
-                      type="button"
-                      class={cx("phone-build-row", team.toLowerCase(), !valid() && "no-build")}
-                      data-testid="all-builds-row"
-                      data-slot={`${team}-${slot.slot.slot}`}
-                      disabled={!valid()}
-                      aria-label={valid() ? `${hero()?.name ?? label()} build` : `${hero()?.name ?? label()}, Not recorded`}
-                      onClick={() => {
-                        if (!valid()) return;
-                        p.onSelectHero(team, slot.slot.slot, key);
-                      }}
-                    >
-                      <span class={cx("tb-player", !h.alive() && "dead")}>
-                        <HeroBadge art={p.art} slot={slot.slot} hero={hero()} />
-                      </span>
-                      <span class="phone-row-kda">{kda()}</span>
-                      <span class="phone-row-souls">{souls()}</span>
-                      <span class="phone-row-items">
-                        <For each={items()}>
-                          {(it) => {
-                            const icon = () => p.art.buildCatalog?.records.get(it.id)?.icon;
-                            return <Show when={icon()}>{(src) => <img src={src()} data-item-id={it.id} alt="" />}</Show>;
-                          }}
-                        </For>
-                      </span>
-                    </button>
-                  );
-                }}
-              </For>
-            )}
-          </For>
-        </div>
+        <PhoneAllBuildsList
+          ref={(e) => (contentEl = e)}
+          art={p.art}
+          teams={p.teams}
+          members={p.members}
+          row={({ slot, player }, team) => {
+            const key = slotKey(team, slot.slot.slot);
+            const h = p.ms.hero(key);
+            const heroId = h.hero;
+            const hero = () => (heroId() != null ? p.art.heroes.get(heroId()!) : undefined);
+            const view = sceneBuildView({
+              more: () => player.state.more,
+              rows: () => p.snap().rows,
+              hero: () => heroId() ?? 0,
+              alive: h.alive,
+              patch: () => p.snap().patch,
+              time: p.frameT,
+            });
+            return {
+              slot: slot.slot,
+              hero,
+              label: () => h.name() || slotPlaceholder(team, slot.slot.slot),
+              valid: () => holdsBuild(player.state.more, p.snap().rows, heroId(), p.snap().heroes),
+              dead: () => !h.alive(),
+              souls: h.souls,
+              view,
+              onSelect: () => p.onSelectHero(team, slot.slot.slot, key),
+            };
+          }}
+        />
       </Show>
     </section>
   );

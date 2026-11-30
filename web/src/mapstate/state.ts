@@ -40,6 +40,8 @@ export interface HeroState {
   ult: Accessor<number | null>;
   /** Health in percent (0: dead); `null` when the frame doesn't hold it. */
   health: Accessor<number | null>;
+  /** Hero level at the frame; `undefined` when the frame doesn't hold it. */
+  level: Accessor<number | undefined>;
   /** Whether its enemies have it in sight. Always true in a match without sight data. */
   inSight: Accessor<boolean>;
   /** Out of its enemies' sight: where they last saw it and how many seconds ago. `null`: in
@@ -237,6 +239,7 @@ export function fromTimeline(src: StateSource): PlayerState {
         souls: field(() => sample()?.souls ?? null),
         ult: field(() => sample()?.ult ?? null),
         health: field(() => sample()?.health ?? null),
+        level: field(() => sec()?.level[i()]),
         inSight: field(() => !sighted() || sight() === undefined || sight() === true),
         lastSeen: field(() => {
           const p = player(), s = sight();

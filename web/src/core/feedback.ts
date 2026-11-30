@@ -3,6 +3,7 @@
 import { createSignal } from "solid-js";
 import type { SceneSource } from "../gen/SceneSource";
 import type { Timeline } from "../match/timeline";
+import { formatClock } from "./clock";
 
 /** The server's limits, in characters; it checks them itself. */
 export const MAX_TITLE = 120;
@@ -48,7 +49,7 @@ export function feedbackMatchOf(
 
 /** The line the form shows, e.g. "match 134570618 at 9:02 (Full replay)". */
 export const matchLine = (m: FeedbackMatch) =>
-  `match ${m.id} at ${Math.floor(m.t_s / 60)}:${String(m.t_s % 60).padStart(2, "0")} (${m.tier === "replay" ? "Full replay" : "API summary"})`;
+  `match ${m.id} at ${formatClock(m.t_s)} (${m.tier === "replay" ? "Full replay" : "API summary"})`;
 
 export type Sent = { ok: true; url: string } | { ok: false; message: string };
 

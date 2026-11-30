@@ -6,7 +6,7 @@
 import type { Marker } from "../map/model";
 import {
   type CampAt, type DoorNow, type PlayerAt, type PowerupAt, type RejuvNow, type Timeline,
-  campAt, campsAt, doorsAt, downAt, lanesAt, markerKey, objectiveHealthAt, playersAt, powerupAt, rejuvAt, shopsClosed, sitesAt,
+  campAt, campsAt, doorsAt, downAt, lanesAt, markerKey, objectiveHealthAt, playersAt, powerupAt, rejuvAt, scoreboardValueAt, shopsClosed, sitesAt,
 } from "../match/timeline";
 import { type CrowdControl, crowdControlAt } from "../player/cc";
 import { movementAt } from "../player/movement";
@@ -28,6 +28,7 @@ export interface Shown {
 export interface SecondPart {
   /** Each hero's samples; its place and respawn time are the frame's. */
   heroes: PlayerAt[];
+  level: Array<number | undefined>;
   movement: Array<ReturnType<typeof movementAt> | undefined>;
   down: Set<string>;
   shops: Set<string>;
@@ -82,6 +83,7 @@ export function secondPart(m: Timeline, t: number, markers: FrameMarkers): Secon
   const boss = m.camps?.find((c) => c.key.startsWith("mid_boss:"));
   return {
     ...saved,
+    level: m.players.map((p) => scoreboardValueAt(p.level, t) ?? undefined),
     movement: m.players.map((p) => (replay ? movementAt(p, t) : undefined)),
     shops: shopsClosed(saved.down, markers),
     camps: byMarker(campsAt(m, t), markers),

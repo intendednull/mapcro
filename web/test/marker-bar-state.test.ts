@@ -18,7 +18,9 @@ import { fromScene } from "../src/mapstate/scene";
 import { playerPlace, shownDeaths, shownUrn } from "../src/mapstate/shown";
 import { fromTimeline } from "../src/mapstate/state";
 import { type MatchPreview, previewAt } from "./support/player-frame";
-import { type Timeline, playersAt, slotKey } from "../src/match/timeline";
+import { type Timeline, playersAt, scoreboardValueAt, slotKey } from "../src/match/timeline";
+import { buildHeroMenuItems } from "../src/board/TopBarParts";
+import { DOORMAN_HERO_ID } from "../src/player/Doors";
 import { barSlot, barSlotOf } from "../src/player/barSlot";
 import { markerTip, tipFacts } from "../src/player/Camps";
 import { markerStates } from "../src/player/markerStates";
@@ -141,14 +143,16 @@ describe.each([["the replay tier", replay()], ["the metadata tier", metadata]] a
     if (tl.tier === "replay") expect(Object.values(tally).every((n) => n > 0), JSON.stringify(tally)).toBe(true);
   });
 
-  it("the bar's portraits show the hero at t", () => {
+  it("the bar's portraits show the hero and level at t", () => {
     for (const t of TIMES) {
       createRoot((dispose) => {
         const state = fromTimeline({ tl: () => tl, t: () => t, markers: () => markers });
         const rows = new Map(heroesAt(tl, t, playersAt(tl, Math.floor(t))).map((x) => [slotKey(x.team, x.slot), x]));
         for (const s of SLOTS) {
           const x = rows.get(s)!;
+          const pl = tl.players.find((p) => slotKey(p.team, p.slot) === s)!;
           expect([s, barSlot(state.hero(s))()]).toEqual([s, { hero_id: x.hero_id, dead: x.pos === null, souls: x.souls, ult: x.ult, health: x.health, respawn: x.respawn }]);
+          expect([s, state.hero(s).level()]).toEqual([s, scoreboardValueAt(pl.level, Math.floor(t)) ?? undefined]);
         }
         dispose();
       });
@@ -249,6 +253,92 @@ describe("a scene's names", () => {
       // the scene's own are typed, and stay.
       expect(named("Own", "", undefined)).toBe("Own");
       expect(named(undefined, "Typed", undefined)).toBe("Typed");
+      dispose();
+    });
+  });
+});
+
+describe("buildHeroMenuItems (TD-141)", () => {
+  const slot = { id: "r0" as RecordId, slot: { team: "Amber", slot: 0, hero: null, name: "" } as RosterSlot };
+
+  it("builds Scene vs paused-Player items with live labels and Doorman doorway actions", () => {
+    createRoot((dispose) => {
+      const [alive, setAlive] = createSignal(true);
+      const [seen, setSeen] = createSignal(true);
+      const [tracked, setTracked] = createSignal<string | undefined>();
+      const [doors, setDoors] = createSignal<Array<{ team: "amber" | "sapphire"; x: number; y: number }>>([]);
+      const ms = {
+        scene: () => ({ doors }),
+      } as unknown as ReturnType<typeof fromTimeline>;
+
+      const emptySceneItems = buildHeroMenuItems({
+        slot,
+        ms,
+        heroId: () => null,
+        alive,
+        onToggleLife: () => {},
+        seen,
+        onToggleVision: () => {},
+        canTrack: () => false,
+        showFocusWhenEmpty: true,
+        onFocus: () => {},
+        onRename: () => {},
+        onPickHero: () => {},
+        allowPickWhenEmpty: true,
+        tokenDoorPos: () => undefined,
+      });
+      expect(emptySceneItems.map((i) => [i.testid, i.label])).toEqual([
+        ["hero-menu-life", "Kill"],
+        ["hero-menu-vision", "Mark not seen"],
+        ["hero-menu-focus", "Show on the map"],
+        ["hero-menu-rename", "Rename…"],
+        ["hero-menu-hero", "Pick hero…"],
+      ]);
+
+      // Live getters update in place on the same item instances.
+      setAlive(false);
+      setSeen(false);
+      expect(emptySceneItems[0]!.label).toBe("Revive");
+      expect(emptySceneItems[1]!.label).toBe("Mark in vision");
+
+      // Paused-Player Doorman with active Amber doorway and token origin.
+      setDoors([{ team: "amber", x: 100, y: 200 }]);
+      let placedArg: unknown;
+      const playerItems = buildHeroMenuItems({
+        slot,
+        ms,
+        heroId: () => DOORMAN_HERO_ID,
+        alive,
+        onToggleLife: () => {},
+        seen,
+        onToggleVision: () => {},
+        onSetSouls: () => {},
+        canTrack: () => true,
+        trackedHero: tracked,
+        onTrackHero: () => {},
+        onRename: () => {},
+        onPickHero: () => {},
+        fromToken: true,
+        tokenDoorPos: () => ({ x: 55, y: 66 }),
+        onPlaceDoorway: (team, pos) => {
+          placedArg = [team, pos];
+        },
+        onClearDoorways: () => {},
+      });
+      expect(playerItems.map((i) => [i.testid, i.label])).toEqual([
+        ["hero-menu-life", "Revive"],
+        ["hero-menu-vision", "Mark in vision"],
+        ["hero-menu-souls", "Set souls…"],
+        ["hero-menu-track", "Track hero"],
+        ["hero-menu-rename", "Rename…"],
+        ["hero-menu-hero", "Change hero…"],
+        ["hero-menu-doorway", "Place doorway"],
+        ["hero-menu-clear-doors", "Clear doorways"],
+      ]);
+      setTracked("amber-0");
+      expect(playerItems.find((i) => i.testid === "hero-menu-track")!.label).toBe("Stop tracking");
+      playerItems.find((i) => i.testid === "hero-menu-doorway")!.run();
+      expect(placedArg).toEqual(["amber", { x: 55, y: 66 }]);
       dispose();
     });
   });

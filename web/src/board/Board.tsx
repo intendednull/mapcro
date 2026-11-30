@@ -47,7 +47,8 @@ import {
 import { CloneDialog, JUST_CLONED } from "./CloneDialog";
 import { type MapState, fromTimeline } from "../mapstate/state";
 import { playerPlace } from "../mapstate/shown";
-import { EventPings, Highlight, MapControls, Player, PlayerSide, PlayerSwitch, TierChip, TrooperDots } from "../player/Player";
+import { MapControls } from "../player/MapControls";
+import { EventPings, Highlight, Player, PlayerSide, PlayerSwitch, TierChip, TrooperDots } from "../player/Player";
 import { createPlayerHost, playbackPresence } from "../player/host";
 import type { JobState } from "../player/api";
 import { tierOf } from "../match/timeline";
@@ -97,11 +98,12 @@ import { slotKey } from "../match/save";
 import { newRecordId } from "../wasm/mapcro_wasm.js";
 import { ShareDialog } from "./ShareDialog";
 import { FeedbackButton } from "../ui/Feedback";
+import { Ico } from "../ui/Ico";
 import { ShareIcon } from "../ui/ShareIcon";
 import { feedbackMatchOf } from "../core/feedback";
 import { asksName, rejection, statusView } from "./status";
 import type { Reject } from "../gen/Reject";
-import { Avatar, FollowChip, PeopleList, PresentingPill, SessionPeople } from "./Presence";
+import { Avatar, EYE, FollowChip, PeopleList, PresentingPill, SessionPeople } from "./Presence";
 import { type ClearKind, Toolbar } from "./Toolbar";
 import { Palette } from "./Palette";
 import { isUnnamed, sceneName } from "./scenes";
@@ -1845,7 +1847,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     >
       {(f) => (
         <div class="p-follow" data-testid="follow-chip">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" innerHTML={'<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'} />
+          <Ico d={EYE} />
           <span>
             <b>Following {f().state?.name || "them"}</b>
           </span>
@@ -2518,24 +2520,23 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       Share
     </button>
   );
-  const rowIcon = (d: string) => <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" innerHTML={d} />;
   const DOWN = '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>';
   const moreGroups = createMemo((): MoreRow[][] => {
     // A session's tab offers the session's own link (on this tab), never the board's.
     const app = inSession ? inSession.appHref() : openInAppHref({ board: p.board, token: p.token });
     return [
-      updateLink() ? [{ label: "Update available", testid: "app-update", href: WINDOWS_APP_PORTABLE_URL, download: true, brass: true, icon: () => rowIcon(DOWN) }] : [],
+      updateLink() ? [{ label: "Update available", testid: "app-update", href: WINDOWS_APP_PORTABLE_URL, download: true, brass: true, icon: () => <Ico d={DOWN} /> }] : [],
       state.role()
         ? [
             ...(mainClone() ? [] : [{ label: "Clone", testid: "clone", icon: cloneIcon, run: () => setDialog("clone") }]),
             // The board as a file (spec §6): anyone who can see it, as for Clone.
-            { label: "Download", testid: "download", icon: () => rowIcon(DOWN), run: () => void downloadBoard(p.board, p.token, state.title(), via).then((why) => why && say(why)) },
+            { label: "Download", testid: "download", icon: () => <Ico d={DOWN} />, run: () => void downloadBoard(p.board, p.token, state.title(), via).then((why) => why && say(why)) },
           ]
         : [],
       app
         ? [
-            { label: "Open in app", testid: "open-in-app", href: app, icon: () => rowIcon('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>') },
-            { label: "Get the app", testid: "open-in-app-get", href: desktopAppLinks()?.href, download: true, icon: () => rowIcon('<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/>') },
+            { label: "Open in app", testid: "open-in-app", href: app, icon: () => <Ico d={'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>'} /> },
+            { label: "Get the app", testid: "open-in-app-get", href: desktopAppLinks()?.href, download: true, icon: () => <Ico d={'<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/>'} /> },
           ]
         : [],
     ].filter((g) => g.length > 0);
