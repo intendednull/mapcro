@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FIT, RECONNECT_MS, REJOIN_MS, clampView, followable, fromViewport, locate, presenters, sideOf, startFollow, toViewport, zoomAt } from "../src/board/follow";
+import { FIT, RECONNECT_MS, REJOIN_MARGIN_MS, REJOIN_MS, clampView, followable, fromViewport, isBetterSeatPeer, locate, pickBySeat, presenters, sideOf, startFollow, toViewport, zoomAt } from "../src/board/follow";
+import { MAX_RECONNECT_DELAY_MS, MAX_RECONNECT_WAIT_MS, RECONNECT_JITTER_MAX } from "../src/core/session";
 import { MAX_SEAT, newSeat, pageSeat } from "../src/core/seat";
 import type { PeerPresence } from "../src/gen/PeerPresence";
 import type { Presence } from "../src/gen/Presence";
@@ -9,7 +10,12 @@ const st = (following: number | null = null): Presence => ({
 });
 const peer = (id: number, role: PeerPresence["role"], following: number | null = null): PeerPresence => ({ peer: id, role, state: st(following) });
 
-const seated = (id: number, seat: number | undefined, role: PeerPresence["role"] = "edit"): PeerPresence => ({ peer: id, role, state: seat === undefined ? st() : { ...st(), seat } });
+const seated = (id: number, seat: number | undefined, role: PeerPresence["role"] = "edit", session_role?: PeerPresence["role"]): PeerPresence => ({
+  peer: id,
+  role,
+  ...(session_role !== undefined ? { session_role } : {}),
+  state: seat === undefined ? st() : { ...st(), seat },
+});
 
 describe("re-finding a presenter (spec §8: a seat survives a reconnect)", () => {
   const J = { n: 1, at: 1000 };
@@ -92,6 +98,49 @@ describe("re-finding a presenter (spec §8: a seat survives a reconnect)", () =>
     for (const s of seats) expect(Number.isSafeInteger(s) && s >= 1 && s <= MAX_SEAT).toBe(true);
     expect(Math.max(...seats)).toBeGreaterThan(2 ** 52); // the top bits are used
     expect(pageSeat()).toBe(pageSeat());
+  });
+  it("REJOIN_MS derives from BoardSession's reconnect backoff cap and jitter (TD-36)", () => {
+    expect(MAX_RECONNECT_WAIT_MS).toBe(Math.ceil(MAX_RECONNECT_DELAY_MS * RECONNECT_JITTER_MAX));
+    expect(REJOIN_MS).toBe(MAX_RECONNECT_WAIT_MS + REJOIN_MARGIN_MS);
+    expect(REJOIN_MS).toBeGreaterThan(MAX_RECONNECT_WAIT_MS);
+  });
+  it("half-open presenter: switches immediately to a newer followable peer with the same seat on the same join (TD-36)", () => {
+    const stale = seated(3, 77);
+    const fresh = seated(5, 77);
+    const viewer = seated(8, 77, "view");
+    // While stale half-open peer 3 is still present awaiting presence timeout, peer 5 joins: switch immediately.
+    expect(locate({ peer: 3, seat: 77, joins: 1 }, [stale, fresh, viewer], 9, J, 1000)).toEqual({ kind: "here", peer: fresh });
+    // Never switches to an older peer or to a non-followable viewer or to self.
+    expect(locate({ peer: 5, seat: 77, joins: 1 }, [stale, fresh, viewer, seated(9, 77)], 9, J, 1000)).toEqual({ kind: "here", peer: fresh });
+    // Starting a follow (or "Follow again") on the same join with a stale peer id picks the newer peer immediately.
+    expect(startFollow(3, 77, [stale, fresh], 1, 1, 9)).toEqual({ target: { peer: 5, seat: 77, joins: 1 }, seen: fresh });
+    // Post-"Presenter left" Follow again with FAR_PEER (-1) and seat locks on if back, or waits RECONNECT_MS if away.
+    expect(startFollow(-1, 77, [fresh], 1, 1, 9, 2000)).toEqual({ target: { peer: 5, seat: 77, joins: 1 }, seen: fresh });
+    const waiting = startFollow(-1, 77, [], 1, 1, 9, 2000);
+    expect(waiting).toEqual({ target: { peer: -1, seat: 77, joins: 1 }, seen: undefined });
+    expect(locate(waiting.target, [], 9, J, 2000)).toEqual({ kind: "wait", until: 2000 + RECONNECT_MS });
+  });
+  it("session-stamped peers beat unstamped board-only peers sharing a seat (TD-110)", () => {
+    const coach = seated(3, 77, "edit", "owner");
+    const coachViewTab = seated(3, 77, "view", "owner");
+    const coachReconnected = seated(8, 77, "edit", "owner");
+    const spoofer = seated(12, 77, "edit"); // board-only editor not in the session, higher peer id
+    expect(isBetterSeatPeer(coach, spoofer)).toBe(true);
+    expect(isBetterSeatPeer(spoofer, coach)).toBe(false);
+    expect(isBetterSeatPeer(coachReconnected, coach)).toBe(true);
+    // An outside board editor joining later with the same seat cannot hijack a session follower.
+    expect(locate({ peer: 3, seat: 77, joins: 1 }, [coach, spoofer], 9, J, 1000)).toEqual({ kind: "here", peer: coach });
+    expect(locate({ peer: 3, seat: 77, joins: 1 }, [coachViewTab, spoofer], 9, J, 1000)).toEqual({ kind: "here", peer: coachViewTab });
+    // Even if the follower temporarily matched an unstamped peer, the session-stamped peer takes over immediately.
+    expect(locate({ peer: 12, seat: 77, joins: 1 }, [spoofer, coach], 9, J, 1000)).toEqual({ kind: "here", peer: coach });
+    // A newer session-stamped peer supersedes an older half-open session-stamped peer, still ignoring the spoofer.
+    expect(locate({ peer: 3, seat: 77, joins: 1 }, [coach, coachReconnected, spoofer], 9, J, 1000)).toEqual({ kind: "here", peer: coachReconnected });
+    // Starting a follow by seat (same join or across reconnect) prefers the session-stamped peer.
+    expect(startFollow(-1, 77, [spoofer, coach], 1, 1, 9)).toEqual({ target: { peer: 3, seat: 77, joins: 1 }, seen: coach });
+    expect(startFollow(3, 77, [spoofer, coach], 2, 1, 9, 5000)).toEqual({ target: { peer: 3, seat: 77, joins: 2 }, seen: coach });
+    expect(pickBySeat([spoofer, coachViewTab], 77, 9)).toEqual(coachViewTab);
+    // Non-session boards (no session_role on anyone) still pick the newest followable peer.
+    expect(pickBySeat([seated(3, 77), spoofer], 77, 9)).toEqual(spoofer);
   });
 });
 

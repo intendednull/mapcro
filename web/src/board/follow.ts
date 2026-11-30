@@ -1,7 +1,7 @@
 // Follow mode (spec §8), the parts that are pure: who can be followed, who is presenting, and
 // the view rectangle that mirrors a presenter's viewport.
 
-import { followable } from "../core/session";
+import { MAX_RECONNECT_WAIT_MS, followable } from "../core/session";
 import type { PeerPresence } from "../gen/PeerPresence";
 import type { Viewport } from "../gen/Viewport";
 import { FIT_VIEW, MARGIN, type Viewpoint, viewToWorld, worldToView } from "../map/transform";
@@ -28,12 +28,41 @@ export { followable };
 
 /**
  * How long a follow waits for its presenter to come back (spec §8). After this page's own
- * reconnect, everyone else is coming back too, a server restart being every deploy, and their
- * reconnect backoff reaches 15 s; after the presenter's connection alone goes, its own
- * reconnect takes about a second.
+ * reconnect, everyone else is coming back too (a server restart being every deploy), so the wait
+ * derives directly from `BoardSession`'s worst-case reconnect delay (`MAX_RECONNECT_WAIT_MS`) plus
+ * a margin for auth and presence arrival (TD-36). After the presenter's connection alone goes, its
+ * own reconnect takes about a second.
  */
-export const REJOIN_MS = 20_000;
+export const REJOIN_MARGIN_MS = 5_000;
+export const REJOIN_MS = MAX_RECONNECT_WAIT_MS + REJOIN_MARGIN_MS;
 export const RECONNECT_MS = 5_000;
+
+/**
+ * Whether `candidate` outranks `current` among followable peers sharing a seat (TD-36, TD-110):
+ * a peer the server stamped with this session (`session_role != null`) always outranks an
+ * unstamped board-only peer; within the same tier, the newer connection (`peer` id) wins so a
+ * reconnected presenter immediately supersedes a stale half-open socket.
+ */
+export function isBetterSeatPeer(candidate: PeerPresence, current: PeerPresence): boolean {
+  const cSess = candidate.session_role != null;
+  const curSess = current.session_role != null;
+  if (cSess !== curSess) return cSess;
+  return candidate.peer > current.peer;
+}
+
+/**
+ * The best followable peer with `seat` (never `me`): prefers peers stamped with this session
+ * (`session_role != null`, TD-110) over unstamped board-only peers, then newest `peer` id (TD-36).
+ */
+export function pickBySeat(peers: PeerPresence[], seat: number, me: number | undefined): PeerPresence | undefined {
+  let best: PeerPresence | undefined;
+  for (const p of peers) {
+    if (p.peer !== me && followable(p) && p.state?.seat === seat && (!best || isBetterSeatPeer(p, best))) {
+      best = p;
+    }
+  }
+  return best;
+}
 
 /** Whom a follow is on: their peer id on the join it was made on (`joins`), and their seat. */
 export interface FollowTarget {
@@ -54,19 +83,23 @@ export type Located =
 
 /**
  * Where a follow's presenter is now. On the same join, its peer, unless that peer now has
- * another seat (someone else). Otherwise, the newest editor with its seat. Missing: wait while
- * a reconnect may bring it back, then gone. A presenter with no seat (an older client) is
- * found by peer only, and only on the join the follow was made on.
+ * another seat (someone else), or a better followable peer with the same seat has arrived (a
+ * reconnected socket superseding a stale half-open peer, TD-36, or a session-stamped peer beating
+ * an unstamped board-only peer, TD-110). Otherwise, the best followable peer with its seat.
+ * Missing: wait while a reconnect may bring it back, then gone. A presenter with no seat (an
+ * older client) is found by peer only, and only on the join the follow was made on.
  */
 export function locate(t: FollowTarget, peers: PeerPresence[], me: number | undefined, joined: { n: number; at: number }, now: number): Located {
+  const best = t.seat != null ? pickBySeat(peers, t.seat, me) : undefined;
   if (t.joins === joined.n) {
     const same = peers.find((p) => p.peer === t.peer && p.state);
     const seat = same?.state?.seat;
-    if (same && (t.seat == null || seat == null || seat === t.seat)) return { kind: "here", peer: same };
+    if (same && (t.seat == null || seat == null || seat === t.seat)) {
+      if (best && best.peer !== same.peer && isBetterSeatPeer(best, same)) return { kind: "here", peer: best };
+      return { kind: "here", peer: same };
+    }
   }
   if (t.seat == null) return { kind: "gone" };
-  let best: PeerPresence | undefined;
-  for (const p of peers) if (p.peer !== me && followable(p) && p.state?.seat === t.seat && (!best || p.peer > best.peer)) best = p;
   if (best) return { kind: "here", peer: best };
   const until =
     t.joins !== joined.n
@@ -94,10 +127,7 @@ export function startFollow(
   now?: number,
 ): { target: FollowTarget; seen: PeerPresence | undefined } {
   if (wasJoin !== joins) {
-    let best: PeerPresence | undefined;
-    if (seat != null) {
-      for (const p of peers) if (p.peer !== me && followable(p) && p.state?.seat === seat && (!best || p.peer > best.peer)) best = p;
-    }
+    const best = seat != null ? pickBySeat(peers, seat, me) : undefined;
     return best
       ? { target: { peer: best.peer, seat, joins }, seen: best }
       : { target: { peer, seat, joins: wasJoin, ...(now !== undefined ? { lostAt: now } : {}) }, seen: undefined };
@@ -105,7 +135,10 @@ export function startFollow(
   const x = peers.find((p) => p.peer === peer && p.state);
   const s = seat ?? x?.state?.seat;
   const has = x?.state?.seat;
-  return { target: { peer, seat: s, joins }, seen: x && (s == null || has == null || has === s) ? x : undefined };
+  const same = x && (s == null || has == null || has === s) ? x : undefined;
+  const best = s != null ? pickBySeat(peers, s, me) : undefined;
+  const chosen = best && (!same || (best.peer !== same.peer && isBetterSeatPeer(best, same))) ? best : same;
+  return { target: { peer: chosen ? chosen.peer : peer, seat: s, joins }, seen: chosen };
 }
 
 /** Presenters: followable people someone is following, with how many follow them. */
