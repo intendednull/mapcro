@@ -25,6 +25,14 @@ drops from **13.1–13.7 s to 5.3–5.5 s** (~58% faster, matching boon's own de
 RssAnon drops from **30.5–30.8 MB to 23.3–23.9 MB**, VmHWM drops from **34.3 MB to 27.0–27.3 MB**,
 and both `full` and `full-mapped` emit the exact same 1,576,224-byte timeline.
 
+**Update (branch `browser-wasm-parser`, §7):** the browser WebAssembly parser fallback is built
+(`crates/replay-wasm`, `web/src/player/{wasmWorker.ts,wasmParse.ts}`). Streaming 129738985 in 482 ×
+1 MiB chunks (`match_id = 0`) in Node 24 V8 (`wasm-opt -O2`) finishes in **7.27–7.79 s**, peaks at
+**25.13 MiB** of WASM linear memory (`26,345,472` B, reclaimed immediately via `worker.terminate()`),
+ships as **859.5 KiB raw / 323.3 KiB gzipped** `.wasm` with zero initial page-load cost, and emits
+the exact same **1,576,224-byte** timeline (**508.2 KiB** gzipped via `CompressionStream("gzip")` in
+76–88 ms).
+
 Probe: `crates/replay/examples/memory_probe.rs <mode> <demo> [out.json]`, release build. It
 prints sizes, counts and timings only, never names or ids. Modes: `full` (the worker's job, by
 phase), `boon`, `bytes`, `state`, `state-filtered`, `census` and `spliced`. The workspace forbids
@@ -340,3 +348,45 @@ seconds, load ~1–3):
 | `obs_sizes`: `zip_teams` / `abilities` / `powerups` | 0.8 / 0.2 / 0.1 MB | **0.8 / 0.2 / 0.1 MB** |
 | `full-mapped` (`observe` / max anon / VmHWM) | — | **5.45 s / 25.2 MB / 508.7 MB** (same SHA-256) |
 | `spliced` (47 stretches) | 13.0 s / 46.0 MB max anon | **5.88 s / 42.6 MB max anon** |
+
+## 7. Browser WebAssembly fallback (2026-11-29, branch `browser-wasm-parser`)
+
+**What was built.**
+- `crates/replay-wasm` (`cdylib` + `rlib`, `wasm-bindgen = "=0.2.121"`): wraps `mapcro-replay`
+  (`default-features = false, features = ["parse"]`) with zero C / `-sys`, filesystem, mmap or
+  `Instant` dependencies. `ChunkReader` implements `std::io::Read` over a JS callback
+  `read_chunk(offset: f64, len: u32) -> Uint8Array` (exact `u64`/`f64` validation up to `2^53 - 1`
+  for >2 GiB safety, 1 MiB chunk cap, `Ok(0)` at EOF, and offset reset to 0 on reopen when
+  `observe_stream` catches `SCHEMA_CHANGED`). `parse_demo` runs `observe_stream` → `derive::derive`
+  → `serde_json::to_vec`, enforces `timeline::MAX_BYTES`, emits deduplicated `0..=100` progress
+  steps, and maps failures to `notice.ts` codes (`not_a_replay`, `old_map`, `brawl`,
+  `unsupported_mode`, `corrupt`, `too_large`, `parse_failed`).
+- `flake.nix` & `justfile`: `packages.replay-wasm` checks the `wasm-bindgen` CLI pin against
+  `crates/replay-wasm/Cargo.toml`, runs `wasm-bindgen --target web` + `wasm-opt -O2`, and copies
+  `mapcro_replay_wasm.{js,_bg.wasm}` into `src/wasm-replay/` in `web.preBuild`.
+- `web/src/player/{wasmWorker.ts,wasmParse.ts,host.ts,Player.tsx}`: lazily spawns a dedicated module
+  Web Worker only when the user clicks "Parse in this browser" (offered on `queue_full`, `busy`,
+  `rate_limited`, and beside `Cancel` while an upload waits in line, releasing the queue reservation
+  first via `DELETE …/reserve`). The worker reads 1 MiB `file.slice(offset, end)` chunks through
+  `FileReaderSync`, compresses the JSON via `CompressionStream("gzip")` (falling back to plain JSON
+  when unavailable), transfers the buffer back, and `wasmParse.ts` terminates the worker in
+  `finally` (and immediately on `AbortSignal` / `Cancel`) so the entire WASM linear memory is
+  reclaimed after every parse. The timeline uploads to the existing
+  `POST /api/boards/{board}/replays/{id}/timeline` route (`source: "client"`, board-scoped).
+
+**Same output & measurements** (129738985, 481.2 MiB `.dem` fed in 482 × 1 MiB `fs.readSync` chunks
+with `match_id = 0`, format 11, fresh Node 24 V8 worker per run under `nice -n 10`, load 2.35–2.55):
+
+| Build | `.wasm` raw | `.wasm` `gzip -9` | Parse wall (3 runs) | `CompressionStream("gzip")` | Peak WASM memory (`memory.buffer.byteLength`) | Timeline JSON / gzip |
+|---|---|---|---|---|---|---|
+| `just replay-wasm` (unoptimized `wasm-bindgen`) | 1,174,116 B (1,146.6 KiB) | 342,968 B (334.9 KiB) | 7.49 s, 7.87 s, 7.47 s | 0.078–0.079 s | **26,345,472 B (25.13 MiB)** | 1,576,224 B / 520,384 B (508.2 KiB) |
+| `packages.replay-wasm` (`wasm-opt -O2`) | **880,105 B (859.5 KiB)** | **331,083 B (323.3 KiB)** | **7.27 s, 7.65 s, 7.79 s** | **0.076–0.088 s** | **26,345,472 B (25.13 MiB)** | **1,576,224 B / 520,384 B (508.2 KiB)** |
+
+- **Exact byte identity:** all 6 runs (and gunzipped `CompressionStream` output) produce
+  **1,576,224 bytes**, SHA-256 `519fe388b97474383d4ea192ea175983962fdb53f4e1d934dab633c06a9c2a6f`,
+  matching native `memory_probe full` and `full-mapped` (§6) byte for byte.
+- **Glue & bundle cost:** `mapcro_replay_wasm.js` is 7,879 B raw (2,307 B `gzip -9`). Neither the
+  worker chunk nor `.wasm` is fetched on normal board or Player loads.
+- **Compared with §5's prototype:** TD-8/TD-10 (§6) cut WASM wall time on 129738985 from **21.2 s
+  to 7.27–7.79 s** (−64%, ~1.4× native's 5.35–5.53 s) and peak WASM linear memory from **30.7 MiB
+  to 25.13 MiB** (initial linear memory 1.13 MiB; 101 progress steps `0..=100`).
