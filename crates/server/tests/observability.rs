@@ -397,4 +397,113 @@ fn a_refused_client_timeline_counts_as_a_client_job_with_a_clean_message() {
         "{msg}"
     );
     assert!(!msg.contains(id) && !msg.contains(&board), "{msg}");
+
+    // Also post a valid client timeline and a failed uploaded job so `stats funnel --path client`
+    // proves it isolates `source=client` jobs and durations.
+    let valid = mapcro_replay::timeline::Timeline {
+        match_id: 987_654_323,
+        start_time: 0,
+        duration_s: 1,
+        source: "replay".into(),
+        tier: "replay".into(),
+        build: 6813,
+        players: vec![mapcro_replay::timeline::Player {
+            team: "amber".into(),
+            slot: 0,
+            hero_id: 6,
+            x: vec![Some(1), Some(2)],
+            y: vec![Some(3), Some(4)],
+            health: vec![100, 90],
+            souls: vec![[0, 400]],
+            ult: vec![Some(0), Some(100)],
+            ..Default::default()
+        }],
+        objectives: vec![],
+        mid_boss: vec![],
+        reanchored: 0,
+        rifts: vec![],
+        powerups: vec![],
+        zips: vec![],
+        camps: vec![],
+        heals: vec![],
+        crates: vec![],
+        events: vec![],
+        troopers: None,
+        objective_health: vec![],
+        urn: None,
+        rejuv: vec![],
+        doors: vec![],
+        format: mapcro_replay::timeline::FORMAT,
+    };
+    let r = agent()
+        .post(&s.url(&format!("/api/boards/{board}/replays/987654323/timeline")))
+        .header("authorization", &format!("Bearer {owner}"))
+        .header("content-type", "application/json")
+        .send(&serde_json::to_vec(&valid).expect("json")[..])
+        .expect("send valid");
+    assert_eq!(r.status().as_u16(), 200);
+
+    let r = agent()
+        .post(&s.url(&format!("/api/boards/{board}/replays/987654324/upload")))
+        .header("authorization", &format!("Bearer {owner}"))
+        .header("content-type", "application/octet-stream")
+        .send(&b"PBDEMS2\0 some demo bytes"[..])
+        .expect("upload");
+    assert_eq!(r.status().as_u16(), 202);
+    let inbox = s.queue.path().join("inbox");
+    let job = std::fs::read_dir(&inbox)
+        .expect("inbox")
+        .flatten()
+        .filter_map(|e| {
+            e.file_name()
+                .to_str()
+                .and_then(|n| n.strip_suffix(".dem"))
+                .map(str::to_owned)
+        })
+        .find(|n| n.starts_with("987654324"))
+        .expect("queued");
+    std::fs::write(
+        s.queue.path().join("outbox").join(format!("{job}.failed")),
+        b"old_map",
+    )
+    .expect("failed");
+
+    let funnel = s.until_stats(&["funnel", "--path", "client", "--since", "2d"], |v| {
+        v["days"].as_array().is_some_and(|days| {
+            let done: f64 = days
+                .iter()
+                .filter_map(|d| d["replay_jobs"]["source=client,outcome=done"].as_f64())
+                .sum();
+            done == 1.0
+        })
+    });
+    assert_eq!(funnel["path"], "client");
+    let days = funnel["days"].as_array().expect("days");
+    let total_done: f64 = days
+        .iter()
+        .filter_map(|d| d["replay_jobs"]["source=client,outcome=done"].as_f64())
+        .sum();
+    let total_outdated: f64 = days
+        .iter()
+        .filter_map(|d| d["replay_jobs"]["source=client,outcome=outdated_parser"].as_f64())
+        .sum();
+    let total_job_n: f64 = days
+        .iter()
+        .filter_map(|d| d["replay_job_s"]["n"].as_f64())
+        .sum();
+    assert_eq!((total_done, total_outdated, total_job_n), (1.0, 1.0, 2.0));
+    assert!(
+        days.iter().all(|d| {
+            d["replay_jobs"]
+                .as_object()
+                .is_none_or(|m| m.keys().all(|k| k.contains("source=client")))
+        }),
+        "uploaded job excluded from --path client: {funnel:#}"
+    );
+    let (funnel_text, code) = s.stats(&["funnel", "--path", "client", "--since", "2d"]);
+    assert_eq!(code, 0);
+    assert!(
+        funnel_text.contains("path client") && funnel_text.contains("client/done 1"),
+        "{funnel_text}"
+    );
 }
