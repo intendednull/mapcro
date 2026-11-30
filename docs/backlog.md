@@ -111,9 +111,10 @@ Found during [QA Pass 001](qa/passes/2026-11-21-pass-001-player-narrow-tablet.md
 ## Follow across tabs: what phase 4 left (2026-11-14, from sessions-p4)
 
 - ~~**Someone on another tab whom nobody follows yet can't be followed from where you are.**~~
-  **Done in sessions phase 5** (operator-approved): the people list's "Session" group (who is on
-  another tab, which, Follow) and the tabs' avatar dots (sessions.md §8). The phone has no people
-  list, so not there yet (TD-116).
+  **Done in sessions phase 5** (operator-approved) and **on phones in `ux-trial-neon`** (`05246bc3`,
+  2026-11-29, `TD-116`): the people list's "Session" group on desktop and the "In this session"
+  section inside the phone's `Games` sheet (who is on another tab, which, Follow) plus the tabs'
+  avatar dots (sessions.md §8).
 - **The people list says "following <name>" for you while your presenter is on a tab you
   can't open**, and the chip says "No access"; the list has no "No access" of its own.
 - **A follower is told nothing when its own pick lands on a dead tab** beyond that board's
