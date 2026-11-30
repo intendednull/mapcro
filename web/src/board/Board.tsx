@@ -246,6 +246,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   };
   const toast = createToast();
   const say = (text: string, action?: ToastAction) => toast.show(text, action);
+  state.session.onStepSkipped = (which) => say(`Couldn't ${which}: changed elsewhere`);
   const [overlay, setOverlay] = createSignal<SVGSVGElement>();
   const [dialog, setDialog] = createSignal<"share" | "clone">();
   // ---- Player (spec §6b): a board with a match opens on it; its preview drives the map ----

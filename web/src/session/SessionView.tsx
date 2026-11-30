@@ -315,6 +315,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   // toast does.
   const toast = createToast();
   const say = (text: string, action?: ToastAction) => toast.show(text, action);
+  s.session.onStepSkipped = (which) => say(`Couldn't ${which}: changed elsewhere`);
 
   // ---- strip edits: each one step in the page's one undo (§7.2) ----
   // A switch waits for the pointer gesture in progress to end (§4.1): a drag released during it
