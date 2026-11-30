@@ -571,6 +571,100 @@ const ROWS: Row[] = [
 // Not a row: the floor. Presence carries `floor`, but no client control changes it (always
 // "surface"), so there is nothing a person can set to follow.
 
+// ---- scene column: panel group on a saved match scene ----
+// Map-state phase 2 (docs/specs/map-state.md): a scene saved from a match holds builds in
+// TopBar (shared `buildPanels`) and mirrors the panel group (`host.ts` `mirror`). Skull/event
+// recaps and hero panels live in Player only (Board.tsx `<Show when={inPlayer() ...}>`), so
+// the panel-group keys that apply on a scene are `inspect`, `builds.all`, `builds.tab`, and
+// `builds.popover` (with `build-order`; active effects aren't in a scene snapshot).
+
+const lastPortraitClick = new WeakMap<Page, number>();
+/** Click a scene portrait's focus button without tripping TopBar's 350 ms double-click tracking. */
+async function clickScenePortrait(p: Page, slot = "Amber-0") {
+  const prev = lastPortraitClick.get(p) ?? 0;
+  const wait = 380 - (Date.now() - prev);
+  if (wait > 0) await p.waitForTimeout(wait);
+  await p.locator(`.tb-player[data-slot="${slot}"] [data-testid=focus-hero]`).click();
+  lastPortraitClick.set(p, Date.now());
+}
+const sceneInspected = (p: Page, slot = "Amber-0") => p.locator(`.tb-player[data-slot="${slot}"] [data-testid=hero-build]:not([hidden])`);
+const openSceneInspect = async (p: Page) => {
+  if ((await sceneInspected(p).count()) === 0) await clickScenePortrait(p);
+  await expect(sceneInspected(p)).toHaveCount(1);
+};
+/** Save a scene from the loaded match (at t=15, with builds) and put both pages on that scene. */
+const onSavedScene = async (a: Page, b: Page) => {
+  await a.getByTestId("match-save").click();
+  await expect(a.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
+  await expect(a.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+  await expect(a.getByTestId("all-builds")).toBeVisible();
+  await expect(scenes(b)).toHaveCount(2);
+  await scenes(b).nth(1).click();
+  await expect(b.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
+  await expect(b.getByTestId("all-builds")).toBeVisible();
+};
+
+const SCENE_PANEL_ROWS: Row[] = [
+  {
+    key: "inspect",
+    read: (p) => p.locator(".tb-player:has([data-testid=hero-build]:not([hidden]))").evaluateAll((els) => (els.length === 1 ? (els[0]!.getAttribute("data-slot") ?? "") : "none")),
+    set: async (p, v) => {
+      if (v !== "none") return openSceneInspect(p);
+      if ((await sceneInspected(p).count()) > 0) await clickScenePortrait(p);
+    },
+    own: "none",
+    theirs: "Amber-0",
+    prep: onSavedScene,
+    policy: buildsPanel,
+  },
+  {
+    key: "builds.all",
+    read: async (p) => ((await p.locator("[data-testid=hero-build]:visible").count()) === 12 ? "on" : "off"),
+    set: async (p, v) => {
+      if (((await p.locator("[data-testid=hero-build]:visible").count()) === 12 ? "on" : "off") !== v) await p.getByTestId("all-builds").click();
+    },
+    own: "off",
+    theirs: "on",
+    prep: onSavedScene,
+    policy: buildsPanel,
+  },
+  {
+    key: "builds.tab",
+    read: async (p) => ((await p.locator("[data-testid=hero-build]:visible").count()) === 12 ? "on" : "off"),
+    set: async (p, v) => {
+      await p.locator("[data-testid=map]").hover();
+      await (v === "on" ? p.keyboard.down("Tab") : p.keyboard.up("Tab"));
+    },
+    own: "off",
+    theirs: "on",
+    prep: onSavedScene,
+    noWitness: ["vision", "cc"],
+    // Holding Tab shows every build on your own screen whatever the presenter does.
+    skip: ["own"],
+    policy: buildsPanel,
+  },
+  {
+    key: "builds.popover",
+    read: popover,
+    set: async (p, v) => {
+      await openSceneInspect(p);
+      const now = await popover(p);
+      if (now === v) return;
+      const which = v === "none" ? now : v;
+      await sceneInspected(p).getByTestId(which === "effects" ? "active-effects" : "build-order").locator(":scope > summary").click();
+    },
+    own: "none",
+    theirs: "order",
+    prep: async (a, b) => {
+      await onSavedScene(a, b);
+      await openSceneInspect(a);
+      await openSceneInspect(b);
+    },
+    noWitness: ["vision", "cc"],
+    policy: buildsPanel,
+  },
+];
+
 // ---- the scenarios ----
 
 const following = (p: Page) => p.getByTestId("stop-following");
@@ -611,15 +705,19 @@ async function witnessesOwn(r: Row, b: Page) {
   for (const [k, w] of Object.entries(WITNESS)) if (!r.noWitness?.includes(k as "cc")) await put(w, b, w.own);
 }
 
-for (const r of ROWS) {
+function registerRow(r: Row, opts: { onScene?: boolean } = {}) {
   const P = r.policy;
   const seen = (v: V) => (r.seen ? r.seen(v) : v);
+  const expectOnScene = async (p: Page) => {
+    if (opts.onScene) await expect(p.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
+  };
   test.describe(r.key, () => {
     test(`mirrors ${P.mirror}; Stop following: ${P.stop}; late joiner`, async ({ browser }) => {
       const { url, a, b } = await board(browser, r);
       await put(r, b, r.own);
       await put(r, a, r.theirs);
       await follow(b);
+      await expectOnScene(b);
       const want = (v: V) => (P.mirror ? seen(v) : r.own);
       await shows(r, b, want(r.theirs));
       // Live: the presenter changes it and back.
@@ -633,6 +731,7 @@ for (const r of ROWS) {
       await expect(c.getByTestId("match-tier")).toHaveText("Full replay");
       const first = await r.read(c);
       await follow(c);
+      await expectOnScene(c);
       await shows(r, c, P.mirror ? seen(r.theirs) : first);
       await c.context().close();
       // Stop following.
@@ -648,6 +747,7 @@ for (const r of ROWS) {
       await put(r, b, r.own);
       await put(r, a, r.theirs);
       await follow(b);
+      await expectOnScene(b);
       if (witnesses) for (const [k, w] of Object.entries(WITNESS)) if (!r.noWitness?.includes(k as "cc")) await shows(w, b, w.theirs);
       await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
       const mine = r.mine ?? (P.mirror ? r.own : flip(r, r.own));
@@ -687,6 +787,7 @@ for (const r of ROWS) {
       await put(r, b, r.own);
       await put(r, a, r.theirs);
       await follow(b);
+      await expectOnScene(b);
       await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
       // The server restarts: everyone reconnects.
       await server.kill();
@@ -702,6 +803,7 @@ for (const r of ROWS) {
       if (P.reconnect === "follows") {
         // Found again by seat on its new connection: still following, and live.
         await expect(following(b)).toHaveCount(1);
+        await expectOnScene(b);
         await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
         await put(r, a, r.own);
         await shows(r, b, P.mirror ? seen(r.own) : r.own);
@@ -722,6 +824,12 @@ for (const r of ROWS) {
     });
   });
 }
+
+for (const r of ROWS) registerRow(r);
+
+test.describe("scene", () => {
+  for (const r of SCENE_PANEL_ROWS) registerRow(r, { onScene: true });
+});
 
 // The presenter's connection alone drops and comes back (its own reconnect, the server up):
 // the follower waits for its seat and follows it on the new connection. A presenter that
