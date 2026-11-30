@@ -905,7 +905,7 @@ kbd {
 /* ---------- The in-game top bar (design/shared/topbar.js) above the map ---------- */
 .stage > .tb-host { width: 1008px; flex: none; margin: 2px 0 4px; }
 .mapbox.with-bar { width: 480px; height: 480px; }
-.stage:has(.tb-host) .stage-head { width: 1008px; margin-bottom: 0; }
+.stage:has(> .tb-host) .stage-head { width: 1008px; margin-bottom: 0; }
 .stage > .tb-host { margin-top: 12px; }
 .side h2 .note-tag { margin-left: auto; padding: 1px 7px; border-radius: 4px; font: 700 11px var(--ui); color: #10201c; white-space: nowrap; }
 .side h2 .note-tag + .note-tag { margin-left: 6px; }
@@ -1333,7 +1333,7 @@ kbd {
 }
 
 /* The game tooltip on a phone: a card between the roster's foot and the transport's top. */
-body:has(.phone-player) .gt-float {
+html.phone-player-shell .gt-float {
   top: var(--sheet-top, 140px) !important; left: 50% !important; transform: translateX(-50%);
   max-width: calc(100vw - 16px); max-height: calc(100dvh - var(--sheet-top, 140px) - var(--transport-h, 104px));
   overflow: hidden;
@@ -1343,11 +1343,11 @@ body:has(.phone-player) .gt-float {
    No pull-to-refresh or rubber band, no text selection or callout on a long press, no double-tap
    zoom on controls, and text fields at 16 px so iOS doesn't zoom the page when one takes focus.
    The viewport meta stays zoomable. */
-html:has(.phone), html:has(.phone) body { overscroll-behavior: none; }
+html.phone-shell, html.phone-shell body { overscroll-behavior: none; }
 .phone { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .phone :is(input, textarea, [contenteditable]) { user-select: text; -webkit-user-select: text; }
 :where(.phone) :where(button, summary, select, a[href], [role=button], [role=tab]) { touch-action: manipulation; }
-html:has(.phone) :is(input:not([type=range], [type=checkbox], [type=radio]), textarea, select) { font-size: 16px !important; }
+html.phone-shell :is(input:not([type=range], [type=checkbox], [type=radio]), textarea, select) { font-size: 16px !important; }
 /* A tick box is a 44 px target with a 20 px box drawn in it (the browser's own, stretched to the
    target, is a grey slab). Backgrounds only: Firefox draws no pseudo-elements on inputs. */
 .phone input[type=checkbox] {
