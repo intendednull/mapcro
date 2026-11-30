@@ -148,3 +148,289 @@ export async function setSpeed(page: Page, speed: string) {
   }
   await expect(group).toHaveAttribute("data-speed", String(Number(speed)));
 }
+
+// ---- page leak-detection instrument (TD-40, lifted from board-unmount.spec.ts) ----
+
+export interface Running {
+  intervals: string[];
+  /** Timeouts set, rAF callbacks asked for and requests made (method and path) during the quiet
+   * window. */
+  timeoutsSet: string[];
+  rafs: string[];
+  requests: string[];
+  /** One-shot timeouts set and not yet run or cleared (where each was set). */
+  pending: string[];
+  /** Uploads (XHR) not yet ended. */
+  xhrs: number;
+  /** Body children left inert (a modal's). */
+  inert: number;
+  /** IndexedDB connections open. */
+  idb: number;
+  /** Listeners on window and document, as `target type` (a `once` one until it runs). */
+  listeners: string[];
+  /** Observers observing something (made and not disconnected). */
+  observers: string[];
+  sockets: number;
+}
+
+/** Timeouts set, rAFs asked for and requests made since `__mark()` (or page load). */
+export interface Since {
+  timeouts: string[];
+  rafs: string[];
+  requests: string[];
+}
+
+/** Baseline captured on a fresh landing page: what it runs, and what it set going as it loaded. */
+export interface Fresh {
+  running: Running;
+  since: Since;
+}
+
+/**
+ * Init script (`ctx.addInitScript(watch)` / `page.addInitScript(watch)`) that instruments timers,
+ * rAF, window/document listeners, observers, fetch/XHR, IndexedDB connections, and WebSockets
+ * before the app loads. Exposes `window.__mark`, `window.__since`, `window.__running`, and
+ * `window.__idb` for leak checks across board/session unmounts.
+ */
+export function watch() {
+  type Site = string;
+  // Where a call came from, in the app's own code: the first two frames of the app's bundle.
+  // Playwright's own (its injected script, anonymous) are left out of every count.
+  const site = (): Site | undefined => {
+    const lines = (new Error().stack ?? "").split("\n").filter((l) => l.includes("/assets/"));
+    return lines.length ? lines.slice(0, 2).map((l) => l.trim().replace(/^at /, "").replace(/https?:\/\/[^/]+\//, "")).join(" < ") : undefined;
+  };
+  const intervals = new Map<number, Site>();
+  /** One-shot timeouts set and not yet run or cleared. */
+  const pending = new Map<number, Site>();
+  type Log = { timeouts: Site[]; rafs: Site[]; requests: string[] };
+  const log = (): Log => ({ timeouts: [], rafs: [], requests: [] });
+  let quiet: Log | undefined;
+  /** What was set or asked for since `__mark` (the board being left), or since the page loaded:
+   * a long one-shot timer set as the board goes (a 5 s retry, a reconnect's backoff) shows here
+   * even if it fires after the quiet window, and in `pending` while it waits. */
+  let since = log();
+  const request = (what: string) => {
+    quiet?.requests.push(what);
+    since.requests.push(what);
+  };
+  const w = window as unknown as Record<string, unknown>;
+  const si = window.setInterval.bind(window);
+  const ci = window.clearInterval.bind(window);
+  const st = window.setTimeout.bind(window);
+  const ct = window.clearTimeout.bind(window);
+  const ra = window.requestAnimationFrame.bind(window);
+  w.setInterval = (fn: TimerHandler, ms?: number, ...a: unknown[]) => {
+    const id = si(fn, ms, ...a);
+    const at = site();
+    if (at) intervals.set(id, at);
+    return id;
+  };
+  w.setTimeout = (fn: TimerHandler, ms?: number, ...a: unknown[]) => {
+    const at = site();
+    if (!at || typeof fn !== "function") return st(fn, ms, ...a);
+    quiet?.timeouts.push(at);
+    since.timeouts.push(at);
+    const id: number = st((...b: unknown[]) => {
+      pending.delete(id);
+      (fn as (...b: unknown[]) => void)(...b);
+    }, ms, ...a);
+    pending.set(id, at);
+    return id;
+  };
+  // A timeout and an interval share ids: either clear stops either.
+  w.clearTimeout = (id?: number) => {
+    if (id !== undefined) {
+      intervals.delete(id);
+      pending.delete(id);
+    }
+    ct(id);
+  };
+  w.clearInterval = (id?: number) => {
+    if (id !== undefined) {
+      intervals.delete(id);
+      pending.delete(id);
+    }
+    ci(id);
+  };
+  w.requestAnimationFrame = (fn: FrameRequestCallback) => {
+    const at = site();
+    if (at) {
+      quiet?.rafs.push(at);
+      since.rafs.push(at);
+    }
+    return ra(fn);
+  };
+  // Listeners on window and document (an element's go with it).
+  const listening = new Map<string, number>();
+  const key = (t: EventTarget, type: string, o?: boolean | AddEventListenerOptions) => `${t === window ? "window" : "document"} ${type}${(typeof o === "boolean" ? o : !!o?.capture) ? " capture" : ""}`;
+  const handlers = new WeakMap<object, Set<string>>();
+  // A `once` listener is counted until it runs: it's added as a wrapper that uncounts itself
+  // first (and is what a removeEventListener of the original removes).
+  const wrappers = new WeakMap<object, Map<string, EventListener>>();
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  const uncount = (fn: object, k: string) => {
+    if (handlers.get(fn)?.delete(k)) listening.set(k, listening.get(k)! - 1);
+  };
+  EventTarget.prototype.addEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) {
+    if ((this === window || this === document) && fn && site()) {
+      const k = key(this, type, o);
+      const seen = handlers.get(fn) ?? new Set();
+      if (!seen.has(k)) {
+        seen.add(k);
+        handlers.set(fn, seen);
+        listening.set(k, (listening.get(k) ?? 0) + 1);
+        // A listener given an AbortSignal goes when it aborts, with no remove.
+        if (typeof o === "object" && o.signal) o.signal.addEventListener("abort", () => uncount(fn, k), { once: true });
+        if (typeof o === "object" && o.once) {
+          const run: EventListener = (e) => {
+            uncount(fn, k);
+            wrappers.get(fn)?.delete(k);
+            return typeof fn === "function" ? fn.call(this, e) : fn.handleEvent(e);
+          };
+          const ws = wrappers.get(fn) ?? new Map<string, EventListener>();
+          ws.set(k, run);
+          wrappers.set(fn, ws);
+          return add.call(this, type, run, o);
+        }
+      }
+    }
+    return add.call(this, type, fn, o);
+  };
+  EventTarget.prototype.removeEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) {
+    if ((this === window || this === document) && fn) {
+      const k = key(this, type, o);
+      uncount(fn, k);
+      const run = wrappers.get(fn)?.get(k);
+      if (run) {
+        wrappers.get(fn)!.delete(k);
+        return remove.call(this, type, run, o);
+      }
+    }
+    return remove.call(this, type, fn, o);
+  };
+  // Observers, and sockets.
+  const observing = new Map<object, string>();
+  for (const name of ["ResizeObserver", "IntersectionObserver", "MutationObserver"] as const) {
+    const Base = w[name] as { new (...a: never[]): { observe(...a: unknown[]): void; disconnect(): void } };
+    w[name] = class extends Base {
+      override observe(...a: unknown[]) {
+        const at = site();
+        if (at) observing.set(this, `${name} ${at}`);
+        return super.observe(...a);
+      }
+      override disconnect() {
+        observing.delete(this);
+        return super.disconnect();
+      }
+    };
+  }
+  // Requests: fetch and XHR.
+  const path = (u: unknown) => new URL(String(u instanceof Request ? u.url : u), location.href).pathname.replace(/[A-Za-z0-9_-]{22}/, "<board>").replace(/\d{6,}/, "<match>");
+  const f = window.fetch.bind(window);
+  w.fetch = (u: RequestInfo | URL, init?: RequestInit) => {
+    if (site()) request(`${init?.method ?? "GET"} ${path(u)}`);
+    return f(u, init);
+  };
+  let xhrs = 0;
+  const open = XMLHttpRequest.prototype.open;
+  const send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, m: string, u: string | URL, ...a: unknown[]) {
+    request(`${m} ${path(u)}`);
+    return (open as (...a: unknown[]) => void).call(this, m, u, ...a);
+  };
+  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
+    xhrs++;
+    this.addEventListener("loadend", () => xhrs--, { once: true });
+    return send.call(this, body);
+  };
+  // IndexedDB connections: opened, and not closed (by us or a version change).
+  let idb = 0;
+  const idbOpen = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (this: IDBFactory, name: string, version?: number) {
+    const req = idbOpen.call(this, name, version);
+    req.addEventListener("success", () => {
+      idb++;
+      let closed = false;
+      const db = req.result;
+      const close = db.close.bind(db);
+      db.close = () => {
+        if (!closed) idb--;
+        closed = true;
+        close();
+      };
+      db.addEventListener("close", () => {
+        if (!closed) idb--;
+        closed = true;
+      });
+    });
+    return req;
+  };
+  const sockets: WebSocket[] = [];
+  const WS = window.WebSocket;
+  w.WebSocket = class extends WS {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols);
+      sockets.push(this);
+    }
+  };
+  w.__idb = () => idb;
+  w.__mark = () => void (since = log());
+  w.__since = () => ({ timeouts: [...since.timeouts].sort(), rafs: [...since.rafs].sort(), requests: [...since.requests].sort() });
+  w.__running = async (ms: number) => {
+    quiet = log();
+    await new Promise((r) => st(r, ms));
+    const q = quiet;
+    quiet = undefined;
+    return {
+      intervals: [...intervals.values()].sort(),
+      timeoutsSet: q.timeouts.sort(),
+      rafs: q.rafs.sort(),
+      requests: q.requests.sort(),
+      pending: [...pending.values()].sort(),
+      xhrs,
+      idb,
+      inert: [...document.body.children].filter((c) => (c as HTMLElement).inert).length,
+      listeners: [...listening].flatMap(([k, n]) => Array<string>(Math.max(0, n)).fill(k)).sort(),
+      observers: [...observing.values()].sort(),
+      sockets: sockets.filter((s) => s.readyState === WebSocket.CONNECTING || s.readyState === WebSocket.OPEN).length,
+    } satisfies Running;
+  };
+}
+
+/** What the page runs over a quiet window (default 2.5 s: longer than the board's polls). */
+export const running = (p: Page, ms = 2500): Promise<Running> =>
+  p.evaluate((d) => (window as unknown as { __running: (ms: number) => Promise<Running> }).__running(d), ms);
+
+/** Timeouts set, rAFs asked for and requests made since `__mark()` (or page load). */
+export const sinceOf = (p: Page): Promise<Since> =>
+  p.evaluate(() => (window as unknown as { __since: () => Since }).__since());
+
+/** Current count of open IndexedDB connections tracked by `watch`. */
+export const idbCount = (p: Page): Promise<number> =>
+  p.evaluate(() => (window as unknown as { __idb: () => number }).__idb());
+
+/** Reset the `__since` counters in a `watch`-instrumented page. */
+export const markWatch = (p: Page): Promise<void> =>
+  p.evaluate(() => (window as unknown as { __mark: () => void }).__mark());
+
+/** Atomically reset `__since` and traverse history back by `steps` in one `evaluate` turn so live
+ * rAF/timers cannot fire in a CDP gap before navigation begins. */
+export const markAndGo = (p: Page, steps: number): Promise<void> =>
+  p.evaluate((n) => {
+    (window as unknown as { __mark: () => void }).__mark();
+    history.go(-n);
+  }, steps);
+
+/** The places in `now` that `base` never set from. */
+export const beyond = (now: string[], base: string[]) => [...new Set(now)].filter((at) => !base.includes(at));
+
+/** Open the landing page on a `watch`-instrumented page and capture its clean baseline. */
+export async function freshLanding(p: Page, serverUrl: string): Promise<Fresh> {
+  await p.goto(`${serverUrl}/`);
+  await expect(p.getByTestId("open-match")).toBeVisible();
+  const r = await running(p);
+  expect(r.sockets).toBe(0);
+  return { running: r, since: await sinceOf(p) };
+}

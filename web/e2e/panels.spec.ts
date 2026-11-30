@@ -5,15 +5,15 @@
 // each clamped into it and off its own controls. And the match source closes once a match is in
 // (it covered the toolbar's left end).
 
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
 import WebSocket from "ws";
 import { type Locator, type Page, expect, test } from "./fixtures";
 import { joinNew, revealControls } from "./helpers";
-import { ROOT, Server, TIMELINE_FORMAT, newBoardUrl } from "./server";
+import { followTimeline, loadSyntheticMatch, scrubTo as scrubMatch } from "./match-helpers";
+import { ROOT, Server, newBoardUrl } from "./server";
 import { initSync } from "../src/wasm/mapcro_wasm.js";
 import { MemoryPersist } from "../src/core/persist";
 import { BoardSession, type SocketLike } from "../src/core/session";
@@ -22,7 +22,6 @@ import type { Playback } from "../src/gen/Playback";
 initSync({ module: readFileSync(join(ROOT, "web/src/wasm/mapcro_wasm_bg.wasm")) });
 
 const ID = "129000201";
-const N = 60;
 const queue = mkdtempSync(join(tmpdir(), "mapcro-e2e-panels-"));
 let upstream: ReturnType<typeof createServer>;
 let server: Server;
@@ -43,60 +42,10 @@ test.afterAll(() => {
   upstream.close();
 });
 
-const range = <T,>(f: (s: number) => T) => Array.from({ length: N + 1 }, (_, s) => f(s));
-/** follow-matrix's match: every hero alive at 0:15 in a row per team; Sapphire 2 dies at 40 with
- * a recap. */
-function timeline(id: string) {
-  return {
-    match_id: Number(id), start_time: 0, duration_s: N, source: "replay", tier: "replay", build: 6839, reanchored: 0, format: TIMELINE_FORMAT,
-    players: (["amber", "sapphire"] as const).flatMap((team) =>
-      [0, 1, 2, 3, 4, 5].map((slot) => {
-        const s2 = team === "sapphire" && slot === 2;
-        const dead = (s: number) => s2 && s >= 40 && s < 50;
-        const at = { x: slot * 1500 - 4000, y: team === "amber" ? -3000 : 3000 };
-        return {
-          team, slot, hero_id: 1 + slot, name: `${team === "amber" ? "A" : "S"}${slot}`,
-          x: range((s) => (dead(s) ? null : at.x)), y: range((s) => (dead(s) ? null : at.y)), health: range((s) => (dead(s) ? 0 : 100)),
-          deaths: s2 ? [40] : [], respawn: s2 ? [[40, 50]] : [], souls: [[0, 500]], ult: range(() => 0), seen: [],
-          items: [[50, 715_762_406, 0]], abilities: [], casts: [], charges: [], effects: [], cc: [], height: [],
-          recaps: s2 ? [{ t: 400, damage: [[1, 0, 900]], cc: [] }] : [],
-        };
-      }),
-    ),
-    objectives: [], mid_boss: [], rifts: [], powerups: [],
-    events: [{ t: 40, kind: "death", team: "sapphire", slot: 2, hero_id: 3, x: -1000, y: 3000 }],
-    waves: [{ lane: "lane4", t: range(() => 500), stale: [] }],
-    troopers: { every_s: 1, amber: range(() => ""), sapphire: range(() => "") },
-  };
-}
-
 const answered = new Set<string>();
-/** Load the match as an editor does, the worker's answer written by hand (as follow-matrix). */
-async function load(p: Page, id = ID, o: { beforeAnswer?: () => Promise<void> } = {}) {
-  const bar = p.getByTestId("player");
-  if (!(await bar.count()) || (await bar.getAttribute("data-state")) !== "match") await p.getByTestId("mode-player").first().click();
-  await revealControls(p, "match-id");
-  await p.getByTestId("match-id").fill(id);
-  await p.getByTestId("match-load").click();
-  const tier = p.getByTestId("match-tier");
-  const straight = await expect.poll(async () => (await tier.textContent().catch(() => "")) === "Full replay", { timeout: 3000 }).toBe(true).then(() => true, () => false);
-  if (!straight) {
-    await p.getByTestId("match-file").setInputFiles({ name: `${id}.dem`, mimeType: "application/octet-stream", buffer: Buffer.concat([Buffer.from("PBDEMS2\0", "binary"), Buffer.alloc(4096)]) });
-    let job = "";
-    await expect.poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${id}-`) && f.endsWith(".dem") && !answered.has(f)) ?? "")).not.toBe("");
-    answered.add(job);
-    await o.beforeAnswer?.();
-    writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(timeline(id)));
-  }
-  await expect(tier).toHaveText("Full replay");
-}
-async function scrubTo(p: Page, t: number) {
-  await p.getByTestId("match-time").evaluate((el, t) => {
-    (el as HTMLInputElement).value = String(t);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }, t);
-  await expect(p.getByTestId("match-clock")).toContainText(`0:${String(t).padStart(2, "0")} /`);
-}
+const load = (p: Page, id = ID, o: { beforeAnswer?: () => Promise<void> } = {}) =>
+  loadSyntheticMatch(p, queue, id, () => followTimeline(id), { answered, reuseLoaded: true, waitClock: false, ...o });
+const scrubTo = (p: Page, t: number) => scrubMatch(p, t, true);
 
 type Box = { x: number; y: number; width: number; height: number };
 const box = async (l: Locator): Promise<Box> => (await l.boundingBox())!;
@@ -160,7 +109,7 @@ const clamped = (p: Page, panel: Locator) =>
     const pane = document.querySelector("[data-testid=board-area]")!.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const mid = pane.top + pane.height / 2;
-    const controls = [...document.querySelectorAll(".map-controls > *")].map((c) => c.getBoundingClientRect()).filter((c) => c.width > 0 && c.height > 0);
+    const controls = [...new Set(document.querySelectorAll(".map-controls > *, [data-pane-control]"))].map((c) => c.getBoundingClientRect()).filter((c) => c.width > 0 && c.height > 0);
     const low = Math.min(pane.bottom, ...controls.filter((c) => c.top + c.height / 2 > mid).map((c) => c.top - 4));
     const high = Math.max(pane.top, ...controls.filter((c) => c.top + c.height / 2 <= mid).map((c) => c.bottom + 4));
     return Math.abs(r.bottom - low) < 1 || Math.abs(r.top - high) < 1;
@@ -169,7 +118,7 @@ const clamped = (p: Page, panel: Locator) =>
 async function faults(p: Page) {
   return p.evaluate(() => {
     const paneEl = document.querySelector("[data-testid=board-area]")!.getBoundingClientRect();
-    const controls = [...document.querySelectorAll(".map-controls > *")].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    const controls = [...new Set(document.querySelectorAll(".map-controls > *, [data-pane-control]"))].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     const bad: string[] = [];
     for (const el of document.querySelectorAll("[data-testid=hero-card], [data-testid=skull-recap]")) {
       const r = el.getBoundingClientRect();

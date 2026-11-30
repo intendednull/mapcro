@@ -100,13 +100,32 @@ export function beside(token: Box, w: number, h: number, pane: Pane, open: Spot[
   return base;
 }
 
+/** Selector for a pane's own controls kept clear of movable panels: `.map-controls > *`
+ * plus any control explicitly carrying `data-pane-control` (TD-37). */
+export const PANE_CONTROL_SELECTOR = ".map-controls > *, [data-pane-control]";
+
+/** Collect deduplicated pane controls from `pane`'s container (its parent, or `pane` itself). */
+export function paneControls(pane: HTMLElement): Element[] {
+  const root = pane.parentElement ?? pane;
+  if (typeof root?.querySelectorAll !== "function") return [];
+  return [...new Set(root.querySelectorAll(PANE_CONTROL_SELECTOR))];
+}
+
 /** The px the pane's own controls take at its top and bottom: each visible control over the
- * pane takes a band from the nearer edge to its far side, with a gap. */
-export function paneOf(pane: HTMLElement, controls: Iterable<Element>, gap = 4): Pane {
+ * pane takes a band from the nearer edge to its far side, with a gap. Supports `[data-pane-control]`
+ * alongside any explicitly supplied controls, deduplicating elements (TD-37). */
+export function paneOf(pane: HTMLElement, controls?: Iterable<Element>, gap = 4): Pane {
   const p = pane.getBoundingClientRect();
+  const seen = new Set<Element>(controls ?? paneControls(pane));
+  if (controls !== undefined) {
+    const root = pane.parentElement ?? pane;
+    if (typeof root?.querySelectorAll === "function") {
+      for (const el of root.querySelectorAll("[data-pane-control]")) seen.add(el);
+    }
+  }
   let top = 0;
   let bottom = 0;
-  for (const c of controls) {
+  for (const c of seen) {
     const b = c.getBoundingClientRect();
     if (b.width < 1 || b.height < 1 || b.right <= p.left || b.left >= p.right || b.bottom <= p.top || b.top >= p.bottom) continue;
     if (b.top + b.height / 2 < p.top + p.height / 2) top = Math.max(top, b.bottom - p.top + gap);
@@ -138,7 +157,7 @@ export function movable(el: HTMLElement, o: Movable) {
     const pane = () => el.offsetParent as HTMLElement | null;
     const measure = () => {
       const p = pane();
-      return p && paneOf(p, p.parentElement?.querySelectorAll(".map-controls > *") ?? []);
+      return p && paneOf(p);
     };
     const layout = () => {
       const p = measure();
@@ -169,6 +188,12 @@ export function movable(el: HTMLElement, o: Movable) {
     if (p) seen.observe(p);
     const controls = p?.parentElement?.querySelector(".map-controls");
     if (controls) seen.observe(controls, { box: "border-box" });
+    const root = p?.parentElement ?? p;
+    if (root) {
+      for (const ctrl of root.querySelectorAll("[data-pane-control]")) {
+        if (ctrl !== controls) seen.observe(ctrl, { box: "border-box" });
+      }
+    }
     onCleanup(() => {
       cancelAnimationFrame(frame);
       seen.disconnect();

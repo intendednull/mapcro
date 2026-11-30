@@ -13,16 +13,16 @@
 // session of several boards: its rows are session-follow.spec.ts (sessions.md §9.3).
 
 import { createServer } from "node:http";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Locator, type Page, expect, test } from "./fixtures";
 import { joinNew, revealControls, setSpeed, viewOf } from "./helpers";
-import { Server, TIMELINE_FORMAT, newBoardUrl } from "./server";
+import { followTimeline, loadSyntheticMatch, scrubTo } from "./match-helpers";
+import { Server, newBoardUrl } from "./server";
 
 const ID = "129000101";
 const ID2 = "129000102";
-const N = 60;
 const queue = mkdtempSync(join(tmpdir(), "mapcro-e2e-follow-matrix-"));
 let upstream: ReturnType<typeof createServer>;
 let server: Server;
@@ -36,6 +36,10 @@ test.beforeAll(async () => {
   await new Promise<void>((ok) => upstream.listen(0, "127.0.0.1", ok));
   const port = (upstream.address() as { port: number }).port;
   server = new Server(undefined, { MATCH_API_BASE: `http://127.0.0.1:${port}`, REPLAY_DIR: queue, REPLAY_PER_CLIENT_PER_HOUR: "200" });
+  // Pre-seed the two synthetic replay timelines once per worker so boards attach them directly
+  // without repeating the .dem upload/poll cycle on every scenario (TD-34).
+  mkdirSync(join(server.dataDir, "replays"), { recursive: true });
+  for (const id of [ID, ID2]) writeFileSync(join(server.dataDir, "replays", `${id}-cdn.json`), JSON.stringify(followTimeline(id)));
   await server.start();
 });
 test.afterAll(() => {
@@ -43,80 +47,29 @@ test.afterAll(() => {
   upstream.close();
 });
 
-const range = <T,>(f: (s: number) => T) => Array.from({ length: N + 1 }, (_, s) => f(s));
-
-/** player-follow-view.spec.ts's match: Amber 1 dies at 20, Sapphire 2 at 40 (both with recaps,
- * in the events list), Sapphire 0 stunned 10–30 s; plus an objective, for a second filter. */
-function timeline(id: string) {
-  return {
-    match_id: Number(id), start_time: 0, duration_s: N, source: "replay", tier: "replay", build: 6839, reanchored: 0, format: TIMELINE_FORMAT,
-    players: (["amber", "sapphire"] as const).flatMap((team) =>
-      [0, 1, 2, 3, 4, 5].map((slot) => {
-        const a1 = team === "amber" && slot === 1;
-        const s2 = team === "sapphire" && slot === 2;
-        const s0 = team === "sapphire" && slot === 0;
-        const dead = (s: number) => (a1 && s >= 20 && s < 30) || (s2 && s >= 40 && s < 50);
-        const at = { x: slot * 1500 - 4000, y: team === "amber" ? -3000 : 3000 };
-        return {
-          team, slot, hero_id: 1 + slot, name: `${team === "amber" ? "A" : "S"}${slot}`,
-          x: range((s) => (dead(s) ? null : at.x)),
-          y: range((s) => (dead(s) ? null : at.y)),
-          health: range((s) => (dead(s) ? 0 : 100)),
-          deaths: a1 ? [20] : s2 ? [40] : [],
-          respawn: a1 ? [[20, 30]] : s2 ? [[40, 50]] : [],
-          souls: [[0, 500]], ult: range(() => 0),
-          seen: a1 ? [[100, 198]] : [],
-          items: [[50, 715_762_406, 0]],
-          abilities: [], casts: [], charges: [], effects: [],
-          cc: s0 ? [[100, 300, 20, 255, 0]] : [],
-          height: s0 ? [[0, 1]] : [],
-          recaps: a1 ? [{ t: 200, damage: [[7, 0, 640], [255, 0, 120]], cc: [] }] : s2 ? [{ t: 400, damage: [[1, 0, 900]], cc: [] }] : [],
-        };
-      }),
-    ),
-    objectives: [], mid_boss: [], rifts: [], powerups: [],
-    events: [
-      { t: 20, kind: "death", team: "amber", slot: 1, hero_id: 2, x: -2500, y: -3000 },
-      { t: 30, kind: "objective", team: "amber", key: "walker:amber:lane1:1" },
-      { t: 40, kind: "death", team: "sapphire", slot: 2, hero_id: 3, x: -1000, y: 3000 },
-    ],
-    waves: [{ lane: "lane4", t: range(() => 500), stale: [] }],
-    troopers: { every_s: 1, amber: range(() => ""), sapphire: range(() => "") },
-  };
-}
-
 const answered = new Set<string>();
-/** Load a match as an editor does, the worker's answer written by hand (as player-follow-view). */
-async function load(p: Page, id: string) {
-  const bar = p.getByTestId("player");
-  if (!(await bar.count()) || (await bar.getAttribute("data-state")) !== "match") await p.getByTestId("mode-player").first().click();
-  await revealControls(p, "match-id");
-  await p.getByTestId("match-id").fill(id);
-  await p.getByTestId("match-load").click();
-  const file = p.getByTestId("match-file");
-  const tier = p.getByTestId("match-tier");
-  const straight = await expect
-    .poll(async () => ((await p.locator(".pl-source summary").textContent()) ?? "").includes(id) && (await tier.textContent().catch(() => "")) === "Full replay", { timeout: 3000 })
-    .toBe(true)
-    .then(() => true, () => false);
-  if (!straight) {
-    await file.setInputFiles({ name: `${id}.dem`, mimeType: "application/octet-stream", buffer: Buffer.concat([Buffer.from("PBDEMS2\0", "binary"), Buffer.alloc(4096)]) });
-    let job = "";
-    await expect.poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${id}-`) && f.endsWith(".dem") && !answered.has(f)) ?? "")).not.toBe("");
-    answered.add(job);
-    writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(timeline(id)));
-  }
-  await expect(p.locator(".pl-source summary")).toContainText(id);
-  await expect(tier).toHaveText("Full replay");
-  await expect(p.getByTestId("match-clock")).toBeVisible();
+/** Load a match as an editor does (serves immediately from pre-seeded cache, falling back to upload). */
+const load = (p: Page, id: string) =>
+  loadSyntheticMatch(p, queue, id, () => followTimeline(id), { answered, reuseLoaded: true, checkSummaryId: true });
+
+/** Attach a pre-seeded match to `url`'s board via the server API so browsers open straight into Player. */
+async function attachMatch(url: string, id = ID) {
+  const [, boardId, token] = /\/b\/([^#]+)#(.+)$/.exec(url)!;
+  const r = await fetch(`${server.url}/api/boards/${boardId}/matches/${id}`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(r.ok, `attach match ${id} on ${boardId}`).toBe(true);
 }
 
-async function scrubTo(p: Page, t: number) {
-  await p.getByTestId("match-time").evaluate((el, t) => {
-    (el as HTMLInputElement).value = String(t);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }, t);
+/** Create a board with `ID` already attached (and optional extra matches). */
+async function boardWithMatch(title: string, extraMatches: string[] = []): Promise<string> {
+  const url = await newBoardUrl(server, title);
+  for (const id of extraMatches) await attachMatch(url, id);
+  await attachMatch(url, ID);
+  return url;
 }
+
 const clock = async (p: Page) => ((await p.getByTestId("match-clock").textContent()) ?? "").split(" / ")[0]!.trim();
 const pressed = async (p: Page, id: string) => (await p.getByTestId(id).getAttribute("aria-pressed")) === "true";
 const onOff = (b: boolean) => (b ? "on" : "off");
@@ -222,7 +175,8 @@ const heroPanels = async (p: Page) => (await p.getByTestId("hero-card").evaluate
 const scenes = (p: Page) => p.getByTestId("scene-card");
 const inSandbox = async (a: Page, b: Page) => {
   for (const p of [a, b]) await MODE.set(p, "scene");
-  await a.getByTestId("scene-add").click();
+  if ((await scenes(a).count()) < 2) await a.getByTestId("scene-add").click();
+  await expect(scenes(a)).toHaveCount(2);
   await expect(scenes(b)).toHaveCount(2);
 };
 // A read is polled (`shows`, `put`), so it looks once and never waits: a count and then an
@@ -592,9 +546,13 @@ const openSceneInspect = async (p: Page) => {
   if ((await sceneInspected(p).count()) === 0) await clickScenePortrait(p);
   await expect(sceneInspected(p)).toHaveCount(1);
 };
-/** Save a scene from the loaded match (at t=15, with builds) and put both pages on that scene. */
+/** Save a scene from the loaded match (at t=15, with builds) once per board and put both pages on that scene. */
 const onSavedScene = async (a: Page, b: Page) => {
-  await a.getByTestId("match-save").click();
+  if ((await scenes(a).count()) < 2) {
+    await a.getByTestId("match-save").click();
+  } else {
+    await scenes(a).nth(1).click();
+  }
   await expect(a.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
   await expect(a.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
   await expect(a.getByTestId("all-builds")).toBeVisible();
@@ -697,15 +655,56 @@ const watchRefusals = (p: Page) => {
   }));
 };
 
-async function board(browser: Browser, r: Row) {
-  const url = await newBoardUrl(server, `Follow ${r.key}`);
-  const a = await joinNew(browser, url, "Coach", watchRefusals);
-  await load(a, ID);
+/** Per-row shared board cache for non-restart scenarios (fresh browser contexts per scenario; TD-34). */
+const sharedBoards = new Map<string, Promise<string>>();
+/** Boards whose initial live layer has already been created and saved by a first client. */
+const initializedBoards = new Set<string>();
+function sharedBoardFor(key: string, title: string, extraMatches: string[] = []): Promise<string> {
+  let p = sharedBoards.get(key);
+  if (!p) {
+    p = boardWithMatch(title, extraMatches);
+    sharedBoards.set(key, p);
+  }
+  return p;
+}
+
+async function openBoard(browser: Browser, r: Row, url: string) {
+  let a: Page;
+  let b: Page;
+  if (initializedBoards.has(url)) {
+    [a, b] = await Promise.all([
+      joinNew(browser, url, "Coach", watchRefusals),
+      joinNew(browser, url, "Second", watchRefusals),
+    ]);
+    await Promise.all([
+      expect(a.getByTestId("match-tier")).toHaveText("Full replay"),
+      expect(b.getByTestId("match-tier")).toHaveText("Full replay"),
+      // Wait for any lagging peer teardown from the previous scenario on this shared board so
+      // `follow-Coach` always resolves to a single peer.
+      expect(a.locator('[data-person="Coach"]')).toHaveCount(0),
+      expect(b.locator('[data-person="Second"]')).toHaveCount(0),
+    ]);
+  } else {
+    // First client on a fresh board creates and saves the initial live layer before `b` joins
+    // so both clients never race to create `cseq: 0` (`IdTaken`).
+    a = await joinNew(browser, url, "Coach", watchRefusals);
+    await expect(a.getByTestId("match-tier")).toHaveText("Full replay");
+    await expect(a.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+    initializedBoards.add(url);
+    b = await joinNew(browser, url, "Second", watchRefusals);
+    await expect(b.getByTestId("match-tier")).toHaveText("Full replay");
+  }
   await scrubTo(a, 15);
-  const b = await joinNew(browser, url, "Second", watchRefusals);
-  await expect(b.getByTestId("match-tier")).toHaveText("Full replay");
   await r.prep?.(a, b);
   return { url, a, b };
+}
+
+async function board(browser: Browser, r: Row, sharedKey?: string) {
+  const extraMatches = r.key === "match" ? [ID2] : [];
+  const url = sharedKey
+    ? await sharedBoardFor(sharedKey, `Follow ${r.key}`, extraMatches)
+    : await boardWithMatch(`Follow ${r.key}`, extraMatches);
+  return openBoard(browser, r, url);
 }
 /** The witnesses: the follower's own Vision and Crowd control differ from the presenter's. */
 async function witnessesOwn(r: Row, b: Page) {
@@ -718,116 +717,137 @@ function registerRow(r: Row, opts: { onScene?: boolean } = {}) {
   const expectOnScene = async (p: Page) => {
     if (opts.onScene) await expect(p.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
   };
+  const sharedKey = `${opts.onScene ? "scene:" : ""}${r.key}`;
   test.describe(r.key, () => {
+    // Non-restart scenarios share one board per row (fresh browser contexts each for clean isolation, TD-34).
     test(`mirrors ${P.mirror}; Stop following: ${P.stop}; late joiner`, async ({ browser }) => {
-      const { url, a, b } = await board(browser, r);
-      await put(r, b, r.own);
-      await put(r, a, r.theirs);
-      await follow(b);
-      await expectOnScene(b);
-      const want = (v: V) => (P.mirror ? seen(v) : r.own);
-      await shows(r, b, want(r.theirs));
-      // Live: the presenter changes it and back.
-      await put(r, a, r.own);
-      await shows(r, b, want(r.own));
-      await put(r, a, r.theirs);
-      await shows(r, b, want(r.theirs));
-      await expect(following(b)).toHaveCount(1);
-      // A late joiner who follows gets what the presenter shows now.
-      const c = await joinNew(browser, url, "Third");
-      await expect(c.getByTestId("match-tier")).toHaveText("Full replay");
-      const first = await r.read(c);
-      await follow(c);
-      await expectOnScene(c);
-      await shows(r, c, P.mirror ? seen(r.theirs) : first);
-      await c.context().close();
-      // Stop following.
-      await following(b).click();
-      await expect(following(b)).toHaveCount(0);
-      await shows(r, b, P.stop === "own" || !P.mirror ? r.own : r.theirs);
+      const { url, a, b } = await board(browser, r, sharedKey);
+      try {
+        await put(r, b, r.own);
+        await put(r, a, r.theirs);
+        await follow(b);
+        await expectOnScene(b);
+        const want = (v: V) => (P.mirror ? seen(v) : r.own);
+        await shows(r, b, want(r.theirs));
+        // Live: the presenter changes it and back.
+        await put(r, a, r.own);
+        await shows(r, b, want(r.own));
+        await put(r, a, r.theirs);
+        await shows(r, b, want(r.theirs));
+        await expect(following(b)).toHaveCount(1);
+        // A late joiner who follows gets what the presenter shows now.
+        const c = await joinNew(browser, url, "Third");
+        try {
+          await expect(c.getByTestId("match-tier")).toHaveText("Full replay");
+          const first = await r.read(c);
+          await follow(c);
+          await expectOnScene(c);
+          await shows(r, c, P.mirror ? seen(r.theirs) : first);
+        } finally {
+          await c.context().close();
+        }
+        // Stop following.
+        await following(b).click();
+        await expect(following(b)).toHaveCount(0);
+        await shows(r, b, P.stop === "own" || !P.mirror ? r.own : r.theirs);
+      } finally {
+        await Promise.all([a.context().close(), b.context().close()]);
+      }
     });
 
     if (!r.skip?.includes("own")) test(`a follower's own change: ${P.own}${P.witness ? `, Vision ${P.witness.vision ?? "-"}, CC ${P.witness.cc ?? "-"}` : ""}`, async ({ browser }) => {
-      const { a, b } = await board(browser, r);
-      const witnesses = P.own === "stops";
-      if (witnesses) await witnessesOwn(r, b);
-      await put(r, b, r.own);
-      await put(r, a, r.theirs);
-      await follow(b);
-      await expectOnScene(b);
-      if (witnesses) for (const [k, w] of Object.entries(WITNESS)) if (!r.noWitness?.includes(k as "cc")) await shows(w, b, w.theirs);
-      await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
-      const mine = r.mine ?? (P.mirror ? r.own : flip(r, r.own));
-      await put(r, b, mine);
-      await shows(r, b, mine);
-      if (P.own === "stops") {
-        await expect(following(b)).toHaveCount(0);
-        for (const [k, side] of Object.entries(P.witness ?? {})) {
-          if (r.noWitness?.includes(k as "cc")) continue;
-          const w = WITNESS[k as "vision" | "cc"];
-          await shows(w, b, side === "own" ? w.own : w.theirs);
-        }
-        return;
-      }
-      await expect(following(b)).toHaveCount(1);
-      if (P.own === "held") {
-        // Letting go of your own shows the presenter's again.
-        await r.set(b, "none");
-        await shows(r, b, seen(r.theirs));
-        return;
-      }
-      if (!P.mirror) {
-        await put(r, a, flip(r, r.theirs));
-        await b.waitForTimeout(300);
+      const { a, b } = await board(browser, r, sharedKey);
+      try {
+        const witnesses = P.own === "stops";
+        if (witnesses) await witnessesOwn(r, b);
+        await put(r, b, r.own);
+        await put(r, a, r.theirs);
+        await follow(b);
+        await expectOnScene(b);
+        if (witnesses) for (const [k, w] of Object.entries(WITNESS)) if (!r.noWitness?.includes(k as "cc")) await shows(w, b, w.theirs);
+        await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
+        const mine = r.mine ?? (P.mirror ? r.own : flip(r, r.own));
+        await put(r, b, mine);
         await shows(r, b, mine);
-        return;
+        if (P.own === "stops") {
+          await expect(following(b)).toHaveCount(0);
+          for (const [k, side] of Object.entries(P.witness ?? {})) {
+            if (r.noWitness?.includes(k as "cc")) continue;
+            const w = WITNESS[k as "vision" | "cc"];
+            await shows(w, b, side === "own" ? w.own : w.theirs);
+          }
+          return;
+        }
+        await expect(following(b)).toHaveCount(1);
+        if (P.own === "held") {
+          // Letting go of your own shows the presenter's again.
+          await r.set(b, "none");
+          await shows(r, b, seen(r.theirs));
+          return;
+        }
+        if (!P.mirror) {
+          await put(r, a, flip(r, r.theirs));
+          await b.waitForTimeout(300);
+          await shows(r, b, mine);
+          return;
+        }
+        // The presenter's next change wins.
+        await put(r, a, r.own);
+        await put(r, a, r.theirs);
+        await shows(r, b, seen(r.theirs));
+        await expect(following(b)).toHaveCount(1);
+      } finally {
+        await Promise.all([a.context().close(), b.context().close()]);
       }
-      // The presenter's next change wins.
-      await put(r, a, r.own);
-      await put(r, a, r.theirs);
-      await shows(r, b, seen(r.theirs));
-      await expect(following(b)).toHaveCount(1);
     });
 
+    // Restart scenarios always get their own isolated board (never shared).
     test(`the presenter leaves: ${P.leave}; a restart mid-follow: ${P.reconnect}`, async ({ browser }) => {
       const { a, b } = await board(browser, r);
-      await put(r, b, r.own);
-      await put(r, a, r.theirs);
-      await follow(b);
-      await expectOnScene(b);
-      await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
-      // The server restarts: everyone reconnects.
-      await server.kill();
-      await server.start();
-      await a.waitForTimeout(1000);
-      for (const p of [a, b]) await expect(p.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
-      // Neither made an edit: no save status says Conflict (backlog: the follower that joined
-      // just before the restart showed a refused `IdTaken`, its own copy of the live layer).
-      for (const p of [a, b]) await expect(p.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
-      // Nor did the server refuse anything: the joiner waited for its copy to be current before
-      // making the live layer (spec §5), so it never sent one the server already had.
-      for (const p of [a, b]) expect(refusals.get(p)).toEqual([]);
-      if (P.reconnect === "follows") {
-        // Found again by seat on its new connection: still following, and live.
-        await expect(following(b)).toHaveCount(1);
+      try {
+        await put(r, b, r.own);
+        await put(r, a, r.theirs);
+        await follow(b);
         await expectOnScene(b);
         await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
-        await put(r, a, r.own);
-        await shows(r, b, P.mirror ? seen(r.own) : r.own);
-        await put(r, a, r.theirs);
+        // The server restarts: everyone reconnects.
+        await server.kill();
+        await Promise.all([
+          expect(a.getByTestId("save-status")).not.toHaveAttribute("data-connection", "live"),
+          expect(b.getByTestId("save-status")).not.toHaveAttribute("data-connection", "live"),
+        ]);
+        await server.start();
+        for (const p of [a, b]) await expect(p.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
+        // Neither made an edit: no save status says Conflict (backlog: the follower that joined
+        // just before the restart showed a refused `IdTaken`, its own copy of the live layer).
+        for (const p of [a, b]) await expect(p.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+        // Nor did the server refuse anything: the joiner waited for its copy to be current before
+        // making the live layer (spec §5), so it never sent one the server already had.
+        for (const p of [a, b]) expect(refusals.get(p)).toEqual([]);
+        if (P.reconnect === "follows") {
+          // Found again by seat on its new connection: still following, and live.
+          await expect(following(b)).toHaveCount(1);
+          await expectOnScene(b);
+          await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
+          await put(r, a, r.own);
+          await shows(r, b, P.mirror ? seen(r.own) : r.own);
+          await put(r, a, r.theirs);
+          await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
+          await expect(following(b)).toHaveCount(1);
+          // And says so: the presenter sees its follower on the new connection.
+          await expect(a.getByTestId("presenting")).toContainText("1 following");
+        } else {
+          await expect(following(b)).toHaveCount(0);
+          await shows(r, b, P.leave === "own" || !P.mirror ? r.own : r.theirs);
+        }
+        if ((await following(b).count()) === 0) await follow(b);
         await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
-        await expect(following(b)).toHaveCount(1);
-        // And says so: the presenter sees its follower on the new connection.
-        await expect(a.getByTestId("presenting")).toContainText("1 following");
-      } else {
-        await expect(following(b)).toHaveCount(0);
+        await a.context().close();
+        await expect(following(b)).toHaveCount(0, { timeout: 40_000 });
         await shows(r, b, P.leave === "own" || !P.mirror ? r.own : r.theirs);
+      } finally {
+        await Promise.all([a.context().close().catch(() => {}), b.context().close().catch(() => {})]);
       }
-      if ((await following(b).count()) === 0) await follow(b);
-      await shows(r, b, P.mirror ? seen(r.theirs) : r.own);
-      await a.context().close();
-      await expect(following(b)).toHaveCount(0, { timeout: 40_000 });
-      await shows(r, b, P.leave === "own" || !P.mirror ? r.own : r.theirs);
     });
   });
 }
@@ -843,7 +863,7 @@ test.describe("scene panels", () => {
 // doesn't come back is gone after the wait (spec §8).
 test("the presenter's own reconnect keeps the follow", async ({ browser }) => {
   const r = ROWS.find((x) => x.key === "vision.team")!;
-  const url = await newBoardUrl(server, "Presenter reconnects");
+  const url = await boardWithMatch("Presenter reconnects");
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const sockets: Array<{ close: () => Promise<void> }> = [];
   await ctx.routeWebSocket(/\/ws$/, (ws) => {
@@ -855,24 +875,27 @@ test("the presenter's own reconnect keeps the follow", async ({ browser }) => {
   await a.locator("#join-name").fill("Coach");
   await a.keyboard.press("Enter");
   await expect(a.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
-  await load(a, ID);
+  await expect(a.getByTestId("match-tier")).toHaveText("Full replay");
   const b = await joinNew(browser, url, "Second");
-  await expect(b.getByTestId("match-tier")).toHaveText("Full replay");
-  await put(r, b, r.own);
-  await put(r, a, r.theirs);
-  await follow(b);
-  await shows(r, b, r.theirs);
-  // Drop the presenter's socket: the server sees it leave, and the page reconnects.
-  const before = sockets.length;
-  await sockets.at(-1)!.close();
-  await expect.poll(() => sockets.length).toBeGreaterThan(before);
-  await expect(a.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
-  await expect(following(b)).toHaveCount(1);
-  await put(r, a, r.own);
-  await shows(r, b, r.own);
-  await expect(following(b)).toHaveCount(1);
-  await expect(b.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
-  await ctx.close();
+  try {
+    await expect(b.getByTestId("match-tier")).toHaveText("Full replay");
+    await put(r, b, r.own);
+    await put(r, a, r.theirs);
+    await follow(b);
+    await shows(r, b, r.theirs);
+    // Drop the presenter's socket: the server sees it leave, and the page reconnects.
+    const before = sockets.length;
+    await sockets.at(-1)!.close();
+    await expect.poll(() => sockets.length).toBeGreaterThan(before);
+    await expect(a.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
+    await expect(following(b)).toHaveCount(1);
+    await put(r, a, r.own);
+    await shows(r, b, r.own);
+    await expect(following(b)).toHaveCount(1);
+    await expect(b.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+  } finally {
+    await Promise.all([ctx.close(), b.context().close()]);
+  }
 });
 
 // A restart where the presenter is back well after its follower (its reconnect backoff has
@@ -885,7 +908,7 @@ test("the presenter's own reconnect keeps the follow", async ({ browser }) => {
 // hundred, more under load.
 test("after a restart, a presenter back 9 s after its follower is still followed", async ({ browser }) => {
   const r = ROWS.find((x) => x.key === "vision.team")!;
-  const url = await newBoardUrl(server, "Presenter back late");
+  const url = await boardWithMatch("Presenter back late");
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   let held: Promise<void> | undefined;
   let release = () => {};
@@ -899,36 +922,40 @@ test("after a restart, a presenter back 9 s after its follower is still followed
   await a.locator("#join-name").fill("Coach");
   await a.keyboard.press("Enter");
   await expect(a.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
-  await load(a, ID);
+  await expect(a.getByTestId("match-tier")).toHaveText("Full replay");
   const b = await joinNew(browser, url, "Second");
-  await expect(b.getByTestId("match-tier")).toHaveText("Full replay");
-  await put(r, b, r.own);
-  await put(r, a, r.theirs);
-  await follow(b);
-  await shows(r, b, r.theirs);
-  held = new Promise<void>((done) => (release = done));
-  await server.kill();
-  await server.start();
-  await expect(b.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
-  // The time under test: the presenter away 9 s past its follower's return, inside the 20 s wait.
-  await b.waitForTimeout(9000);
-  // Still waiting for it, showing what it showed.
-  await expect(following(b)).toHaveCount(1);
-  await shows(r, b, r.theirs);
-  release();
-  await expect(a.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
-  await put(r, a, r.own);
-  await shows(r, b, r.own);
-  await expect(following(b)).toHaveCount(1);
-  await expect(a.getByTestId("presenting")).toContainText("1 following");
-  await ctx.close();
+  try {
+    await expect(b.getByTestId("match-tier")).toHaveText("Full replay");
+    await put(r, b, r.own);
+    await put(r, a, r.theirs);
+    await follow(b);
+    await shows(r, b, r.theirs);
+    held = new Promise<void>((done) => (release = done));
+    await server.kill();
+    await expect(b.getByTestId("save-status")).not.toHaveAttribute("data-connection", "live");
+    await server.start();
+    await expect(b.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
+    // The time under test: the presenter away 9 s past its follower's return, inside the 20 s wait.
+    await b.waitForTimeout(9000);
+    // Still waiting for it, showing what it showed.
+    await expect(following(b)).toHaveCount(1);
+    await shows(r, b, r.theirs);
+    release();
+    await expect(a.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
+    await put(r, a, r.own);
+    await shows(r, b, r.own);
+    await expect(following(b)).toHaveCount(1);
+    await expect(a.getByTestId("presenting")).toContainText("1 following");
+  } finally {
+    await Promise.all([ctx.close(), b.context().close()]);
+  }
 });
 
 /** A follow through a restart whose presenter isn't back yet: the follower is live again and
  * waiting for it (spec §8). `back()` lets the presenter reconnect. */
 async function presenterAway(browser: Browser, title: string) {
   const r = ROWS.find((x) => x.key === "vision.team")!;
-  const url = await newBoardUrl(server, title);
+  const url = await boardWithMatch(title);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   let blocked = false;
   await ctx.routeWebSocket(/\/ws$/, (ws) => {
@@ -940,7 +967,7 @@ async function presenterAway(browser: Browser, title: string) {
   await a.locator("#join-name").fill("Coach");
   await a.keyboard.press("Enter");
   await expect(a.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
-  await load(a, ID);
+  await expect(a.getByTestId("match-tier")).toHaveText("Full replay");
   const b = await joinNew(browser, url, "Second");
   await expect(b.getByTestId("match-tier")).toHaveText("Full replay");
   await put(r, b, r.own);
@@ -949,6 +976,7 @@ async function presenterAway(browser: Browser, title: string) {
   await shows(r, b, r.theirs);
   blocked = true;
   await server.kill();
+  await expect(b.getByTestId("save-status")).not.toHaveAttribute("data-connection", "live");
   await server.start();
   await expect(b.getByTestId("save-status")).toHaveAttribute("data-connection", "live", { timeout: 20_000 });
   await expect(following(b)).toHaveCount(1); // waiting for it
@@ -961,58 +989,72 @@ async function presenterAway(browser: Browser, title: string) {
 
 test("stopped while waiting for a presenter after a restart, the follow stays stopped when it's back", async ({ browser }) => {
   const { r, a, b, ctx, back } = await presenterAway(browser, "Stop while waiting");
-  await following(b).click();
-  await expect(following(b)).toHaveCount(0);
-  await shows(r, b, r.own); // Stop: its own back
-  await back();
-  // The wait's recheck finds the presenter, but nobody follows it now.
-  await b.waitForTimeout(1500);
-  await expect(following(b)).toHaveCount(0);
-  await put(r, a, r.own);
-  await put(r, a, r.theirs);
-  await b.waitForTimeout(500);
-  await shows(r, b, r.own);
-  await expect(a.getByTestId("presenting")).toHaveCount(0);
-  await ctx.close();
+  try {
+    await following(b).click();
+    await expect(following(b)).toHaveCount(0);
+    await shows(r, b, r.own); // Stop: its own back
+    await back();
+    // The wait's recheck finds the presenter, but nobody follows it now.
+    await b.waitForTimeout(1500);
+    await expect(following(b)).toHaveCount(0);
+    await put(r, a, r.own);
+    await put(r, a, r.theirs);
+    await b.waitForTimeout(500);
+    await shows(r, b, r.own);
+    await expect(a.getByTestId("presenting")).toHaveCount(0);
+  } finally {
+    await Promise.all([ctx.close(), b.context().close()]);
+  }
 });
 
 test("a presenter not back within the wait after a restart: Presenter left", async ({ browser }) => {
   const { r, b, ctx } = await presenterAway(browser, "Presenter never back");
-  await expect(b.getByTestId("toast")).toContainText("Presenter left", { timeout: 30_000 });
-  await expect(following(b)).toHaveCount(0);
-  await shows(r, b, r.own); // the presenter left: its own back (policy "leave: own")
-  await ctx.close();
+  try {
+    await expect(b.getByTestId("toast")).toContainText("Presenter left", { timeout: 30_000 });
+    await expect(following(b)).toHaveCount(0);
+    await shows(r, b, r.own); // the presenter left: its own back (policy "leave: own")
+  } finally {
+    await Promise.all([ctx.close(), b.context().close()]);
+  }
 });
 
 // Not a follow scenario, but the popover's state moved from the DOM into the store: a build you
 // open yourself opens with neither popover open, as a fresh <details> did.
 test("a build opened again opens with Effects and Build order closed", async ({ browser }) => {
-  const a = await joinNew(browser, await newBoardUrl(server, "Popover reset"), "Coach");
-  await load(a, ID);
-  await openInspect(a);
-  await inspected(a).getByTestId("active-effects").locator(":scope > summary").click();
-  await expect.poll(() => popover(a)).toBe("effects");
-  await a.locator('.tb-player[data-slot="Amber-0"] [data-testid=souls-banner]').click();
-  await expect(inspected(a)).toHaveCount(0);
-  await openInspect(a);
-  await expect.poll(() => popover(a)).toBe("none");
+  const a = await joinNew(browser, await boardWithMatch("Popover reset"), "Coach");
+  try {
+    await expect(a.getByTestId("match-tier")).toHaveText("Full replay");
+    await openInspect(a);
+    await inspected(a).getByTestId("active-effects").locator(":scope > summary").click();
+    await expect.poll(() => popover(a)).toBe("effects");
+    await a.locator('.tb-player[data-slot="Amber-0"] [data-testid=souls-banner]').click();
+    await expect(inspected(a)).toHaveCount(0);
+    await openInspect(a);
+    await expect.poll(() => popover(a)).toBe("none");
+  } finally {
+    await a.context().close();
+  }
 });
 
 // The search keeps at most its bytes, while the box's maxLength counts UTF-16 units: the box
 // shows what was kept, so what you see is what a follower sees (review 2026-11-11).
 test("the events search shows exactly what it keeps, and a follower sees the same", async ({ browser }) => {
-  const { a, b } = await board(browser, ROWS.find((r) => r.key === "events.search")!);
-  const box = (p: Page) => p.getByTestId("events-search");
-  await follow(b);
-  // Typed one key at a time: the 33rd two-byte letter doesn't go in.
-  await box(a).pressSequentially("ж".repeat(40));
-  await expect(box(a)).toHaveValue("ж".repeat(32));
-  await expect(box(b)).toHaveValue("ж".repeat(32));
-  // Pasted whole, ending in an emoji that doesn't fit: cut before it, never through it.
-  await box(a).fill(`${"x".repeat(61)}😀`);
-  await expect(box(a)).toHaveValue("x".repeat(61));
-  await expect(box(b)).toHaveValue("x".repeat(61));
-  await expect(a.getByTestId("save-status")).toHaveAttribute("data-connection", "live");
+  const { a, b } = await board(browser, ROWS.find((r) => r.key === "events.search")!, "events.search");
+  try {
+    const box = (p: Page) => p.getByTestId("events-search");
+    await follow(b);
+    // Typed one key at a time: the 33rd two-byte letter doesn't go in.
+    await box(a).pressSequentially("ж".repeat(40));
+    await expect(box(a)).toHaveValue("ж".repeat(32));
+    await expect(box(b)).toHaveValue("ж".repeat(32));
+    // Pasted whole, ending in an emoji that doesn't fit: cut before it, never through it.
+    await box(a).fill(`${"x".repeat(61)}😀`);
+    await expect(box(a)).toHaveValue("x".repeat(61));
+    await expect(box(b)).toHaveValue("x".repeat(61));
+    await expect(a.getByTestId("save-status")).toHaveAttribute("data-connection", "live");
+  } finally {
+    await Promise.all([a.context().close(), b.context().close()]);
+  }
 });
 
 // A presenter's search may hold a player's name (operator 2026-11-11): a follower with Player
@@ -1031,79 +1073,103 @@ const searchShown = (p: Page) =>
 const listed = (p: Page) => p.getByTestId("event").evaluateAll((els) => els.map((e) => e.getAttribute("data-t")).join(" "));
 const namesRow = () => ROWS.find((r) => r.key === "names")!;
 async function nameSearch(browser: Browser, names: "on" | "off", presenter: "on" | "off" = "on") {
-  const { a, b } = await board(browser, ROWS.find((r) => r.key === "events.search")!);
+  const { a, b } = await board(browser, ROWS.find((r) => r.key === "events.search")!, "events.search");
   await put(namesRow(), b, names);
   await put(namesRow(), a, presenter);
   await follow(b);
   await searchBox(a).fill("A1");
   await expect.poll(() => searchText(a)).toBe("A1");
   await expect.poll(() => listed(a)).toBe(presenter === "on" ? "20" : "");
-  return { a, b };
+  return { a, b, close: () => Promise.all([a.context().close(), b.context().close()]) };
 }
 test("a follower with Names off sees a blank search, but the presenter's list", async ({ browser }) => {
-  const { b } = await nameSearch(browser, "off");
-  await expect.poll(() => listed(b)).toBe("20");
-  await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-  await expect(searchClear(b)).toHaveAttribute("title", "Clear");
-  // Stopping keeps the presenter's search, still unseen; Clear clears it.
-  await following(b).click();
-  await expect.poll(() => listed(b)).toBe("20");
-  await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-  await searchClear(b).click();
-  await expect.poll(() => searchShown(b)).toBe("[Search]");
-  await expect.poll(() => listed(b)).toBe("20 30 40");
-  await searchBox(b).fill("walker");
-  await expect.poll(() => searchShown(b)).toBe("walker");
-  await expect.poll(() => listed(b)).toBe("30");
+  const { b, close } = await nameSearch(browser, "off");
+  try {
+    await expect.poll(() => listed(b)).toBe("20");
+    await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
+    await expect(searchClear(b)).toHaveAttribute("title", "Clear");
+    // Stopping keeps the presenter's search, still unseen; Clear clears it.
+    await following(b).click();
+    await expect.poll(() => listed(b)).toBe("20");
+    await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
+    await searchClear(b).click();
+    await expect.poll(() => searchShown(b)).toBe("[Search]");
+    await expect.poll(() => listed(b)).toBe("20 30 40");
+    await searchBox(b).fill("walker");
+    await expect.poll(() => searchShown(b)).toBe("walker");
+    await expect.poll(() => listed(b)).toBe("30");
+  } finally {
+    await close();
+  }
 });
 test("a follower with Names on sees the presenter's search", async ({ browser }) => {
-  const { b } = await nameSearch(browser, "on");
-  await expect.poll(() => listed(b)).toBe("20");
-  await expect.poll(() => searchShown(b)).toBe("A1");
+  const { b, close } = await nameSearch(browser, "on");
+  try {
+    await expect.poll(() => listed(b)).toBe("20");
+    await expect.poll(() => searchShown(b)).toBe("A1");
+  } finally {
+    await close();
+  }
 });
 test("a follower turning Names on and off shows and hides the presenter's search", async ({ browser }) => {
-  const { b } = await nameSearch(browser, "off");
-  await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-  await put(namesRow(), b, "on");
-  await expect.poll(() => searchShown(b)).toBe("A1");
-  await put(namesRow(), b, "off");
-  await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-  await expect.poll(() => listed(b)).toBe("20");
-  await expect(following(b)).toHaveCount(1);
+  const { b, close } = await nameSearch(browser, "off");
+  try {
+    await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
+    await put(namesRow(), b, "on");
+    await expect.poll(() => searchShown(b)).toBe("A1");
+    await put(namesRow(), b, "off");
+    await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
+    await expect.poll(() => listed(b)).toBe("20");
+    await expect(following(b)).toHaveCount(1);
+  } finally {
+    await close();
+  }
 });
 test("a presenter with Names off: its search finds no one by name, for its followers too", async ({ browser }) => {
-  const { b } = await nameSearch(browser, "off", "off");
-  await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-  await expect.poll(() => listed(b)).toBe("");
-  // The follower's own Names on shows the text; the list is still the presenter's.
-  await put(namesRow(), b, "on");
-  await expect.poll(() => searchShown(b)).toBe("A1");
-  await expect.poll(() => listed(b)).toBe("");
+  const { b, close } = await nameSearch(browser, "off", "off");
+  try {
+    await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
+    await expect.poll(() => listed(b)).toBe("");
+    // The follower's own Names on shows the text; the list is still the presenter's.
+    await put(namesRow(), b, "on");
+    await expect.poll(() => searchShown(b)).toBe("A1");
+    await expect.poll(() => listed(b)).toBe("");
+  } finally {
+    await close();
+  }
 });
 test("a follower with Names off typing the same text makes it its own: shown, and no name found", async ({ browser }) => {
-  const { b } = await nameSearch(browser, "off");
-  await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-  await searchBox(b).fill("A1");
-  await expect.poll(() => searchShown(b)).toBe("A1");
-  await expect.poll(() => listed(b)).toBe("");
-  await expect(following(b)).toHaveCount(1);
+  const { b, close } = await nameSearch(browser, "off");
+  try {
+    await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
+    await searchBox(b).fill("A1");
+    await expect.poll(() => searchShown(b)).toBe("A1");
+    await expect.poll(() => listed(b)).toBe("");
+    await expect(following(b)).toHaveCount(1);
+  } finally {
+    await close();
+  }
 });
 test("the presenter's next search hides it again over the follower's own", async ({ browser }) => {
-  const { a, b } = await nameSearch(browser, "off");
-  await searchBox(b).fill("walker");
-  await expect.poll(() => searchShown(b)).toBe("walker");
-  await expect.poll(() => listed(b)).toBe("30");
-  await searchBox(a).fill("A1 ");
-  await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-  await expect.poll(() => listed(b)).toBe("20");
+  const { a, b, close } = await nameSearch(browser, "off");
+  try {
+    await searchBox(b).fill("walker");
+    await expect.poll(() => searchShown(b)).toBe("walker");
+    await expect.poll(() => listed(b)).toBe("30");
+    await searchBox(a).fill("A1 ");
+    await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
+    await expect.poll(() => listed(b)).toBe("20");
+  } finally {
+    await close();
+  }
 });
 
 // Map-state phase 5 R2 (plan §7): in a saved scene holding sight, CC, movement, and health, a
 // follower mirrors Vision, Show last seen, and those layers (and sees the same map DOM).
 test("in a saved R2 scene holding sight, CC, movement and health, a follower mirrors Vision, Show last seen and those layers", async ({ browser }) => {
-  const url = await newBoardUrl(server, "Follow R2 scene");
+  const url = await boardWithMatch("Follow R2 scene");
   const a = await joinNew(browser, url, "Coach", watchRefusals);
-  await load(a, ID);
+  await expect(a.getByTestId("match-tier")).toHaveText("Full replay");
   // At t=15: Amber-1 is seen by Sapphire, Amber-0 is unseen, Sapphire-0 is stunned and elevated,
   // all 12 heroes are alive with health.
   await scrubTo(a, 15);
@@ -1112,64 +1178,71 @@ test("in a saved R2 scene holding sight, CC, movement and health, a follower mir
   await expect(a.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
 
   const b = await joinNew(browser, url, "Second", watchRefusals);
-  await expect(b.getByTestId("scene-card")).toHaveCount(2);
-  await follow(b);
-  await expect(b.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
-  await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(12);
+  try {
+    await expect(b.getByTestId("scene-card")).toHaveCount(2);
+    await follow(b);
+    await expect(b.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
+    await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(12);
 
-  // Vision & Show last seen in the scene: presenter switches to Sapphire vision, unseen Amber-0 fades
-  // on both while seen Amber-1 stays unfaded; Show last seen mirrors with zero ghosts.
-  await VISION.set(a, "sapphire");
-  await shows(VISION, b, "sapphire");
-  await expect(b.locator('[data-testid=map] .tok[data-slot="Amber-0"]')).toHaveAttribute("data-visible", "false");
-  await expect(b.locator('[data-testid=map] .tok[data-slot="Amber-1"]')).toHaveAttribute("data-visible", "true");
-  await expect(b.locator("[data-testid=map] .tok[data-echo]")).toHaveCount(0);
+    // Vision & Show last seen in the scene: presenter switches to Sapphire vision, unseen Amber-0 fades
+    // on both while seen Amber-1 stays unfaded; Show last seen mirrors with zero ghosts.
+    await VISION.set(a, "sapphire");
+    await shows(VISION, b, "sapphire");
+    await expect(b.locator('[data-testid=map] .tok[data-slot="Amber-0"]')).toHaveAttribute("data-visible", "false");
+    await expect(b.locator('[data-testid=map] .tok[data-slot="Amber-1"]')).toHaveAttribute("data-visible", "true");
+    await expect(b.locator("[data-testid=map] .tok[data-echo]")).toHaveCount(0);
 
-  const lastSeen = ROWS.find((x) => x.key === "vision.last_seen")!;
-  await put(lastSeen, a, "on");
-  await shows(lastSeen, b, "on");
-  await expect(b.locator("[data-testid=map] .tok[data-echo]")).toHaveCount(0);
-  await put(lastSeen, a, "off");
-  await shows(lastSeen, b, "off");
+    const lastSeen = ROWS.find((x) => x.key === "vision.last_seen")!;
+    await put(lastSeen, a, "on");
+    await shows(lastSeen, b, "on");
+    await expect(b.locator("[data-testid=map] .tok[data-echo]")).toHaveCount(0);
+    await put(lastSeen, a, "off");
+    await shows(lastSeen, b, "off");
 
-  // Layers (Health, CC, Movement) mirror in the scene and update the follower's map tokens.
-  const health = ROWS.find((x) => x.key === "layer.health")!;
-  await put(health, a, "off");
-  await shows(health, b, "off");
-  await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(0);
-  await put(health, a, "on");
-  await shows(health, b, "on");
-  // Under Sapphire vision Amber-0..5 except Amber-1 are unseen (5 unseen enemies), so 7 living seen tokens show health arcs.
-  await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(7);
+    // Layers (Health, CC, Movement) mirror in the scene and update the follower's map tokens.
+    const health = ROWS.find((x) => x.key === "layer.health")!;
+    await put(health, a, "off");
+    await shows(health, b, "off");
+    await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(0);
+    await put(health, a, "on");
+    await shows(health, b, "on");
+    // Under Sapphire vision Amber-0..5 except Amber-1 are unseen (5 unseen enemies), so 7 living seen tokens show health arcs.
+    await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(7);
 
-  // Back to All vision so Sapphire-0 is seen and shows CC + height when toggled.
-  await VISION.set(a, "all");
-  await shows(VISION, b, "all");
-  await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(12);
+    // Back to All vision so Sapphire-0 is seen and shows CC + height when toggled.
+    await VISION.set(a, "all");
+    await shows(VISION, b, "all");
+    await expect(b.locator("[data-testid=map] [data-testid=tok-health]")).toHaveCount(12);
 
-  await put(CC, a, "on");
-  await shows(CC, b, "on");
-  await expect(b.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-cc]')).toHaveCount(1);
+    await put(CC, a, "on");
+    await shows(CC, b, "on");
+    await expect(b.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-cc]')).toHaveCount(1);
 
-  const movement = ROWS.find((x) => x.key === "layer.movement")!;
-  await put(movement, a, "on");
-  await shows(movement, b, "on");
-  await expect(b.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-height]')).toHaveCount(1);
+    const movement = ROWS.find((x) => x.key === "layer.movement")!;
+    await put(movement, a, "on");
+    await shows(movement, b, "on");
+    await expect(b.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-height]')).toHaveCount(1);
 
-  // Late joiner following in the scene gets Vision and all three layers at once.
-  const c = await joinNew(browser, url, "Third");
-  await expect(c.getByTestId("scene-card")).toHaveCount(2);
-  await follow(c);
-  await shows(CC, c, "on");
-  await shows(movement, c, "on");
-  await shows(health, c, "on");
-  await expect(c.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-cc]')).toHaveCount(1);
-  await expect(c.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-height]')).toHaveCount(1);
-  await c.context().close();
+    // Late joiner following in the scene gets Vision and all three layers at once.
+    const c = await joinNew(browser, url, "Third");
+    try {
+      await expect(c.getByTestId("scene-card")).toHaveCount(2);
+      await follow(c);
+      await shows(CC, c, "on");
+      await shows(movement, c, "on");
+      await shows(health, c, "on");
+      await expect(c.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-cc]')).toHaveCount(1);
+      await expect(c.locator('[data-testid=map] .tok[data-slot="Sapphire-0"] [data-testid=tok-height]')).toHaveCount(1);
+    } finally {
+      await c.context().close();
+    }
 
-  // Stop following: b returns to its own defaults (CC off, Movement off).
-  await following(b).click();
-  await expect(following(b)).toHaveCount(0);
-  await shows(CC, b, "off");
-  await shows(movement, b, "off");
+    // Stop following: b returns to its own defaults (CC off, Movement off).
+    await following(b).click();
+    await expect(following(b)).toHaveCount(0);
+    await shows(CC, b, "off");
+    await shows(movement, b, "off");
+  } finally {
+    await Promise.all([a.context().close(), b.context().close()]);
+  }
 });

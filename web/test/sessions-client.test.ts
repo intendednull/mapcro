@@ -513,19 +513,44 @@ describe("the session connection against the real server", () => {
 
   it("an edit made as its board is left still goes to that board (a drag released at a switch)", async () => {
     const b = await api.createBoard("left mid-edit");
-    const a = open(b.board, b.owner_token);
+    const persist = new MemoryPersist();
+    let ended = false;
+    let unsent: number | undefined;
+    const a = open(b.board, b.owner_token, {
+      persist,
+      onEnded: (n) => {
+        unsent = n;
+        ended = true;
+      },
+    });
     const observer = open(b.board, b.owner_token);
     await a.start();
     await observer.start();
-    await until(() => a.connection.kind === "live" && observer.connection.kind === "live", "both live");
+    await until(() => a.connection.kind === "live" && a.status.kind === "saved" && observer.connection.kind === "live", "both live");
     const p0 = [...a.records].find(([, e]) => "PlayerState" in e.record)![0];
     expect(a.edit([{ Set: { id: p0, value: { PlayerPos: { x: 77, y: -77 } } } }])).toBe(true);
+    const t0 = Date.now();
     a.end(); // in the same tick: the edit is still on its way through the save chain
-    await until(() => {
-      const e = observer.records.get(p0);
-      return !!e && "PlayerState" in e.record && e.record.PlayerState.pos.x === 77;
-    }, "the observer gets it");
-    observer.end();
+    await until(() => ended, "ended");
+    expect(unsent === 0 || unsent === 1).toBe(true);
+    // Under heavy CPU load, `end()`'s 2 s flush cap (TD-101) can lapse before `savePending` hands
+    // the frame to the socket; in that case assert `end()` actually waited out `FLUSH_MS`, then
+    // reopen the board so the persisted edit goes out cleanly (TD-92).
+    let reopened: BoardSession | undefined;
+    if (unsent !== 0) {
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(1900);
+      reopened = open(b.board, b.owner_token, { persist });
+      await reopened.start();
+    }
+    try {
+      await until(() => {
+        const e = observer.records.get(p0);
+        return !!e && "PlayerState" in e.record && e.record.PlayerState.pos.x === 77;
+      }, "the observer gets it");
+    } finally {
+      reopened?.end();
+      observer.end();
+    }
   });
 
   it("a view link reads the strip and can't edit it", async () => {

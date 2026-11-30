@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, type Page, expect, test } from "./fixtures";
 import { revealControls } from "./helpers";
+import { stillTimeline } from "./match-helpers";
 import { ROOT, Server, TIMELINE_FORMAT, newBoardUrl } from "./server";
 
 const MATCH = 130816397;
@@ -52,19 +53,22 @@ test.afterAll(() => {
   upstream.close();
 });
 
-const N = 700;
-const range = <T,>(f: (s: number) => T) => Array.from({ length: N + 1 }, (_, s) => f(s));
 /** A timeline: format 0 (no stamp, no urn) or the current one, with an urn on the ground. */
-function timeline(id: number, current: boolean) {
-  return {
-    match_id: id, start_time: 0, duration_s: N, source: "replay", tier: "replay", build: 6813, reanchored: 0,
-    players: (["amber", "sapphire"] as const).flatMap((team) =>
-      [0, 1, 2, 3, 4, 5].map((slot) => ({ team, slot, hero_id: 1 + slot, name: null, x: range(() => slot * 300), y: range(() => (team === "amber" ? -8000 : 8000)), health: range(() => 100), deaths: [], souls: [[0, 500]], ult: range(() => 0) })),
-    ),
-    objectives: [], mid_boss: [], rifts: [], powerups: [], zips: [], camps: [], events: [],
-    ...(current ? { format: TIMELINE_FORMAT, urn: { spawns: [{ t: 0, key: "urn:neutral:lane1:1" }], at: [{ t: 0, state: "ground", x: -6584, y: 0 }] } } : {}),
-  };
-}
+const timeline = (id: number, current: boolean) =>
+  stillTimeline(id, {
+    duration: 700,
+    build: 6813,
+    format: current ? TIMELINE_FORMAT : null,
+    named: false,
+    items: false,
+    xAt: (slot) => slot * 300,
+    yAt: (team) => (team === "amber" ? -8000 : 8000),
+    extra: {
+      zips: [],
+      camps: [],
+      ...(current ? { urn: { spawns: [{ t: 0, key: "urn:neutral:lane1:1" }], at: [{ t: 0, state: "ground", x: -6584, y: 0 }] } } : {}),
+    },
+  });
 
 type App = { replays: Array<{ id: string; lastModified: number; size: number }>; gz: number[] };
 
