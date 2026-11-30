@@ -30,7 +30,7 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"], ...desktop } },
     ...(process.env.MAPCRO_E2E_WEBKIT ? [{ name: "webkit", use: { ...devices["Desktop Safari"], ...desktop, deviceScaleFactor: 1 } }] : []),
     ...(process.env.MAPCRO_E2E_FIREFOX ? [{
-      name: "firefox", testMatch: /(phone(-player)?|touch-menu|ux-trial-(neon|carbon))\.spec\.ts$/,
+      name: "firefox", testMatch: /(phone(-player)?|touch-menu|ux-trial-(neon|carbon(-2)?))\.spec\.ts$/,
       use: { ...devices["Desktop Firefox"], ...desktop, launchOptions: { firefoxUserPrefs: FIREFOX_PHONE } },
     }] : []),
   ],
