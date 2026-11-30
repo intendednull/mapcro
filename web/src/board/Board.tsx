@@ -426,11 +426,18 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   // "Follow again" after a tab was picked): this board follows them here, found in its room by
   // seat. A follow on someone who isn't in the session ends with the board's mount, as it
   // always did.
-  if (across)
+  if (across) {
     createEffect(() => {
       const seat = across.seat();
       if (seat !== undefined && across.holds() && untrack(following) === undefined) untrack(() => follow(FAR_PEER, seat, across.was()));
     });
+    let heldSeat = untrack(() => across.seat());
+    createEffect(() => {
+      const seat = across.seat();
+      if (seat === undefined && heldSeat !== undefined && untrack(following) !== undefined) untrack(() => stopFollowing());
+      heldSeat = seat;
+    });
+  }
   createEffect(() => {
     recheck();
     const f = following();

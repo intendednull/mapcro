@@ -17,6 +17,7 @@ import { ShareIcon } from "../ui/ShareIcon";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { newRecordId } from "../wasm/mapcro_wasm.js";
 import { Board, type InSession } from "../board/Board";
+import { Avatar } from "../board/Presence";
 import { resetVisit } from "../board/reset";
 import { ShareDialog } from "../board/ShareDialog";
 import { addGrant, canOpen, parseSessionUrl, sessionUrl, withdrawGrant } from "../core/api";
@@ -734,49 +735,99 @@ export function SessionView(p: { session: string; token: string; tab: string | u
             ×
           </button>
         </header>
-        <ul class="games-list" role="tablist">
-          <For each={s.tabs()}>
-            {(t) => (
-              <li
-                class="games-row"
-                classList={{ on: t.id === active(), unavailable: unavailable(t) }}
-                data-testid="games-row"
-                data-tab={t.id}
-                data-key={keyOf(t)}
-                ref={(el) => watch(el, t)}
-              >
-                <div
-                  class="games-pick"
-                  role="tab"
-                  tabIndex={0}
-                  aria-selected={t.id === active()}
-                  aria-label={`Game tab, ${t.name}`}
-                  title={hover(t)}
-                  data-testid="games-pick"
-                  onClick={() => renaming() !== t.id && pick(t.id)}
-                  onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && pick(t.id)}
+        <div class="games-sheet-body">
+          <ul class="games-list" role="tablist">
+            <For each={s.tabs()}>
+              {(t) => (
+                <li
+                  class="games-row"
+                  classList={{ on: t.id === active(), unavailable: unavailable(t) }}
+                  data-testid="games-row"
+                  data-tab={t.id}
+                  data-key={keyOf(t)}
+                  ref={(el) => watch(el, t)}
                 >
-                  <span class="game-main">
-                    {nameEdit(t)}
-                    {sub(t)}
-                  </span>
-                  {dots(t)}
-                  <Show when={unsent().has(t.board) && t.board !== openBoard()}>
-                    <span class="game-unsent" role="img" data-testid="tab-unsent" title="Not sent" aria-label="Not sent" />
+                  <div
+                    class="games-pick"
+                    role="tab"
+                    tabIndex={0}
+                    aria-selected={t.id === active()}
+                    aria-label={`Game tab, ${t.name}`}
+                    title={hover(t)}
+                    data-testid="games-pick"
+                    onClick={() => renaming() !== t.id && pick(t.id)}
+                    onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && pick(t.id)}
+                  >
+                    <span class="game-main">
+                      {nameEdit(t)}
+                      {sub(t)}
+                    </span>
+                    {dots(t)}
+                    <Show when={unsent().has(t.board) && t.board !== openBoard()}>
+                      <span class="game-unsent" role="img" data-testid="tab-unsent" title="Not sent" aria-label="Not sent" />
+                    </Show>
+                  </div>
+                  <Show when={s.canEdit()}>
+                    <button class="btn ghost games-menu" data-testid="games-menu" aria-label="More" aria-haspopup="menu" onClick={(e) => openMenu(e, t)}>
+                      ⋯
+                    </button>
                   </Show>
-                </div>
-                <Show when={s.canEdit()}>
-                  <button class="btn ghost games-menu" data-testid="games-menu" aria-label="More" aria-haspopup="menu" onClick={(e) => openMenu(e, t)}>
-                    ⋯
-                  </button>
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
-        <Show when={!s.tabs().length}>
-          <div class="session-empty muted">No games</div>
-        </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+          <Show when={!s.tabs().length}>
+            <div class="session-empty muted">No games</div>
+          </Show>
+          <Show when={follow.board.elsewhere().length > 0}>
+            <div class="games-people" data-testid="games-people">
+              <h3 class="games-people-head">
+                Session <small>{follow.board.elsewhere().length}</small>
+              </h3>
+              <div class="games-people-list">
+                <For each={follow.board.elsewhere()}>
+                  {(x) => {
+                    const name = () => x.peer.state?.name || "Joining";
+                    const seat = () => x.peer.state?.seat ?? undefined;
+                    const on = () => seat() !== undefined && follow.board.seat() === seat();
+                    return (
+                      <div class="games-person" data-testid="games-person" data-person={name()} data-tab={x.tab.id}>
+                        <Avatar name={name()} color={x.peer.state!.color} />
+                        <span class="games-person-meta">
+                          <b class="games-person-name">{name()}</b>
+                          <span class="games-person-tab" classList={{ presenting: x.followers > 0 }} data-testid="games-person-tab">
+                            {x.tab.name}
+                            {x.followers > 0 ? " · presenting" : ""}
+                          </span>
+                        </span>
+                        <Show when={x.canFollow} fallback={<span class="nofollow">View only</span>}>
+                          <button
+                            type="button"
+                            class="pf-btn games-follow"
+                            classList={{ on: on() }}
+                            data-testid={`games-follow-${name()}`}
+                            aria-pressed={on()}
+                            aria-label={on() ? `Stop following ${name()}` : `Follow ${name()}`}
+                            onClick={() => {
+                              if (on()) {
+                                follow.board.end();
+                              } else if (seat() !== undefined) {
+                                closeGames(false);
+                                follow.board.begin(seat(), x.peer);
+                              }
+                            }}
+                          >
+                            {on() ? "Following" : "Follow"}
+                          </button>
+                        </Show>
+                      </div>
+                    );
+                  }}
+                </For>
+              </div>
+            </div>
+          </Show>
+        </div>
         <Show when={s.canEdit()}>
           <button
             class="btn games-add"
