@@ -13,6 +13,17 @@
 // (test/view-state.test.ts) come from the row.
 
 import { type Accessor, type Setter, batch, createSignal, untrack } from "solid-js";
+import type { BuildPopover } from "../gen/BuildPopover";
+import type { DeathRef } from "../gen/DeathRef";
+import type { HeroPanel } from "../gen/HeroPanel";
+import type { PanelPlace } from "../gen/PanelPlace";
+import type { Playback } from "../gen/Playback";
+import type { PlayerVision } from "../gen/PlayerVision";
+import type { Presence } from "../gen/Presence";
+import type { RecordId } from "../gen/RecordId";
+import type { SearchNames } from "../gen/SearchNames";
+import type { SlotRef } from "../gen/SlotRef";
+import type { Team } from "../gen/Team";
 import { VIEW_STATE, type ViewKey } from "../gen/viewState";
 import { type Death, type HeroPanelOpen, type Place, deathFromWire, deathKey, deathToWire, heroPanelsFromWire, heroPanelsToWire, placeFromWire, placeToWire, slotFromWire, slotToWire } from "./layers";
 
@@ -54,8 +65,78 @@ export type ValueOf<K extends ViewKey> = KindValue<Rows[K]>;
 /** A store's values: a board's keys unless said (`Values<SessionKey>`). */
 export type Values<K extends ViewKey = BoardKey> = { [P in K]: ValueOf<P> };
 
-/** A presence, as far as the registry reads and writes it (fields by dotted path). */
-export type Wire = Record<string, unknown>;
+/** Resolve a dotted path `P` inside object type `T` (unwrapping optional/nullable intermediates).
+ * Evaluates to `never` if any segment doesn't exist on `T`. */
+type FieldAt<T, P extends string> = P extends `${infer Head}.${infer Rest}`
+  ? Head extends keyof NonNullable<T>
+    ? FieldAt<NonNullable<T>[Head], Rest>
+    : never
+  : P extends keyof NonNullable<T>
+    ? NonNullable<T>[P]
+    : never;
+
+type ExpectedWireType<R> = R extends { mask: number }
+  ? number
+  : R extends { kind: "bool" }
+    ? boolean
+    : R extends { kind: "choice"; omit: true; wires: readonly (infer W)[] }
+      ? Exclude<W, null>
+      : R extends { kind: "choice"; omit: false; wires: readonly (infer W)[] }
+        ? W
+        : R extends { kind: "slot" }
+          ? SlotRef
+          : R extends { kind: "death" | "deaths" }
+            ? DeathRef
+            : R extends { kind: "text" }
+              ? string
+              : R extends { kind: "place" }
+                ? PanelPlace
+                : R extends { kind: "heroes" }
+                  ? Array<HeroPanel>
+                  : R extends { kind: "id" }
+                    ? RecordId | null
+                    : never;
+
+/** Compile-time check (TD-34): every shared `VIEW_STATE` field path exists on generated `Presence`
+ * (and nested `Playback` / `PlayerVision`) with a matching wire type. A renamed or mismatched
+ * presence field fails `tsc --noEmit` directly here. */
+type AssertRegistryMatchesPresence = {
+  [K in ViewKey as Rows[K]["field"] extends string ? K : never]: [FieldAt<Presence, Exclude<Rows[K]["field"], null>>] extends [never]
+    ? ["MISSING_PRESENCE_FIELD", Exclude<Rows[K]["field"], null>]
+    : ExpectedWireType<Rows[K]> extends Exclude<FieldAt<Presence, Exclude<Rows[K]["field"], null>>, undefined>
+      ? true
+      : ["MISMATCHED_PRESENCE_TYPE", Exclude<Rows[K]["field"], null>, ExpectedWireType<Rows[K]>, FieldAt<Presence, Exclude<Rows[K]["field"], null>>];
+};
+type _AssertAllTrue<T extends Record<string, true>> = T;
+export type _PresenceWireCheck = _AssertAllTrue<AssertRegistryMatchesPresence>;
+
+type RegistryField = Exclude<Row["field"], null>;
+type HeadOf<F> = F extends `${infer Head}.${string}` ? Head : Exclude<F, null>;
+type TopField<K extends ViewKey> = HeadOf<Rows[K]["field"]>;
+type PlaybackKey = {
+  [K in ViewKey]: Rows[K]["field"] extends `playback.${infer Leaf}` ? (Leaf extends `${infer Sub}.${string}` ? Sub : Leaf) : never;
+}[ViewKey];
+
+/** The slice of generated `Playback` owned by the view-state registry. */
+export type PlaybackWire = Pick<Playback, PlaybackKey>;
+/** Typed presence wire payload produced by a board view-state store. */
+export type BoardWire = {
+  layers?: NonNullable<Presence["layers"]>;
+  playback?: PlaybackWire;
+};
+/** Typed presence wire payload produced by a session view-state store. */
+export type SessionWire = {
+  tab?: Presence["tab"];
+};
+/** Typed presence wire payload produced by `wire()` for a store's room keys. */
+export type Wire<K extends ViewKey = BoardKey> = K extends SessionKey ? SessionWire : BoardWire;
+/** Filtered wire payload when `wire(under)` requests one top-level section. */
+export type WireSection<K extends ViewKey, U extends TopField<K>> = Pick<Wire<K>, Extract<U, keyof Wire<K>>>;
+/** Inbound presence read by `mirror()`: accepts typed `Presence` slices as well as
+ * untrusted/older/newer client frames whose unknown fields are ignored. */
+export type WireInput =
+  | (Partial<Pick<Presence, "layers" | "tab">> & { playback?: Partial<Playback> | Record<string, unknown> | null })
+  | Record<string, unknown>;
 
 const row = (k: ViewKey): Row => VIEW_STATE[k];
 type Extra = { options?: readonly string[]; wires?: readonly (string | null)[]; max?: number };
@@ -167,22 +248,84 @@ function opensOf(r: Row, w: unknown): string {
   return heardAs(r, w);
 }
 
-function read(src: Wire | null | undefined, r: Row): unknown {
+function read(src: WireInput | null | undefined, r: Row): unknown {
   if (!r.field) return ABSENT;
   const parts = r.field.split(".");
   let at: unknown = src;
-  for (const p of parts.slice(0, -1)) at = at != null && typeof at === "object" ? (at as Wire)[p] : undefined;
+  for (const p of parts.slice(0, -1)) at = at != null && typeof at === "object" ? (at as Record<string, unknown>)[p] : undefined;
   if (at == null || typeof at !== "object") return ABSENT;
-  const w = (at as Wire)[parts.at(-1)!];
+  const w = (at as Record<string, unknown>)[parts.at(-1)!];
   if (r.mask !== null) return typeof w === "number" ? (w & r.mask) !== 0 : r.omit ? false : ABSENT;
   return fromWire(r, w);
 }
-/** The object at a dotted path's parent in `out`, made as needed, and the leaf's name. */
-function place(out: Wire, path: string): [Wire, string] {
-  const parts = path.split(".");
-  let at = out;
-  for (const p of parts.slice(0, -1)) at = (at[p] ??= {}) as Wire;
-  return [at, parts.at(-1)!];
+
+type WireBag = {
+  layers?: NonNullable<Presence["layers"]>;
+  playback?: PlaybackWire;
+  tab?: Presence["tab"];
+};
+
+function writeBit(out: WireBag, field: "layers" | "playback.event_filters", mask: number, on: boolean, omit: boolean): void {
+  if (field === "layers") {
+    const n = (out.layers ?? 0) | (on ? mask : 0);
+    if (n || !omit) out.layers = n;
+    return;
+  }
+  const pb = (out.playback ??= {});
+  const n = (pb.event_filters ?? 0) | (on ? mask : 0);
+  if (n || !omit) pb.event_filters = n;
+}
+
+function writeValue(out: WireBag, field: Exclude<RegistryField, "layers" | "playback.event_filters">, w: unknown): void {
+  if (w === undefined) return;
+  if (field === "tab") {
+    out.tab = w as RecordId | null;
+    return;
+  }
+  const pb = (out.playback ??= {});
+  switch (field) {
+    case "playback.all_builds":
+      pb.all_builds = w as boolean;
+      return;
+    case "playback.vision.team": {
+      const vision: PlayerVision = (pb.vision ??= { team: null, last_seen: false });
+      vision.team = w as Team | null;
+      return;
+    }
+    case "playback.vision.last_seen": {
+      const vision: PlayerVision = (pb.vision ??= { team: null, last_seen: false });
+      vision.last_seen = w as boolean;
+      return;
+    }
+    case "playback.skull_recap":
+      pb.skull_recap = w as DeathRef;
+      return;
+    case "playback.event_recap":
+      pb.event_recap = w as DeathRef;
+      return;
+    case "playback.inspect":
+      pb.inspect = w as SlotRef;
+      return;
+    case "playback.build_popover":
+      pb.build_popover = w as BuildPopover;
+      return;
+    case "playback.skull_place":
+      pb.skull_place = w as PanelPlace;
+      return;
+    case "playback.hero_panels":
+      pb.hero_panels = w as Array<HeroPanel>;
+      return;
+    case "playback.event_search":
+      pb.event_search = w as string;
+      return;
+    case "playback.event_search_names":
+      pb.event_search_names = w as SearchNames;
+      return;
+    default: {
+      const exhaustive: never = field;
+      throw new Error(`unhandled view-state field: ${String(exhaustive)}`);
+    }
+  }
 }
 
 export interface ViewState<K extends ViewKey = BoardKey> {
@@ -208,7 +351,8 @@ export interface ViewState<K extends ViewKey = BoardKey> {
   heard(k: K): boolean;
   /** What presence carries for the shared keys, at their fields' paths: the shown values.
    * `under`: only the keys in that top-level field (`layers`, `playback`). */
-  wire(under?: string): Wire;
+  wire(): Wire<K>;
+  wire<U extends TopField<K>>(under: U): WireSection<K, U>;
   /**
    * A followed presenter's presence. With no `group`: the keys outside a group (the map layers,
    * Vision), on every frame. With one: that group's keys, only when the presenter's values for
@@ -218,7 +362,7 @@ export interface ViewState<K extends ViewKey = BoardKey> {
    * place isn't in `src` (an older client, no match) leaves the follower on its own; unknown
    * bits and choices are ignored.
    */
-  mirror(src: Wire | null | undefined, group?: string): void;
+  mirror(src: WireInput | null | undefined, group?: string): void;
   /**
    * Following stopped. `restore` (Stop following, or the presenter left): `restore` keys show
    * your own again. `keep` (your own change stopped it): you keep what the screen shows.
@@ -322,23 +466,19 @@ export function createViewState<K extends ViewKey = BoardKey>(first: Values<K>, 
         setOwn(k, v);
         cells[k].setHeard(false);
       }),
-    wire: (under) => {
-      const out: Wire = {};
+    wire: ((under?: TopField<K>) => {
+      const out: WireBag = {};
       for (const k of KEYS) {
         const r = row(k);
         if (r.sync !== "shared" || !r.field || (under !== undefined && r.field.split(".")[0] !== under)) continue;
-        const [at, leaf] = place(out, r.field);
         if (r.mask !== null) {
-          // An integer field: a bit per key; sent whole, or left out at zero (`omit`).
-          const n = ((at[leaf] as number | undefined) ?? 0) | (get(k) ? r.mask : 0);
-          if (n || !r.omit) at[leaf] = n;
+          writeBit(out, r.field as "layers" | "playback.event_filters", r.mask, Boolean(get(k)), r.omit);
           continue;
         }
-        const w = toWire(r, get(k));
-        if (w !== undefined) at[leaf] = w;
+        writeValue(out, r.field as Exclude<RegistryField, "layers" | "playback.event_filters">, toWire(r, get(k)));
       }
-      return out;
-    },
+      return out as Wire<K>;
+    }) as ViewState<K>["wire"],
     mirror: (src, group) => {
       // Read where the caller tracks (presence is a store: an effect mirroring it re-runs on
       // what it read); apply untracked.
