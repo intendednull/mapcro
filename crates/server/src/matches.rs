@@ -466,26 +466,52 @@ pub fn objective_key(id: u32, team: u32) -> Option<(String, &'static str, u32)> 
     Some((key, kind, lane))
 }
 
+/// Completed zero-health runs at or under this length are in-place revives (Rejuvenator revives
+/// produce 3-sample zero-health runs with no `death_details` entry across 108440637, 129738985,
+/// and 134623152, while real deaths last ≥ 8 s). Runs truncated by the end of `health` are kept
+/// regardless of length so late deaths near match end still anchor.
+const REVIVE_RUN_MAX: usize = 4;
+
 /// Path sample index for each game second, re-anchored on deaths: a death at game second `d`
 /// shows as the first zero-health sample at index `d + 1` when the clocks agree. Returns the
 /// mapping and whether any anchor moved by more than a sample.
 fn anchors(deaths: &[u32], health: &[f64], duration: u32) -> (Vec<usize>, bool) {
-    let starts: Vec<usize> = (1..health.len())
-        .filter(|&i| health[i] == 0.0 && health[i - 1] != 0.0)
-        .collect();
+    let mut starts: Vec<usize> = Vec::new();
+    let mut i = 1;
+    while i < health.len() {
+        if health[i] == 0.0 && health[i - 1] != 0.0 {
+            let s = i;
+            while i < health.len() && health[i] == 0.0 {
+                i += 1;
+            }
+            if i == health.len() || i - s > REVIVE_RUN_MAX {
+                starts.push(s);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    let mut sorted: Vec<u32> = deaths.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
     let mut pts: Vec<(f64, f64)> = vec![(0.0, 0.0)];
     let mut next = 0;
     let mut drift = false;
-    for &d in deaths {
-        let want = d as usize + 1;
-        // The first zero run at or after the death, within two minutes, in order.
+    for d in sorted {
+        let want = (d as usize).saturating_add(1);
+        let prev_off = pts
+            .last()
+            .map_or(0, |&(t0, i0)| (i0 - t0).max(0.0) as usize);
+        let max_start = want.saturating_add(prev_off).saturating_add(120);
+        // The first real death run at or after the death, within two minutes of the running
+        // drift, in order.
         if let Some(j) =
-            (next..starts.len()).find(|&j| starts[j] + 1 >= want && starts[j] <= want + 120)
+            (next..starts.len()).find(|&j| starts[j] + 1 >= want && starts[j] <= max_start)
         {
-            let (t, i) = (want as f64, starts[j] as f64);
-            if t > pts.last().map_or(-1.0, |p| p.0) && i >= pts.last().map_or(0.0, |p| p.1) {
-                drift |= (i - t).abs() > 1.0;
-                pts.push((t, i));
+            let (t, idx) = (want as f64, starts[j] as f64);
+            if t > pts.last().map_or(-1.0, |p| p.0) && idx >= pts.last().map_or(0.0, |p| p.1) {
+                drift |= (idx - t).abs() > 1.0;
+                pts.push((t, idx));
             }
             next = j + 1;
         }
@@ -1569,6 +1595,47 @@ mod tests {
         assert_eq!(map[60], 65); // and the offset holds after it
         let (_, clean) = anchors(&[35], &health, 70);
         assert!(!clean);
+    }
+
+    #[test]
+    fn anchors_skips_in_place_revives_handles_unsorted_and_tracks_cumulative_drift() {
+        // Unsorted + duplicate deaths, a 3 s Rejuvenator revive right before a drifted death,
+        // and cumulative drift growing past 120 s (to +140 s) by the second death.
+        let mut health = vec![100.0; 700];
+        // Death 1 at t=100 (want 101) drifted +80 -> real 15 s zero run at 181..196.
+        // A 3 s Rejuvenator revive at t=95 -> zero run at 175..178 (inside [100, 221]) must be skipped.
+        for h in health.iter_mut().take(178).skip(175) {
+            *h = 0.0;
+        }
+        for h in health.iter_mut().take(196).skip(181) {
+            *h = 0.0;
+        }
+        // Death 2 at t=300 (want 301) drifted +140 -> real 20 s zero run at 441..461.
+        for h in health.iter_mut().take(461).skip(441) {
+            *h = 0.0;
+        }
+        // Pass unsorted with a duplicate timestamp.
+        let (map, drift) = anchors(&[300, 100, 100], &health, 500);
+        assert!(drift);
+        assert_eq!(map[101], 181, "matched real death run, skipping 3 s revive");
+        assert_eq!(map[301], 441, "matched cumulative +140 s drift");
+        assert_eq!(map[400], 540, "holds +140 s offset after final death");
+
+        // A short death truncated by the end of the path (2 s left) is still anchored.
+        let mut tail = vec![100.0; 65];
+        tail[63] = 0.0;
+        tail[64] = 0.0;
+        let (tail_map, tail_drift) = anchors(&[50], &tail, 60);
+        assert!(tail_drift);
+        assert_eq!(tail_map[51], 63);
+
+        // Empty health path and 0-death path stay within bounds without panicking.
+        let (empty_map, empty_drift) = anchors(&[10], &[], 5);
+        assert!(!empty_drift);
+        assert_eq!(empty_map, vec![0; 6]);
+        let (zero_map, zero_drift) = anchors(&[], &[100.0; 20], 10);
+        assert!(!zero_drift);
+        assert_eq!(zero_map[10], 10);
     }
 
     #[test]
