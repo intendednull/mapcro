@@ -33,7 +33,7 @@
 .pl-speed-now { display: block; height: 18px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--brass-dim); background: var(--bg-deep); color: var(--text); font: 700 12px / 16px var(--ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pl-speed-list { display: none; }
 
-/* ---- The timeline: --p is the played share (Player.tsx), --trk the track's thickness ---- */
+/* ---- The timeline: --p is the played share on .match-range (Player.tsx), --trk the track's thickness ---- */
 .pl-scrub { --trk: 6px; --thumb: 16px; position: relative; display: flex; align-items: center; min-width: 0; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .pl-scrub:hover, .pl-scrub:focus-within { --trk: 10px; }
 .match-range { -webkit-appearance: none; appearance: none; display: block; flex: 1; width: 100%; height: 24px; margin: 0; padding: 0; background: transparent; cursor: pointer; }
@@ -121,7 +121,7 @@
 .board-app .dock .pl-transport .match-clock {
   display: inline-flex; align-items: baseline; justify-content: center; gap: 3px; height: 44px; padding: 0 10px; box-sizing: border-box;
   border-radius: 12px; background: var(--bg-deep); border: 1px solid var(--line-soft);
-  font: 700 17px / 42px var(--ui); color: var(--text);
+  font: 700 17px / 42px var(--ui); font-variant-numeric: tabular-nums; color: var(--text);
 }
 .board-app .dock .match-clock .clock-of { font-size: 12px; font-weight: 600; color: var(--faint); }
 .pl-save-group { display: flex; align-items: center; gap: 6px; }
@@ -237,11 +237,11 @@
     .board-app .dock .pl-transport > .pl-keys { margin-bottom: 0; }
   }
   @container dock (720px <= width < 800px) {
-    .board-app .dock > .pl-bar:has(> .pl-transport):not(:has([data-testid=match-reset])) {
+    .board-app .dock > .pl-bar:has(> .pl-transport):not(:has(> .pl-transport > .pl-tail > .pl-save-group > [data-testid=match-reset])) {
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       grid-template-areas: "scene scene scene" "up up up" "note note note" "lane lane lane" "src keys tail";
     }
-    .board-app .dock > .pl-bar:has(> .pl-transport):not(:has([data-testid=match-reset])) .pl-transport > .pl-keys { margin-bottom: 0; }
+    .board-app .dock > .pl-bar:has(> .pl-transport):not(:has(> .pl-transport > .pl-tail > .pl-save-group > [data-testid=match-reset])) .pl-transport > .pl-keys { margin-bottom: 0; }
   }
   @container dock (width < 480px) {
     .board-app .dock .pl-keys .pl-play.resume { width: min(44px, 23cqi); }
@@ -294,21 +294,21 @@
 .phone .p-tail [data-testid=phone-layers] { grid-area: after; justify-self: start; }
 .phone .p-tail [data-testid=phone-more] { grid-area: after; justify-self: end; }
 /* The tool rail takes the second row: Play goes back beside the lane, as the rail needs the width. */
-.phone .pl-bar:has(.p-rail) { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "keys scrub" "rail rail"; }
-.phone .pl-bar.scene:has(.p-rail) { grid-template-areas: "scene scene" "keys scrub" "rail rail"; }
+.phone .pl-bar:has(> .p-rail) { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "keys scrub" "rail rail"; }
+.phone .pl-bar.scene:has(> .p-rail) { grid-template-areas: "scene scene" "keys scrub" "rail rail"; }
 .phone .pl-bar > .p-rail { grid-area: rail; display: flex; align-items: center; gap: 0; min-width: 0; }
-.phone .pl-bar:has(.p-rail) .pl-transport > .pl-scrub { margin-left: 0; }
-.phone .pl-bar:has(.p-rail) :is(.pl-step, .pl-speed, .pl-speed-list, .pl-skip, .pl-tail) { display: none; }
+.phone .pl-bar:has(> .p-rail) .pl-transport > .pl-scrub { margin-left: 0; }
+.phone .pl-bar:has(> .p-rail) :is(.pl-step, .pl-speed, .pl-speed-list, .pl-skip, .pl-tail) { display: none; }
 
 @media (max-width: 340px) { .phone .pl-bar { column-gap: 4px; } }
 @media (orientation: portrait) and (max-width: 480px) {
   .phone .pl-keys :is(.pl-step, .pl-speed) { display: none; }
-  .phone .pl-bar:not(:has(.p-rail)) .pl-speed-list { display: block; }
+  .phone .pl-bar:not(:has(> .p-rail)) .pl-speed-list { display: block; }
   .phone .pl-keys .pl-play.resume { width: 48px; padding: 0; border-radius: 50%; }
   .phone .pl-play.resume .pl-play-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (orientation: portrait) and (min-width: 600px) {
-  .phone .pl-bar:not(:has(.p-rail)) .pl-keys .pl-skip { display: inline-flex; }
+  .phone .pl-bar:not(:has(> .p-rail)) .pl-keys .pl-skip { display: inline-flex; }
 }
 
 /* A phone on its side: one row, so the map keeps its height. The clock leads the lane on the left,
@@ -327,8 +327,8 @@
 }
 @media (orientation: landscape) and (max-height: 500px) {
   /* The rail shares the row: Play, the scrubber (at least 40%), then the rail, which scrolls. */
-  .phone .pl-bar:has(.p-rail) { grid-template-columns: auto minmax(40%, 1fr) minmax(0, max-content); grid-template-areas: "keys scrub rail"; }
-  .phone .pl-bar.scene:has(.p-rail) { grid-template-areas: "scene scene scene" "keys scrub rail"; }
+  .phone .pl-bar:has(> .p-rail) { grid-template-columns: auto minmax(40%, 1fr) minmax(0, max-content); grid-template-areas: "keys scrub rail"; }
+  .phone .pl-bar.scene:has(> .p-rail) { grid-template-areas: "scene scene scene" "keys scrub rail"; }
 }
 /* A short turned phone keeps its 52 px row. */
 @media (orientation: landscape) and (max-height: 500px) {
@@ -343,6 +343,6 @@
 }
 @media (orientation: landscape) and (min-width: 780px) {
   .phone .pl-bar { --clock-w: 104px; }
-  .phone .pl-bar:has(.p-rail) .pl-transport > .pl-scrub { margin-left: 0; }
-  .phone .pl-bar:not(:has(.p-rail)) .pl-keys .pl-skip { display: inline-flex; }
+  .phone .pl-bar:has(> .p-rail) .pl-transport > .pl-scrub { margin-left: 0; }
+  .phone .pl-bar:not(:has(> .p-rail)) .pl-keys .pl-skip { display: inline-flex; }
 }

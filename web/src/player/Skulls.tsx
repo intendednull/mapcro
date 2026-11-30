@@ -3,7 +3,7 @@
 // Unhoverable, so the brief death cue never takes a living hero's pointer; with the Select tool, a
 // skull whose death has a recap is pressable and opens it (SkullRecap.tsx).
 
-import { Index, Show } from "solid-js";
+import { Index, Show, createMemo } from "solid-js";
 import { worldToView } from "../map/transform";
 import type { Art } from "../map/pack";
 import { SKULL, TOKEN_R, type TokenFrame } from "../board/Tokens";
@@ -22,24 +22,35 @@ export function DeathSkulls(p: {
     <g class="pl-skulls" data-testid="death-skulls">
       <Index each={shownDeaths(p.frame.ms(), p.frame.shown().vision)}>
         {(s) => {
-          const v = () => worldToView(s().at, p.vp);
-          const hero = () => p.art.heroes.get(p.frame.ms().hero(s().slot).hero() ?? -1);
-          const recap = () => !!p.onOpenRecap && !!p.hasRecap?.(s().slot, s().t);
+          const slot = createMemo(() => s().slot);
+          const team = createMemo(() => s().team);
+          const deathT = createMemo(() => s().t);
+          const wx = createMemo(() => s().at.x);
+          const wy = createMemo(() => s().at.y);
+          const cls = createMemo(() => `pl-skull ${team()}`);
+          const v = createMemo(() => worldToView({ x: wx(), y: wy() }, p.vp), undefined, {
+            equals: (a, b) => !!a && a.x === b.x && a.y === b.y,
+          });
+          const transform = createMemo(() => `translate(${v().x} ${v().y}) scale(${p.k})`);
+          const opacity = createMemo(() => s().opacity.toFixed(3));
+          const hero = createMemo(() => p.art.heroes.get(p.frame.ms().hero(slot()).hero() ?? -1));
+          const recap = createMemo(() => !!p.onOpenRecap && !!p.hasRecap?.(slot(), deathT()));
+          const label = createMemo(() => (recap() ? `${hero()?.name ?? "Hero"} death recap` : undefined));
           return (
             <g
-              class={`pl-skull ${s().team}`}
+              class={cls()}
               data-testid="death-skull"
-              data-slot={s().slot}
-              data-t={s().t}
-              data-x={s().at.x}
-              data-y={s().at.y}
-              opacity={s().opacity.toFixed(3)}
-              transform={`translate(${v().x} ${v().y}) scale(${p.k})`}
+              data-slot={slot()}
+              data-t={deathT()}
+              data-x={wx()}
+              data-y={wy()}
+              opacity={opacity()}
+              transform={transform()}
               aria-hidden={recap() ? undefined : "true"}
               data-recap={recap() ? "" : undefined}
               role={recap() ? "button" : undefined}
-              aria-label={recap() ? `${hero()?.name ?? "Hero"} death recap` : undefined}
-              onClick={() => recap() && p.onOpenRecap!(s().slot, s().t)}
+              aria-label={label()}
+              onClick={() => recap() && p.onOpenRecap!(slot(), deathT())}
             >
               <Show when={recap() && p.hit}>{(r) => <circle class="pl-hit" r={Math.max(TOKEN_R, r())} />}</Show>
               <circle class="pl-fallen-body" r={TOKEN_R} />

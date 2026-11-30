@@ -55,7 +55,11 @@ export const MODULE_STATE: Record<string, Entries> = {
     timelines: ["immutable-cache", "decoded timelines, frozen, by where they came from: the fetched replay by match, a board's upload by board and match; every open still asks the server, which says \"the same\" or sends another (sessions.md §4.3)"],
   },
   "match/tooltips.ts": { cache: ["immutable-cache", "tooltip data by pack and file"] },
-  "board/smooth.ts": { motionQuery: ["page", "the reduced-motion media query, made once; its answer follows the setting"] },
+  "board/smooth.ts": {
+    active: ["owner-cleared", "each eased value or glide removes its step on cleanup, cancelling sharedRaf when the set empties"],
+    sharedRaf: ["owner-cleared", "the shared rAF handle, cancelled as soon as active empties (including on every owner's cleanup)"],
+    motionQuery: ["page", "the reduced-motion media query, made once; its answer follows the setting"],
+  },
   "match/timeline.ts": { resolved: ["immutable-cache", "markerKey's answers by marker list: a pack's markers never change once loaded"] },
   "match/builds.ts": { INDEX: ["immutable-cache", "a per-array index cache keyed by immutable timeline arrays (WeakMap; holds nothing past the timeline)"] },
   "match/stats.ts": { loaded: ["immutable-cache", "stat tables by pack and file"] },

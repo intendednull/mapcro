@@ -56,27 +56,35 @@ export function UrnMark(p: { art: Art; vp: "amber" | "sapphire" | "neutral"; fra
   return (
     <Show when={u()}>
       {(x) => {
-        const carried = () => x().state === "carried";
-        const size = () => (carried() ? 2 * TOKEN_R * p.k : GROUND_HUD_PX * HUD_PX * p.mk);
-        const at = () => {
+        const state = createMemo(() => x().state);
+        const carried = createMemo(() => state() === "carried");
+        const cls = createMemo(() => cx("pl-urn", `urn-${state()}`));
+        const team = createMemo(() => x().team ?? "");
+        const fading = createMemo(() => (vf.leaving() ? "out" : undefined));
+        const size = createMemo(() => (carried() ? 2 * TOKEN_R * p.k : GROUND_HUD_PX * HUD_PX * p.mk));
+        const half = createMemo(() => -size() / 2);
+        const rx = createMemo(() => Math.round(x().at!.x));
+        const ry = createMemo(() => Math.round(x().at!.y));
+        const at = createMemo(() => {
           const v = worldToView(x().at!, p.vp);
           if (!carried()) return v;
           const d = 2 * TOKEN_R * p.k;
           return { x: v.x + d * HELD_OFFSET.x, y: v.y + d * HELD_OFFSET.y };
-        };
+        }, undefined, { equals: (a, b) => !!a && a.x === b.x && a.y === b.y });
+        const transform = createMemo(() => `translate(${at().x} ${at().y})`);
         return (
           <g
-            class={cx("pl-urn", `urn-${x().state}`)}
+            class={cls()}
             ref={setEl}
             data-testid="urn"
-            data-fading={vf.leaving() ? "out" : undefined}
-            data-state={x().state}
-            data-team={x().team ?? ""}
-            data-x={Math.round(x().at!.x)}
-            data-y={Math.round(x().at!.y)}
-            transform={`translate(${at().x} ${at().y})`}
+            data-fading={fading()}
+            data-state={state()}
+            data-team={team()}
+            data-x={rx()}
+            data-y={ry()}
+            transform={transform()}
           >
-            <image class="pl-urn-art" href={img() ?? JAR_FB} x={-size() / 2} y={-size() / 2} width={size()} height={size()} />
+            <image class="pl-urn-art" href={img() ?? JAR_FB} x={half()} y={half()} width={size()} height={size()} />
           </g>
         );
       }}

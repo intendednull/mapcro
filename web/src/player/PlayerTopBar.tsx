@@ -183,17 +183,26 @@ export function PlayerTopBar(p: {
   // The host's, so a follower opens the builds its presenter opens (spec §8); the keys and
   // clicks are the scene bar's too (board/buildPanels.ts).
   const { openBuild, allBuilds, tabHeld } = p.host;
-  const { popover, expanded, close: closeBuilds, toggleAll, toggle: toggleBuild, only: onlyBuild } = buildPanels(p.host, () => el);
+  const { popover, expanded, close: rawCloseBuilds, toggleAll: rawToggleAll, toggle: toggleBuild, only: onlyBuild } = buildPanels(p.host, () => el);
   // Double-click / double-tap portrait toggles camera tracking, suppresses duplicate 2nd ping,
   // and closes BuildColumn if click 1 just opened it (spec §2.1).
   let lastPortraitTap: { key: string; t: number; wasBuildOpen: boolean } | undefined;
+  const closeBuilds = () => {
+    lastPortraitTap = undefined;
+    rawCloseBuilds();
+  };
+  const toggleAll = () => {
+    lastPortraitTap = undefined;
+    rawToggleAll();
+  };
   const clickPortrait = (e: MouseEvent, team: "Amber" | "Sapphire", slotNum: number) => {
     const key = slotKey(team, slotNum);
     const now = performance.now();
     const isDouble =
       !e.shiftKey &&
       lastPortraitTap?.key === key &&
-      now - lastPortraitTap.t < 350;
+      now - lastPortraitTap.t < 350 &&
+      (lastPortraitTap.wasBuildOpen || expanded(key));
     if (isDouble) {
       const openedOnFirst = !lastPortraitTap!.wasBuildOpen && expanded(key);
       lastPortraitTap = undefined;
@@ -240,26 +249,32 @@ export function PlayerTopBar(p: {
           // Only what the bar draws, changing when a sample does, not every frame (#39).
           const h = heroOf(t, s.slot.slot);
           const x = barSlot(h);
-          const hero = () => (x() ? p.art.heroes.get(x()!.hero_id) : undefined);
+          const hasX = createMemo(() => !!x());
+          const heroId = createMemo(() => x()?.hero_id);
+          const hero = createMemo(() => (heroId() !== undefined ? p.art.heroes.get(heroId()!) : undefined));
           // Explicit pause rename shows immediately; otherwise the match's name under Names (spec §6b).
-          const pausedName = () => {
+          const pausedName = createMemo(() => {
             const n = livePlayer(s.id)?.state.more?.name;
             return typeof n === "string" && n ? n : undefined;
-          };
-          const nameOf = () => pausedName() ?? ((p.host.showNames() && h.name()) || undefined);
+          });
+          const nameOf = createMemo(() => pausedName() ?? ((p.host.showNames() && h.name()) || undefined));
           // As the scene's bar and the tokens: the match's name, else the one typed into the slot.
-          const label = () => slotName(nameOf() ?? "", s.slot.name) || slotPlaceholder(t, s.slot.slot);
-          const dead = () => !!x()?.dead;
+          const label = createMemo(() => slotName(nameOf() ?? "", s.slot.name) || slotPlaceholder(t, s.slot.slot));
+          const dead = createMemo(() => !!x()?.dead);
+          const aliveAttr = createMemo(() => (hasX() ? String(!dead()) : "unknown"));
           // In one team's view, an enemy out of its sight: the hero's own field, the tenth's.
           const unseen = createMemo(() => {
             const view = p.host.vision();
             return view !== "all" && view !== t.toLowerCase() && !h.inSight();
           });
+          const seenAttr = createMemo(() => String(!unseen()));
           /** Health to draw: replay tier, Health on, alive (.Dead #HealthBar collapses). */
-          const hp = () => (p.host.showHealth() && !dead() && x()?.health != null ? Math.max(0, Math.min(100, x()!.health!)) : null);
-          const low = () => hp() != null && hp()! <= LOW_HEALTH;
+          const hp = createMemo(() => (p.host.showHealth() && !dead() && x()?.health != null ? Math.max(0, Math.min(100, x()!.health!)) : null));
+          const low = createMemo(() => hp() != null && hp()! <= LOW_HEALTH);
+          const soulsAttr = createMemo(() => x()?.souls ?? "untracked");
+          const ultLeft = createMemo(() => x()?.ult ?? null);
           const key = slotKey(t, s.slot.slot);
-          const player = () => p.host.tl()?.players.find(q => q.team === t.toLowerCase() && q.slot === s.slot.slot);
+          const player = createMemo(() => p.host.tl()?.players.find(q => q.team === t.toLowerCase() && q.slot === s.slot.slot));
           // Tab and All builds mount the twelve once: after that they stay, hidden, and a press
           // only toggles a class (BuildColumn's `visible`: a hidden column reads nothing per frame).
           const allShown = createMemo((was: boolean) => was || allBuilds() || tabHeld(), false);
@@ -300,9 +315,9 @@ export function PlayerTopBar(p: {
               low={low()}
               tracked={p.trackedHero?.() === key}
               class={expanded(key) && "build-open"}
-              data-hero={x()?.hero_id ?? ""}
-              data-alive={x() ? String(!dead()) : "unknown"}
-              data-seen={String(!unseen())}
+              data-hero={heroId() ?? ""}
+              data-alive={aliveAttr()}
+              data-seen={seenAttr()}
               title={portraitTitle(label(), hero())}
               onContextMenu={(e) => openMenu(e, s, portraitTitle(label(), hero()))}
               souls={
@@ -323,7 +338,7 @@ export function PlayerTopBar(p: {
                         setSoulsEdit(s.id);
                       }}
                     >
-                      <span class="tb-souls-value" data-testid="souls" data-souls={x()?.souls ?? "untracked"}>
+                      <span class="tb-souls-value" data-testid="souls" data-souls={soulsAttr()}>
                         <Show when={souls() != null} fallback={"–"}>
                           <Souls n={Math.round(souls()!)} />
                         </Show>
@@ -377,7 +392,7 @@ export function PlayerTopBar(p: {
                   <EyeIcon off={!h.inSight()} />
                 </button>
               </Show>
-              <Show when={x()}>
+              <Show when={hasX()}>
                 <button
                   class="tb-focus"
                   data-testid="focus-hero"
@@ -420,17 +435,17 @@ export function PlayerTopBar(p: {
                 {lv => <span class="tb-level" data-testid="tb-level" title="Hero level">{lv()}</span>}
               </Show>
               {(() => {
-                const ult = () => hero()?.abilities?.[3] || undefined;
-                const has = () => ult() != null && !!tips()?.tip(ult()!);
-                const tiers = () => {
+                const ult = createMemo(() => hero()?.abilities?.[3] || undefined);
+                const has = createMemo(() => ult() != null && !!tips()?.tip(ult()!));
+                const tiers = createMemo(() => {
                   const pl = player();
-                  const a = pl && ult() != null ? buildAt(pl, p.host.t()).abilities?.find((e) => e.id === ult()) : undefined;
+                  const a = pl && ult() != null ? buildAt(pl, p.host.second()).abilities?.find((e) => e.id === ult()) : undefined;
                   return a ? Math.max(0, a.level - 1) : null;
-                };
+                });
                 return (
                   <Hover testid="ult-hover" tip={() => has() && <GameTip id={ult()!} art={p.art} tips={tips()!} ctx={{ tiers: tiers() }} />}>
                     <UltRing
-                      left={x()?.ult ?? null}
+                      left={ultLeft()}
                       editable={canPauseEdit()}
                       label={label()}
                       untitled={has()}
@@ -439,7 +454,7 @@ export function PlayerTopBar(p: {
                         if (pl) p.state.presence({ focus: on ? pl.id : null });
                       }}
                       onCommit={(v) => {
-                        if (v === (x()?.ult ?? null)) return;
+                        if (v === ultLeft()) return;
                         pauseEdit((liveId, clock) => {
                           const pl = livePlayer(s.id);
                           return pl ? pauseUltOps(p.state.records as never, liveId, clock, pl, v) : [];
@@ -672,14 +687,14 @@ export function PlayerTopBar(p: {
     >
       <BarClock>
         <span class="tb-clock-label" data-testid="tb-clock">
-          {clockLabel(p.host.t())}
+          {clockLabel(p.host.second())}
         </span>
       </BarClock>
       <button type="button" class="tb-all-builds" aria-expanded={allBuilds() || tabHeld()} onClick={toggleAll} title="All builds">
         {allBuilds() || tabHeld() ? "▴" : "▾"} All builds <kbd>Hold Tab</kbd>
       </button>
       <Show when={allBuilds() || tabHeld()}>
-        <div class="tb-build-team-kills"><b>{killsAt(p.host.tl(), p.host.t(), friend().toLowerCase()) ?? "—"}</b><span>Kills</span><b>{killsAt(p.host.tl(), p.host.t(), enemy().toLowerCase()) ?? "—"}</b></div>
+        <div class="tb-build-team-kills"><b>{killsAt(p.host.tl(), p.host.second(), friend().toLowerCase()) ?? "—"}</b><span>Kills</span><b>{killsAt(p.host.tl(), p.host.second(), enemy().toLowerCase()) ?? "—"}</b></div>
       </Show>
       <div class="tb-scores">
         {score(friend(), false)}

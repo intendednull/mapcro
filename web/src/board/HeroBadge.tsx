@@ -24,11 +24,13 @@ export function hasCard(art: Art, hero: Hero | undefined): boolean {
 export function HeroBadge(p: { art: Art; slot: Slot["slot"]; hero: Hero | undefined; low?: boolean }) {
   const url = (src: string) => ({ "background-image": `url(${JSON.stringify(src)})` });
   /** The critical card at low health, when the pack has it. */
-  const critical = () => (p.low ? p.hero?.critical : undefined);
+  const critical = createMemo(() => (p.low ? p.hero?.critical : undefined));
   // Written only when it changes. A lone dynamic `class` sets the attribute every time its
   // inputs re-run (each sample of playback), and each write, same value or not, restyles the
   // disc and re-checks the stage's `:has()` rules (#39).
   const cls = createMemo(() => cx("tb-badge", hasCard(p.art, p.hero) && "card-badge", !!p.hero?.card && "has-card"));
+  const cardArt = createMemo(() => (critical() ? "critical" : "card"));
+  const cardBg = createMemo(() => `url(${JSON.stringify(critical() ?? p.hero?.card ?? "")})`);
   return (
     <div class={cls()}>
       <i class="tb-disc">{initials(p.slot, p.hero?.name)}</i>
@@ -41,7 +43,7 @@ export function HeroBadge(p: { art: Art; slot: Slot["slot"]; hero: Hero | undefi
         }
       >
         {/* One element in one frame: low health only swaps the image. */}
-        <i class="tb-img hero-card" data-art={critical() ? "critical" : "card"} style={url(critical() ?? p.hero?.card ?? "")} />
+        <i class="tb-img hero-card" data-art={cardArt()} style={{ "background-image": cardBg() }} />
       </Show>
     </div>
   );

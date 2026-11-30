@@ -1537,6 +1537,20 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       setWaveDrag(undefined);
     }
   });
+  // Root classes for touch shell guards and phone tooltip placement (avoiding document-root :has()).
+  createEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const isPhone = phone();
+    const isPhonePlayer = isPhone && inPlayer();
+    root.classList.toggle("phone-shell", isPhone);
+    root.classList.toggle("phone-player-shell", isPhonePlayer);
+    if (root.classList.length === 0) root.removeAttribute("class");
+    onCleanup(() => {
+      root.classList.remove("phone-shell", "phone-player-shell");
+      if (root.classList.length === 0) root.removeAttribute("class");
+    });
+  });
   // Sheets sit on the transport (one row or two, by orientation) and stop at the roster: live.
   let phoneEl: HTMLDivElement | undefined;
   createEffect(() => {

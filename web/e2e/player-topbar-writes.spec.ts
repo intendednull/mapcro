@@ -1,7 +1,7 @@
-// While a replay plays, the top bar writes only what changed (#39). A portrait's class was set
-// again on every sample with the same value. Each write restyled its disc and re-checked the
-// stage's `:has()` rules, at 12 portraits a sample (every frame before late-perf). This counts
-// the writes as DOM work, not time, on a synthetic replay with a synthetic pack (no game art).
+// While a replay plays, the top bar, hero tokens, troopers and scrubber write only what changed
+// (#39, TD-53). Setting `class` or unchanged attributes again on every frame or sample restyled
+// tokens/troopers and re-checked ancestor `:has()` rules across the document. This counts DOM
+// mutations directly on a synthetic replay with a synthetic pack (no game art).
 
 import { createServer } from "node:http";
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
@@ -14,6 +14,7 @@ import { heroPack } from "./synthetic";
 
 const ID = "129700001";
 const N = 120;
+const RIFT = 0x8000;
 const queue = mkdtempSync(join(tmpdir(), "mapcro-e2e-topbar-writes-"));
 let upstream: ReturnType<typeof createServer>;
 let server: Server;
@@ -33,10 +34,27 @@ test.afterAll(() => {
   upstream.close();
 });
 
+const packTroopers = (list: Array<[number, number, number]>) => {
+  const b = Buffer.alloc(list.length * 6);
+  list.forEach(([id, x, y], i) => {
+    b.writeUInt16LE(id, i * 6);
+    b.writeInt16LE(x, i * 6 + 2);
+    b.writeInt16LE(y, i * 6 + 4);
+  });
+  return b.toString("base64");
+};
+
 const range = <T,>(f: (s: number) => T) => Array.from({ length: N + 1 }, (_, s) => f(s));
 
-/** Twelve heroes walking, their souls going up every second; same heroes all match. */
+/** Twelve heroes walking, eight lane troopers marching, one stationary rift trooper, souls rising. */
 function timeline() {
+  const side = (team: "amber" | "sapphire") =>
+    range((s) =>
+      packTroopers([
+        ...[0, 1, 2, 3].map((i) => [i + (team === "amber" ? 0 : 10), (i - 1.5) * 150, team === "amber" ? -6000 + s * 40 : 6000 - s * 40] as [number, number, number]),
+        ...(team === "sapphire" ? [[RIFT | 20, -3000, 0] as [number, number, number]] : []),
+      ]),
+    );
   return {
     match_id: Number(ID), start_time: 0, duration_s: N, source: "replay", tier: "replay", build: 6860, reanchored: 0, format: TIMELINE_FORMAT,
     players: (["amber", "sapphire"] as const).flatMap((team) =>
@@ -47,10 +65,11 @@ function timeline() {
       })),
     ),
     objectives: [], mid_boss: [], rifts: [], powerups: [], events: [],
+    troopers: { every_s: 1, amber: side("amber"), sapphire: side("sapphire") },
   };
 }
 
-test("playing rewrites no portrait whose hero didn't change", async ({ browser }) => {
+test("playing rewrites no static classes or attributes on portraits, tokens, troopers or scrubber", async ({ browser }) => {
   const url = await newBoardUrl(server, "Bar writes");
   const a = await joinNew(browser, url, "Coach");
   await a.getByTestId("mode-player").click();
@@ -62,27 +81,85 @@ test("playing rewrites no portrait whose hero didn't change", async ({ browser }
   await expect.poll(() => (job = readdirSync(join(queue, "inbox")).find((f) => f.startsWith(`${ID}-`) && f.endsWith(".dem")) ?? "")).not.toBe("");
   writeFileSync(join(queue, "outbox", job.replace(/\.dem$/, ".json")), JSON.stringify(timeline()));
   await expect(a.getByTestId("match-tier")).toHaveText("Full replay");
-  const badges = a.locator("[data-testid=topbar] .tb-badge");
-  await expect(badges).toHaveCount(12);
+  await expect(a.locator("[data-testid=topbar] .tb-badge")).toHaveCount(12);
+  await expect(a.locator("[data-testid=map] g.tok")).toHaveCount(12);
+  await expect(a.locator("[data-testid=map] circle.pl-trooper")).toHaveCount(9);
+  await expect(a.locator("[data-testid=map] circle.pl-trooper[data-rift]")).toHaveCount(1);
   await setSpeed(a, "4");
   await a.getByTestId("match-play").click();
   const work = await a.evaluate(async () => {
     const bar = document.querySelector("[data-testid=topbar]")!;
-    const n = { badgeClass: 0, other: 0 };
+    const map = document.querySelector("[data-testid=map]")!;
+    const transport = document.querySelector("[data-testid=player]")!;
+    const n = {
+      badgeClass: 0,
+      playerClass: 0,
+      barOther: 0,
+      tokClass: 0,
+      tokStaticAttr: 0,
+      tokChildAttr: 0,
+      tokTransform: 0,
+      trooperClass: 0,
+      trooperStaticAttr: 0,
+      riftTrooperMove: 0,
+      trooperMove: 0,
+      scrubStyle: 0,
+      rangeStyle: 0,
+    };
     const mo = new MutationObserver((ms) => {
       for (const m of ms) {
-        if (m.type === "attributes" && m.attributeName === "class" && (m.target as Element).classList.contains("tb-badge")) n.badgeClass++;
-        else n.other++;
+        const el = m.target instanceof Element ? m.target : null;
+        if (bar.contains(m.target)) {
+          if (m.type === "attributes" && m.attributeName === "class" && el?.classList.contains("tb-badge")) n.badgeClass++;
+          else if (m.type === "attributes" && m.attributeName === "class" && el?.classList.contains("tb-player")) n.playerClass++;
+          else n.barOther++;
+          continue;
+        }
+        if (m.type !== "attributes" || !el) continue;
+        if (el.classList.contains("tok")) {
+          if (m.attributeName === "transform") n.tokTransform++;
+          else if (m.attributeName === "class") n.tokClass++;
+          else n.tokStaticAttr++;
+        } else if (el.closest("g.tok")) {
+          n.tokChildAttr++;
+        } else if (el.classList.contains("pl-trooper")) {
+          if (m.attributeName === "cx" || m.attributeName === "cy") {
+            if (el.hasAttribute("data-rift")) n.riftTrooperMove++;
+            else n.trooperMove++;
+          } else if (m.attributeName === "class") {
+            n.trooperClass++;
+          } else {
+            n.trooperStaticAttr++;
+          }
+        } else if (el.classList.contains("pl-scrub") && m.attributeName === "style") {
+          n.scrubStyle++;
+        } else if (el.classList.contains("match-range") && m.attributeName === "style") {
+          n.rangeStyle++;
+        }
       }
     });
-    mo.observe(bar, { subtree: true, attributes: true, childList: true, characterData: true });
+    const opts = { subtree: true, attributes: true, childList: true, characterData: true };
+    mo.observe(bar, opts);
+    mo.observe(map, opts);
+    mo.observe(transport, opts);
     await new Promise((r) => setTimeout(r, 2000));
     mo.disconnect();
     return n;
   });
   await a.getByTestId("match-play").click();
-  // It played: the bar moved on (souls, the clock).
-  expect(work.other).toBeGreaterThan(12);
-  // And no portrait's class was written again.
+  // Playback genuinely ran: souls/clock updated, tokens glided, marching troopers moved, range progressed.
+  expect(work.barOther).toBeGreaterThan(12);
+  expect(work.tokTransform).toBeGreaterThan(24);
+  expect(work.trooperMove).toBeGreaterThan(16);
+  expect(work.rangeStyle).toBeGreaterThan(10);
+  // Zero redundant class or static-attribute writes across topbar, tokens, troopers and scrubber.
   expect(work.badgeClass).toBe(0);
+  expect(work.playerClass).toBe(0);
+  expect(work.tokClass).toBe(0);
+  expect(work.tokStaticAttr).toBe(0);
+  expect(work.tokChildAttr).toBe(0);
+  expect(work.trooperClass).toBe(0);
+  expect(work.trooperStaticAttr).toBe(0);
+  expect(work.riftTrooperMove).toBe(0);
+  expect(work.scrubStyle).toBe(0);
 });

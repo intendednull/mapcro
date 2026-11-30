@@ -79,3 +79,65 @@ What the findings mean:
   134623152: identical (sha1 of `.mm-objs` and the trooper layer).
 - The map screenshots differ by 23 to 2,108 px, the same as main against itself (30 to 577 px).
   That spread is timing, from eased tokens and pings.
+
+## Playback style, DOM-write and hover regression & fix (player-playback-perf, 2026-11-29)
+
+On `just perf-player 134623152 300,1735 1,4` at `4380a6ab` (quiet box, load `0.6–1.3`), 3 s playing
+`UpdateLayoutTree` had grown 15× (`76 ms` in `late-perf` → `1,160 / 1,164 ms` at 1×), pushing 1×
+`style %` to `31.6% / 31.3%` (`main %` `64.9% / 64.5%`), 4× playing down to `21.3 / 20.0 fps`
+(`style %` `50.3% / 46.8%`, `6–15` long tasks, `655–1,189 ms`), and 4× playing `hover` to
+`453.9 / 452.8 ms` (`Tab` `190.4 / 198.3 ms`).
+
+Root causes and fixes:
+
+1. **Document-root and unbounded ancestor `:has()` rules (`board.css`, `app.css`, `topbar.css`,
+   `transport.css`):** `body:has(.phone-player)` and `html:has(.phone)` marked every node in the
+   document `AncestorsOrAncestorSiblingsAffectedByHas`, so every `class` write anywhere in the DOM
+   re-evaluated root `:has()` selectors. Replaced with `phone-shell` / `phone-player-shell` classes
+   toggled on `document.documentElement` in `Board.tsx` (cleaned up in `onCleanup`), and narrowed
+   descendant `:has()` rules on `.stage`, `.mapfit`, `.tb-host`, `.tb-player`, `.tb-build-column`
+   and `.pl-bar` to direct-child (`>`) combinators.
+2. **Per-frame unmemoized `class` and static-attribute writes (`TD-53`):** Solid's single-expression
+   dynamic `class={cx(...)}` calls `setAttribute` on every run even when the string is unchanged.
+   Memoized `cls` and non-moving attributes on `TrooperDots` (`Player.tsx`), `Tokens`
+   (`Tokens.tsx`), `PortraitSlot` / `UltDial` / `Souls` / `RejuvTimer` / `RespawnTimer`
+   (`TopBarParts.tsx`), `HeroBadge`, `PlayerTopBar`, `Lanes` (`MapView.tsx`), `DeathSkulls`
+   (`Skulls.tsx`), and `UrnMark` (`Urn.tsx`), and gated `visionFade` (`fade.ts`) and ghost-echo
+   effects so normal frames schedule neither. Leaf SVG2 presentation attributes (`transform` on
+   moving `g.tok`, `cx`/`cy` on moving `circle.pl-trooper`) still appear in Blink's invalidation
+   tracker, costing ~0.5 ms/frame total once `:has()` and `class` writes are gone.
+3. **Inherited `--p` on `.pl-scrub` (`Player.tsx`, `transport.css`):** Setting `--p` every frame on
+   `.pl-scrub` dirtied ~150+ `.pl-tick` / `.pl-mark` descendants; moved `--p` onto leaf
+   `input.match-range` (`0` `.pl-scrub` style invalidations).
+4. **Events list full-list `class` writes (`Events.tsx`):** Reading `current() === i` in every
+   `<li class="pl-ev">` rewrote ~226 `content-visibility: auto` rows whenever `current()` advanced
+   (`678` `LI.pl-ev` and `69` `SLOT` layout removals/additions per 3 s). Switched to
+   `createSelector(current)` + memoized `cls` (`0` layout removals/additions).
+5. **Inspected build column per-frame work & shared rAF batching (`ActiveEffects.tsx`,
+   `BuildOrder.tsx`, `BuildColumn.tsx`, `PlayerTopBar.tsx`, `smooth.ts`, `mapstate/state.ts`):**
+   With one hero's build column open while playing (`souls-banner`), per-frame `time()` rebuilt
+   `<ActiveEffects>` DOM rows via `<For>` even when closed and rewrote `class` on ~50 `<BuildOrder>`
+   rows every frame; `ult-hover` `tiers` and `killsAt` also read `t()` instead of `second()`.
+   Quantized `ActiveEffects` to tenths with value-equal `<Index>`, memoized `BuildOrder` and
+   `BuildColumn` row classes, moved `tiers` and `killsAt` onto `second()`, skipped idle scene-flip
+   `smoothed` work, batched `easedNumber`/`smoothed` ticks onto one shared `requestAnimationFrame`,
+   and added whole-second fast-paths for `respawn`, `rift` and `deaths` in `fromTimeline`.
+
+Before vs after (`just perf-player 134623152 300,1735 1,4`, latencies median / p90 ms):
+
+| CPU | t | state | fps (before → after) | main % | JS % | style % | long tasks | Tab (ms) | hover (ms) | scrub (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1x | 300 | paused | 60 → 60 | 5.3 → 5.5 | 0.1 → 0.1 | 0.2 → 0.1 | 0 → 0 | 43.1/85.1 → 26.4/78.5 | 46.4/55.2 → 30.7/32.9 | 30/35.1 → 22.2/25.6 |
+| 1x | 300 | playing | 59.7 → 60.3 | 64.9 → 32.8 | 11.6 → 9.6 | 31.6 → 2.9 | 0 → 0 | 54.9/69.2 → 32.6/35 | 100.4/116.2 → 33.4/55.6 | – |
+| 1x | 1735 | paused | 60.3 → 60.3 | 0.9 → 1.2 | 0.1 → 0.1 | 0 → 0 | 0 → 0 | 44.2/99.9 → 29.4/63.6 | 41.2/48.6 → 30.1/32.2 | 34.3/35.3 → 20.9/23.2 |
+| 1x | 1735 | playing | 59.7 → 60 | 64.5 → 34.4 | 11.1 → 9.7 | 31.3 → 3.4 | 0 → 0 | 49.2/60 → 36.7/46.7 | 114.2/182.6 → 32.4/34.2 | – |
+| 4x | 300 | paused | 60.3 → 60 | 2.5 → 2.2 | 0.1 → 0.1 | 0 → 0 | 0 → 0 | 154.9/190.8 → 90.1/116.2 | 125.3/175.3 → 54.7/64.5 | 115.2/126.6 → 76.7/85.2 |
+| 4x | 300 | playing | 21.3 → 45 | 100.5 → 100 | 18.5 → 30.7 | 50.3 → 8.9 | 6 (655 ms) → 2 (132 ms) | 190.4/243 → 115.6/161.6 | 453.9/461.8 → 88.6/135.5 | – |
+| 4x | 1735 | paused | 60.3 → 60 | 1.5 → 1 | 0.1 → 0.1 | 0 → 0 | 0 → 0 | 169.1/333.9 → 109.1/304.7 | 131.3/152.8 → 46.9/61.5 | 130.5/181 → 74.9/91.4 |
+| 4x | 1735 | playing | 20 → 47.7 | 100.7 → 99.9 | 19.4 → 30.4 | 46.8 → 9.8 | 15 (1189 ms) → 1 (50 ms) | 198.3/359.6 → 136.3/163.7 | 452.8/486.9 → 103.9/152.6 | – |
+
+3 s playing trace (`1x`, `t=300 / t=1735`): `RunTask` `2608 / 2448 → 1443 / 1303 ms`,
+`UpdateLayoutTree` `1160 / 1164 → 96 / 101 ms`, `FireAnimationFrame` `695 / 540 → 627 / 470 ms`,
+`Layout` `118 / 89 → 61 / 57 ms`. Regression guard: `e2e/player-topbar-writes.spec.ts` asserts zero
+static `class` or attribute writes across `.tb-badge`, `.tb-player`, `g.tok`, `circle.pl-trooper`
+and `.pl-scrub` over 2 s of 4× play.

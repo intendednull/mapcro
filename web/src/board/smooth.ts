@@ -5,7 +5,7 @@
 // records, presence and what is sent stay exact. Below, `easedNumber`: the out-expo ease every
 // changing value shown from the match or the data uses (spec §4a).
 
-import { createComputed, createSignal, onCleanup, untrack } from "solid-js";
+import { batch, createComputed, createSignal, onCleanup, untrack } from "solid-js";
 import type { WorldPos } from "../gen/WorldPos";
 
 export const SMOOTH_MS = 100;
@@ -49,6 +49,34 @@ export class Glide {
 
 const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 
+/** Shared frame driver so simultaneous eased numbers and glides tick in one rAF + Solid `batch()`. */
+const active = new Set<(now: number) => boolean>();
+let sharedRaf = 0;
+
+function flushShared() {
+  sharedRaf = 0;
+  const now = performance.now();
+  batch(() => {
+    for (const step of [...active]) {
+      if (active.has(step) && !step(now)) active.delete(step);
+    }
+  });
+  if (active.size && !sharedRaf) sharedRaf = requestAnimationFrame(flushShared);
+}
+
+function scheduleStep(step: (now: number) => boolean) {
+  active.add(step);
+  if (!sharedRaf) sharedRaf = requestAnimationFrame(flushShared);
+}
+
+function cancelStep(step: (now: number) => boolean) {
+  active.delete(step);
+  if (!active.size && sharedRaf) {
+    cancelAnimationFrame(sharedRaf);
+    sharedRaf = 0;
+  }
+}
+
 /** How long heroes glide from one scene's positions to the next's when the scene flips. */
 export const FLIP_MS = 350;
 
@@ -60,35 +88,52 @@ export const FLIP_MS = 350;
 export function smoothed(target: () => WorldPos | undefined, ms = SMOOTH_MS, on?: () => unknown): () => WorldPos | undefined {
   const g = new Glide(ms);
   const [pos, setPos] = createSignal<WorldPos | undefined>();
-  let raf = 0;
-  const stop = () => {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
-  };
-  const tick = () => {
-    const now = performance.now();
+  const tick = (now: number): boolean => {
+    if (g.done(now)) {
+      if (on) {
+        g.set(undefined, now);
+        setPos(undefined);
+      } else {
+        setPos(g.at(now));
+      }
+      return false;
+    }
     setPos(g.at(now));
-    raf = g.done(now) ? 0 : requestAnimationFrame(tick);
+    return true;
   };
+  const stop = () => cancelStep(tick);
   let key: unknown = on?.();
+  let lastTo: WorldPos | undefined;
   createComputed(() => {
     const t = target();
     const to = t ? { x: t.x, y: t.y } : undefined; // read x and y: a store may update them in place
+    const prevKey = key;
     const k = on?.();
+    const changed = on ? prevKey !== undefined && k !== undefined && k !== prevKey : false;
+    key = k;
+    if (on && !changed && !active.has(tick)) {
+      lastTo = to;
+      return;
+    }
     untrack(() => {
       const now = performance.now();
-      const changed = k !== key;
-      key = k;
-      // A hidden tab draws no frames, so it takes the target as is.
-      if (hidden() || (on && !changed)) g.set(undefined, now);
+      // A hidden tab or reduced motion draws no flip frames, so it takes the target as is.
+      if (hidden() || (on && (!changed || reducedMotion()))) g.set(undefined, now);
+      else if (on && changed && !active.has(tick)) g.set(lastTo, now);
+      lastTo = to;
       const moving = g.set(to, now);
+      if (on && !moving) {
+        stop();
+        setPos(undefined);
+        return;
+      }
       setPos(g.at(now));
-      if (moving && !raf) raf = requestAnimationFrame(tick);
-      else if (!moving) stop();
+      if (moving) scheduleStep(tick);
+      else stop();
     });
   });
   onCleanup(stop);
-  return pos;
+  return on ? () => pos() ?? target() : pos;
 }
 
 /**
@@ -143,24 +188,19 @@ const reducedMotion = () => typeof matchMedia !== "undefined" && (motionQuery ??
 export function easedNumber(source: () => number | null | undefined, ms = VALUE_EASE_MS): () => number | null {
   const e = new NumberEase(ms);
   const [v, setV] = createSignal<number | null>(null);
-  let raf = 0;
-  const stop = () => {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
-  };
-  const tick = () => {
-    const now = performance.now();
+  const tick = (now: number): boolean => {
     setV(e.at(now));
-    raf = e.done(now) ? 0 : requestAnimationFrame(tick);
+    return !e.done(now);
   };
+  const stop = () => cancelStep(tick);
   createComputed(() => {
     const to = source() ?? null;
     untrack(() => {
       const now = performance.now();
       const moving = e.set(to, now, hidden() || reducedMotion());
       setV(e.at(now));
-      if (moving && !raf) raf = requestAnimationFrame(tick);
-      else if (!moving) stop();
+      if (moving) scheduleStep(tick);
+      else stop();
     });
   });
   onCleanup(stop);

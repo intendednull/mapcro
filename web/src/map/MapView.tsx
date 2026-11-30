@@ -165,16 +165,21 @@ function Lanes(p: { art: Art; vp: Viewpoint; waveT: ((lane: string) => number | 
     <svg class="lanes" viewBox="0 0 1000 1000" aria-hidden="true">
       <For each={p.art.model.lanes}>
         {(l) => {
-          const edges = () => p.edges?.(l.key);
-          const t = () => (edges() ? undefined : (p.waveT?.(l.key) ?? defaultSplit(l.line)));
-          const halves = () => {
+          const edges = createMemo(() => p.edges?.(l.key), undefined, {
+            equals: (a, b) => a?.amber === b?.amber && a?.sapphire === b?.sapphire,
+          });
+          const t = createMemo(() => (edges() ? undefined : (p.waveT?.(l.key) ?? defaultSplit(l.line))));
+          const halves = createMemo(() => {
             const e = edges();
             return e ? splitEdges(l.line, e.amber, e.sapphire, LANE_GAP) : splitAt(l.line, t()!, LANE_GAP);
-          };
+          });
+          const amberPath = createMemo(() => pathOf(halves().amber));
+          const sapphirePath = createMemo(() => pathOf(halves().sapphire));
+          const cls = createMemo(() => cx(p.raised === l.key && "raised"));
           return (
-            <g data-lane={l.lane} data-key={l.key} data-t={t()} data-amber={edges()?.amber} data-sapphire={edges()?.sapphire} class={cx(p.raised === l.key && "raised")}>
-              <path d={pathOf(halves().amber)} stroke={laneStroke(l.lane, "amber", p.vp)} data-half="amber" />
-              <path d={pathOf(halves().sapphire)} stroke={laneStroke(l.lane, "sapphire", p.vp)} data-half="sapphire" />
+            <g data-lane={l.lane} data-key={l.key} data-t={t()} data-amber={edges()?.amber} data-sapphire={edges()?.sapphire} class={cls()}>
+              <path d={amberPath()} stroke={laneStroke(l.lane, "amber", p.vp)} data-half="amber" />
+              <path d={sapphirePath()} stroke={laneStroke(l.lane, "sapphire", p.vp)} data-half="sapphire" />
             </g>
           );
         }}

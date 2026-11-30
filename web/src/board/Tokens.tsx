@@ -9,7 +9,7 @@
 
 import { slotName, slotPlaceholder } from "./roster";
 import { slotTag } from "../map/model";
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 import { formatClock, parseClock } from "../core/clock";
 import { capture } from "../ui/capture";
@@ -463,7 +463,8 @@ export function Tokens(p: {
           let last: Player | undefined;
           const pl = () => (last = bySlot().get(slotId) ?? last)!;
           const slot = () => slots().get(pl().state.slot)!;
-          const team = () => (slot().team === "Amber" ? "amber" : "sapphire");
+          const slotKeyStr = createMemo(() => `${slot().team}-${slot().slot}`);
+          const team = createMemo(() => (slot().team === "Amber" ? "amber" : "sapphire"));
           /** Its hero in the frame (Player's or the scene's: `MapState`). */
           const h = () => p.frame.ms().hero(slotKey(slot().team, slot().slot));
           // The viewer's Vision over the frame's sight, one rule in both (D3): Player's ghost
@@ -484,48 +485,76 @@ export function Tokens(p: {
           const pv = () => vf.shown() ?? raw();
           // Player draws no timeline-dead hero; a hero killed while paused renders as a dead
           // token with its badge and respawn label (spec #61 §3.1 #3).
-          const killedWhilePaused = () => live() && p.frame.pauseClock?.() !== undefined && !h().alive() && !pl().state.alive && pl().state.placed;
-          const alive = () => (live() ? !killedWhilePaused() : h().alive());
+          const killedWhilePaused = createMemo(() => live() && p.frame.pauseClock?.() !== undefined && !h().alive() && !pl().state.alive && pl().state.placed);
+          const alive = createMemo(() => (live() ? !killedWhilePaused() : h().alive()));
           // In one team's Vision, an enemy out of its sight: a ghost where last seen (Player).
-          const ghost = () => pv()?.ghost ?? null;
+          const ghost = createMemo(() => pv()?.ghost ?? null);
           // Dim: Player's ghost, or a scene's hero out of the viewer's sight (D3, D5).
-          const visible = () => ghost() == null && sight().as !== "faded";
+          const visible = createMemo(() => ghost() == null && sight().as !== "faded");
           // Player: the match's hero. A scene: its own once it holds its heroes (D2), else the
           // board roster's.
-          const heroId = () => h().hero();
-          const hero = () => (heroId() != null ? p.art.heroes.get(heroId()!) : undefined);
-          const mine = () => {
+          const heroId = createMemo(() => h().hero());
+          const hero = createMemo(() => (heroId() != null ? p.art.heroes.get(heroId()!) : undefined));
+          const playerId = createMemo(() => pl().id);
+          const mine = createMemo(() => {
             const d = drag();
-            const g = d?.group.find((x) => x.id === pl().id);
+            const g = d?.group.find((x) => x.id === playerId());
             return d && g ? moved(g.from, d.delta) : undefined;
-          };
-          const others = () => (touching().get(pl().id) ?? []).map((t) => t.peer);
-          const remote = () => (touching().get(pl().id) ?? []).find((t) => t.at);
-          const remoteDrag = () => remote()?.peer;
+          });
+          const others = createMemo(
+            () => (touching().get(playerId()) ?? []).map((t) => t.peer),
+            [],
+            { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
+          );
+          const remote = createMemo(() => (touching().get(playerId()) ?? []).find((t) => t.at));
+          const remoteDrag = createMemo(() => remote()?.peer);
           const remoteAt = smoothed(() => remote()?.at);
           // Local or remote drag wins over frame position so paused dragging previews live.
           const target = () => mine() ?? remoteAt() ?? pv()?.pos ?? h().last() ?? pl().state.pos;
-          // A scene flip: from the last scene's spot to this one's (render only).
-          const flipped = smoothed(target, FLIP_MS, () => p.scene);
+          // A scene flip: from the last scene's spot to this one's (render only, never across Player/Sandbox).
+          const flipped = smoothed(target, FLIP_MS, () => (live() ? undefined : p.scene));
           const shown = () => flipped() ?? target();
-          const selected = () => p.selection().has(pl().id);
-          const tracked = () => p.trackedHero?.() === slotKey(slot().team, slot().slot);
-          const at = () => worldToView(shown(), p.vp);
-          const home = () => worldToView(posOf(pl().id) ?? pl().state.pos, p.vp);
-          const r = () => TOKEN_R * p.k;
+          const selected = createMemo(() => p.selection().has(playerId()));
+          const tracked = createMemo(() => p.trackedHero?.() === slotKey(slot().team, slot().slot));
+          const at = createMemo(() => worldToView(shown(), p.vp), undefined, {
+            equals: (a, b) => !!a && a.x === b.x && a.y === b.y,
+          });
+          const transform = createMemo(() => `translate(${at().x} ${at().y})`);
+          const home = () => worldToView(posOf(playerId()) ?? pl().state.pos, p.vp);
+          const r = createMemo(() => TOKEN_R * p.k);
           // In Player, an explicit pause rename wins, else the match's name under Player names, else the slot name.
-          const pausedName = () => {
+          const pausedName = createMemo(() => {
             if (!live() || p.frame.pauseClock?.() === undefined) return undefined;
             const n = pl().state.more?.name;
             return typeof n === "string" && n ? n : undefined;
-          };
-          const name = () => (live() ? (pausedName() ?? pv()?.name) : h().name()) || slotName(slot().name, undefined) || slotPlaceholder(slot().team, slot().slot);
-          const label = () => `${name()}${hero() ? `, ${hero()!.name}` : ""}${ghost() != null ? ` · Seen ${formatClock(Math.floor(ghost()!))} ago` : ""}`;
+          });
+          const pvName = createMemo(() => pv()?.name);
+          const name = createMemo(() => (live() ? (pausedName() ?? pvName()) : h().name()) || slotName(slot().name, undefined) || slotPlaceholder(slot().team, slot().slot));
+          const ghostFloor = createMemo(() => (ghost() != null ? Math.floor(ghost()!) : null));
+          const label = createMemo(() => `${name()}${hero() ? `, ${hero()!.name}` : ""}${ghostFloor() != null ? ` · Seen ${formatClock(ghostFloor()!)} ago` : ""}`);
           // The map's hover label (map/HoverLabel.tsx), by roster slot, never the player's id.
-          const hoverId = () => `${slot().team}-${slot().slot}`;
+          const hoverId = slotKeyStr;
+          const hasPvPos = createMemo(() => !!pv()?.pos);
           /** Drawn: Player, where the frame has it (or killed while paused); a scene, once its token is placed. */
-          const drawn = () => (live() ? (!!pv()?.pos || killedWhilePaused()) : h().last() != null);
-          const shownOnMap = () => drawn() && !leaving();
+          const drawn = createMemo(() => (live() ? (hasPvPos() || killedWhilePaused()) : h().last() != null));
+          const shownOnMap = createMemo(() => drawn() && !leaving());
+          const tokClass = createMemo(() =>
+            cx("tok", team(), !alive() && "dead", !visible() && "ghost", selected() && "selected", tracked() && "tracked", (!!remoteDrag() || !!mine()) && "preview", !!mine() && "dragging"),
+          );
+          const visibleAttr = createMemo(() => String(visible()));
+          const seenAttr = createMemo(() => (live() ? String(ghost() == null) : undefined));
+          const fadingAttr = createMemo(() => (leaving() ? "out" : undefined));
+          const remoteColor = createMemo(() => (remoteDrag() ? colorOf(remoteDrag()!.state!.color) : undefined));
+          const hasPortrait = createMemo(() => !!hero()?.portrait);
+          const bodyStyle = createMemo<Record<string, string | number>>(() => {
+            const rc = remoteColor();
+            if (rc) return { stroke: rc, "stroke-width": 4 };
+            if (hasPortrait()) return { fill: "#0b1714", stroke: `var(--${team()})`, "stroke-width": 3 };
+            return {};
+          });
+          const imgFilter = createMemo(() => (alive() ? "none" : "grayscale(1) brightness(0.5)"));
+          const imgPos = createMemo(() => -r() + 2 * p.k);
+          const imgSize = createMemo(() => 2 * r() - 4 * p.k);
           createEffect(() => {
             const off = registerHover("token", hoverId(), () => (shownOnMap() ? { x: at().x, y: at().y, gap: r() + 12 * p.k, text: label() } : undefined));
             onCleanup(off);
@@ -538,20 +567,45 @@ export function Tokens(p: {
           // On its way out it's no longer under the pointer: no label, and K skips it.
           createEffect(() => {
             if (!leaving()) return;
-            if (hovered() === pl().id) setHovered(undefined);
+            if (hovered() === playerId()) setHovered(undefined);
             unhover();
           });
           // A ghost seen again somewhere else: the hero fades in where it is, and its ghost
           // fades out where it was (the echo), rather than one token jumping between them.
           const [echo, setEcho] = createSignal<{ pos: WorldPos; ago: number }>();
+          const echoState = createMemo(
+            () => {
+              const sm = smooth();
+              const next = raw();
+              return {
+                sm,
+                hasPos: !!next?.pos,
+                isGhost: next?.ghost != null,
+                ghostPos: next?.ghost != null ? (next.pos ?? undefined) : undefined,
+                ghostAgo: next?.ghost ?? undefined,
+              };
+            },
+            undefined,
+            {
+              equals: (a, b) =>
+                !!a &&
+                a.sm === b.sm &&
+                a.hasPos === b.hasPos &&
+                a.isGhost === b.isGhost &&
+                a.ghostAgo === b.ghostAgo &&
+                a.ghostPos?.x === b.ghostPos?.x &&
+                a.ghostPos?.y === b.ghostPos?.y,
+            },
+          );
           createEffect(
-            on([raw, smooth], ([next, sm], was) => {
-              const prev = was?.[0];
-              if (!sm) return setEcho(undefined);
-              if (!prev?.pos || prev.ghost == null || !next?.pos || next.ghost != null || fadeTiming().ms <= 0) return;
-              const [a, b] = [worldToView(prev.pos, p.vp), worldToView(next.pos, p.vp)];
+            on(echoState, (next, prev) => {
+              if (!next.sm) return setEcho(undefined);
+              if (!prev?.hasPos || !prev.isGhost || !prev.ghostPos || prev.ghostAgo == null || !next.hasPos || next.isGhost || fadeTiming().ms <= 0) return;
+              const curPos = untrack(raw)?.pos;
+              if (!curPos) return;
+              const [a, b] = [worldToView(prev.ghostPos, p.vp), worldToView(curPos, p.vp)];
               if (Math.hypot(a.x - b.x, a.y - b.y) < r() / 2) return;
-              setEcho({ pos: prev.pos, ago: prev.ghost });
+              setEcho({ pos: prev.ghostPos, ago: prev.ghostAgo });
               const e = el();
               if (e) fadeTo(e, 1);
             }),
@@ -566,10 +620,10 @@ export function Tokens(p: {
                     if (!fadeTo(g, 0, () => setEcho(undefined))) setEcho(undefined);
                   });
                   return (
-                    <g ref={g} class={cx("tok", team(), "ghost")} data-echo={`${slot().team}-${slot().slot}`} data-seen="false" data-fading="out" transform={`translate(${v.x} ${v.y})`} aria-hidden="true">
-                      <circle class="body" r={r()} style={hero()?.portrait ? { fill: "#0b1714", stroke: `var(--${team()})`, "stroke-width": 3 } : {}} />
+                    <g ref={g} class={cx("tok", team(), "ghost")} data-echo={slotKeyStr()} data-seen="false" data-fading="out" transform={`translate(${v.x} ${v.y})`} aria-hidden="true">
+                      <circle class="body" r={r()} style={hasPortrait() ? { fill: "#0b1714", stroke: `var(--${team()})`, "stroke-width": 3 } : {}} />
                       <Show when={hero()?.portrait} fallback={<text style={{ "font-size": `${15 * p.k}px`, display: "inline" }}>{initials(slot(), hero()?.name)}</text>}>
-                        {(src) => <image href={src()} x={-r() + 2 * p.k} y={-r() + 2 * p.k} width={2 * r() - 4 * p.k} height={2 * r() - 4 * p.k} style={{ "clip-path": "circle(50%) fill-box", "pointer-events": "none" }} />}
+                        {(src) => <image href={src()} x={imgPos()} y={imgPos()} width={imgSize()} height={imgSize()} style={{ "clip-path": "circle(50%) fill-box", "pointer-events": "none" }} />}
                       </Show>
                       <g class="vis off" transform={`translate(${r() * 0.78} ${-r() * 0.78}) scale(${p.k})`}>
                         <circle r="9" />
@@ -589,30 +643,30 @@ export function Tokens(p: {
                 )}
               </Show>
               <g
-                class={cx("tok", team(), !alive() && "dead", !visible() && "ghost", selected() && "selected", tracked() && "tracked", (!!remoteDrag() || !!mine()) && "preview", !!mine() && "dragging")}
-                transform={`translate(${at().x} ${at().y})`}
-                data-slot={`${slot().team}-${slot().slot}`}
-                data-player={pl().id}
-                data-visible={String(visible())}
-                data-seen={live() ? String(ghost() == null) : undefined}
-                data-fading={leaving() ? "out" : undefined}
+                class={tokClass()}
+                transform={transform()}
+                data-slot={slotKeyStr()}
+                data-player={playerId()}
+                data-visible={visibleAttr()}
+                data-seen={seenAttr()}
+                data-fading={fadingAttr()}
                 onPointerDown={(e) => down(pl(), e)}
                 aria-label={label()}
                 onPointerEnter={() => {
                   if (leaving()) return;
-                  setHovered(pl().id);
-                  setArmed(pl().id);
+                  setHovered(playerId());
+                  setArmed(playerId());
                   hover();
                 }}
                 onPointerLeave={() => {
-                  if (hovered() === pl().id) setHovered(undefined);
+                  if (hovered() === playerId()) setHovered(undefined);
                   unhover();
                 }}
                 // Off the map (a hero that died, a token taken off) with no pointerleave: unhovered.
                 ref={(e) => {
                   setEl(e);
                   onCleanup(() => {
-                    if (hovered() === pl().id) setHovered(undefined);
+                    if (hovered() === playerId()) setHovered(undefined);
                     unhover();
                   });
                 }}
@@ -624,39 +678,36 @@ export function Tokens(p: {
                   <circle class="sel" r={r() + 5 * p.k} />
                 </Show>
                 {/* Focused from its portrait: a ring that pulses out once (keyed: each focus restarts it). */}
-                <Show when={p.focused?.()?.slot === `${slot().team}-${slot().slot}` && p.focused!()!.n} keyed>
+                <Show when={p.focused?.()?.slot === slotKeyStr() && p.focused!()!.n} keyed>
                   {(n) => <circle class="focus-ring" data-focus={n} r={r() + 4 * p.k} />}
                 </Show>
                 <circle
                   class="body"
                   r={r()}
-                  style={
-                    remoteDrag()
-                      ? { stroke: colorOf(remoteDrag()!.state!.color), "stroke-width": 4 }
-                      : hero()?.portrait
-                        ? { fill: "#0b1714", stroke: `var(--${team()})`, "stroke-width": 3 }
-                        : {}
-                  }
+                  style={bodyStyle()}
                 />
                 {(() => {
-                  const health = () => (live() ? (pv()?.health ?? null) : sceneTokenHealth(h(), alive(), visible(), p.frame.shown()));
+                  const health = createMemo(() => (live() ? (pv()?.health ?? null) : sceneTokenHealth(h(), alive(), visible(), p.frame.shown())));
                   return (
                     <Show when={health() != null}>
                       {(_) => {
                         // Player and replay-saved scenes (Q3): health as an arc round the token.
                         // Heavier than the body's stroke so it reads at the default zoom (handoff).
-                        const hr = () => r() + 4.5 * p.k;
-                        const hp = () => health() ?? 0;
+                        const hr = createMemo(() => r() + 4.5 * p.k);
+                        const hp = createMemo(() => health() ?? 0);
+                        const hpStrokeW = createMemo(() => `${5 * p.k}`);
+                        const hpClass = createMemo(() => cx("tok-hp tok-hp-fill", team(), hp() <= 30 && "low"));
+                        const hpDash = createMemo(() => `${hp()} 100`);
                         return (
                           <g data-testid="tok-health" data-health={hp()}>
-                            <circle class="tok-hp tok-hp-bg" r={hr()} style={{ "stroke-width": `${5 * p.k}` }} />
+                            <circle class="tok-hp tok-hp-bg" r={hr()} style={{ "stroke-width": hpStrokeW() }} />
                             <circle
-                              class={cx("tok-hp tok-hp-fill", team(), hp() <= 30 && "low")}
+                              class={hpClass()}
                               r={hr()}
                               transform="rotate(-90)"
                               // Measured as 0..100 so a zoom changes nothing to ease; only health does.
                               pathLength="100"
-                              style={{ "stroke-width": `${5 * p.k}`, "stroke-dasharray": `${hp()} 100` }}
+                              style={{ "stroke-width": hpStrokeW(), "stroke-dasharray": hpDash() }}
                             />
                           </g>
                         );
@@ -673,20 +724,21 @@ export function Tokens(p: {
                   {(src) => (
                     <image
                       href={src()}
-                      x={-r() + 2 * p.k}
-                      y={-r() + 2 * p.k}
-                      width={2 * r() - 4 * p.k}
-                      height={2 * r() - 4 * p.k}
-                      style={{ "clip-path": "circle(50%) fill-box", "pointer-events": "none", filter: alive() ? "none" : "grayscale(1) brightness(0.5)" }}
+                      x={imgPos()}
+                      y={imgPos()}
+                      width={imgSize()}
+                      height={imgSize()}
+                      style={{ "clip-path": "circle(50%) fill-box", "pointer-events": "none", filter: imgFilter() }}
                     />
                   )}
                 </Show>
                 {(() => {
                   // Living, seen heroes show movement and CC in both Player and scenes (plan §3, §5 R2).
-                  const statusOn = () => (live() ? !leaving() && ghost() == null && !!raw()?.pos : alive() && visible() && h().pos() != null);
-                  const zipline = () => (live() ? !!raw()?.zipline : p.frame.shown().movement && h().zipline());
-                  const height = () => (live() ? raw()?.height : p.frame.shown().movement ? h().height() : undefined);
-                  const cc = () => (live() ? raw()?.cc : p.frame.shown().cc ? h().cc() : undefined);
+                  const hasRawPos = createMemo(() => !!raw()?.pos);
+                  const statusOn = createMemo(() => (live() ? !leaving() && ghost() == null && hasRawPos() : alive() && visible() && h().pos() != null));
+                  const zipline = createMemo(() => (live() ? !!raw()?.zipline : p.frame.shown().movement && h().zipline()));
+                  const height = createMemo(() => (live() ? raw()?.height : p.frame.shown().movement ? h().height() : undefined));
+                  const cc = createMemo(() => (live() ? raw()?.cc : p.frame.shown().cc ? h().cc() : undefined));
                   return (
                     <>
                       <Show when={statusOn()}>
