@@ -1,7 +1,7 @@
 // Player's events list (spec §6b): search, filter chips, jump with a lead, and multi-select to
 // save one scene per event. Labels only.
 
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { For, Show, createEffect, createMemo, createSelector, createSignal, onCleanup, untrack } from "solid-js";
 import type { Art } from "../map/pack";
 import { DeathRecap } from "./DeathRecap";
 import { GameTip, Hover, useTooltips } from "./GameTooltip";
@@ -103,6 +103,7 @@ export function EventsList(p: {
     }
     return at;
   });
+  const isCurrent = createSelector(current);
   const [follow, setFollow] = createSignal(true);
   let list!: HTMLOListElement;
   createEffect(() => {
@@ -164,8 +165,10 @@ export function EventsList(p: {
           {(e) => {
             const i = eventKey(e);
             const start = eventStart(p.tl, e);
+            const cls = createMemo(() => cx("pl-ev", groupOf(e), e.team ?? "", isCurrent(i) && "now"));
+            const curAttr = createMemo(() => (isCurrent(i) ? "true" : undefined));
             return (
-              <li class={cx("pl-ev", groupOf(e), e.team ?? "", current() === i && "now")} data-testid="event" data-kind={e.kind} data-t={e.t} data-start={start < e.t ? start : undefined} data-key={i} data-current={current() === i ? "true" : undefined} aria-current={current() === i ? "true" : undefined}>
+              <li class={cls()} data-testid="event" data-kind={e.kind} data-t={e.t} data-start={start < e.t ? start : undefined} data-key={i} data-current={curAttr()} aria-current={curAttr()}>
                 <Show when={p.canSave}>
                   <input type="checkbox" aria-label="Select" data-testid="event-pick" checked={picked().has(i)} onChange={() => setPicked(toggle(picked(), i))} />
                 </Show>

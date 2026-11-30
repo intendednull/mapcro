@@ -7,7 +7,7 @@
 // leads its portrait's hover label (`title`); Player shows it again in the expanded (Tab)
 // columns. The scene's name editor ("Rename…") opens in place under the portrait while it is open.
 
-import { type JSX, Show, createSignal, onCleanup, onMount, splitProps } from "solid-js";
+import { type JSX, Show, createMemo, createSignal, onCleanup, onMount, splitProps } from "solid-js";
 import { capture } from "../ui/capture";
 import { cx } from "../ui/cx";
 import { formatSouls, ultFromVector, ultStep } from "../core/souls";
@@ -27,11 +27,15 @@ export type Side = "friend" | "enemy";
 
 /** Souls as the HUD writes them: "9.0k", the k demoted. */
 export function Souls(p: { n: number | null }) {
-  const f = () => formatSouls(p.n);
+  const f = createMemo(() => formatSouls(p.n), undefined, {
+    equals: (a, b) => a.value === b.value && a.k === b.k,
+  });
+  const val = createMemo(() => f().value);
+  const hasK = createMemo(() => f().k);
   return (
     <>
-      {f().value}
-      <Show when={f().k}>
+      {val()}
+      <Show when={hasK()}>
         <span class="demote">k</span>
       </Show>
     </>
@@ -113,10 +117,13 @@ export function PortraitSlot(
   } & Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children">,
 ) {
   const [p, rest] = splitProps(props, ["team", "side", "roster", "art", "hero", "dead", "unseen", "low", "tracked", "class", "souls", "children"]);
+  const cls = createMemo(() =>
+    cx("tb-player", p.team.toLowerCase(), p.side, hasCard(p.art, p.hero) && "card-art", p.dead && "dead", p.unseen && "unseen", p.low && "health-low", p.tracked && "tracked", p.class),
+  );
   return (
     <div
       {...rest}
-      class={cx("tb-player", p.team.toLowerCase(), p.side, hasCard(p.art, p.hero) && "card-art", p.dead && "dead", p.unseen && "unseen", p.low && "health-low", p.tracked && "tracked", p.class)}
+      class={cls()}
       data-slot={`${p.team}-${p.roster.slot}`}
     >
       {p.souls}
@@ -155,10 +162,11 @@ export function UltDial(p: {
   children?: JSX.Element;
 }) {
   const u = () => p.left;
+  const cls = createMemo(() => cx("tb-ult", u() == null && "untracked", u() != null && u()! <= 0 && "ready", u() != null && u()! > 0 && "cooldown", p.adjusting && "adjusting"));
   return (
     <div
       ref={p.ref}
-      class={cx("tb-ult", u() == null && "untracked", u() != null && u()! <= 0 && "ready", u() != null && u()! > 0 && "cooldown", p.adjusting && "adjusting")}
+      class={cls()}
       style={u() != null && u()! > 0 ? { "--left": `${Math.min(100, u()!)}%` } : {}}
       data-testid="ult"
       data-ult={u() == null ? "untracked" : String(u())}
@@ -335,13 +343,16 @@ export function RejuvBadge(p: { held: () => RejuvNow | undefined; team: Team; si
  * Beside the other's when both hold one.
  */
 export function RejuvTimer(p: { held: () => RejuvNow | undefined; both: () => boolean; t: () => number; team: Team; side: Side; art: Art }) {
-  const on = () => (p.held()?.left ?? 0) > 0;
+  const on = createMemo(() => (p.held()?.left ?? 0) > 0);
   const frac = () => (on() ? Math.max(0, Math.min(1, (p.held()!.taken + REJUV_S - p.t()) / REJUV_S)) : 0);
+  const fracAttr = createMemo(() => frac().toFixed(3));
+  const dash = createMemo(() => `${(frac() * 100).toFixed(2)} 100`);
   const img = () => p.art.images.get("rejuv-timer");
-  const tip = () => (on() ? rejuvTip(p.held()!, p.t()) : undefined);
+  const tip = createMemo(() => (on() ? rejuvTip(p.held()!, p.t()) : undefined));
+  const cls = createMemo(() => cx("pl-rejuv-timer", p.side, p.team.toLowerCase(), on() && "on", p.both() && "both"));
   return (
     <Hover tip={() => tip() && <TagTip text={tip()!} />}>
-      <div class={cx("pl-rejuv-timer", p.side, p.team.toLowerCase(), on() && "on", p.both() && "both")} data-testid="tb-rejuv-timer" data-team={p.team.toLowerCase()} data-frac={frac().toFixed(3)} role={tip() ? "img" : undefined} aria-label={tip()} aria-hidden={tip() ? undefined : "true"}>
+      <div class={cls()} data-testid="tb-rejuv-timer" data-team={p.team.toLowerCase()} data-frac={fracAttr()} role={tip() ? "img" : undefined} aria-label={tip()} aria-hidden={tip() ? undefined : "true"}>
         <svg viewBox="0 0 30 30">
           <circle class="pl-rejuv-disc" cx="15" cy="15" r="13.5" />
           <Show when={img()} fallback={<path class="pl-rejuv-mark" transform="translate(6 6.5) scale(0.9)" d={WING} />}>
@@ -349,7 +360,7 @@ export function RejuvTimer(p: { held: () => RejuvNow | undefined; both: () => bo
           </Show>
           <circle class="pl-rejuv-track" cx="15" cy="15" r="13.5" />
           {/* 0..100 so only time eases, as the ult rings do. */}
-          <circle class="pl-rejuv-ring" cx="15" cy="15" r="13.5" transform="rotate(-90 15 15)" pathLength="100" style={{ "stroke-dasharray": `${(frac() * 100).toFixed(2)} 100` }} />
+          <circle class="pl-rejuv-ring" cx="15" cy="15" r="13.5" transform="rotate(-90 15 15)" pathLength="100" style={{ "stroke-dasharray": dash() }} />
         </svg>
       </div>
     </Hover>
@@ -365,11 +376,12 @@ export function RejuvTimer(p: { held: () => RejuvNow | undefined; both: () => bo
  */
 export function RespawnTimer(p: { at: () => number | undefined; t: () => number; art: Art }) {
   const img = () => p.art.images.get("rejuv-timer");
-  const left = () => (p.at() != null ? clockLabel(Math.max(0, Math.ceil(p.at()! - p.t()))) : "");
-  const tip = () => (p.at() != null ? respawnTip(p.at()!, p.t()) : undefined);
+  const left = createMemo(() => (p.at() != null ? clockLabel(Math.max(0, Math.ceil(p.at()! - p.t()))) : ""));
+  const tip = createMemo(() => (p.at() != null ? respawnTip(p.at()!, p.t()) : undefined));
+  const cls = createMemo(() => cx("pl-rejuv-timer", "pl-respawn-timer", p.at() != null && "on"));
   return (
     <Hover tip={() => tip() && <TagTip text={tip()!} />}>
-      <div class={cx("pl-rejuv-timer", "pl-respawn-timer", p.at() != null && "on")} data-testid="tb-respawn-timer" role={tip() ? "img" : undefined} aria-label={tip()} aria-hidden={tip() ? undefined : "true"}>
+      <div class={cls()} data-testid="tb-respawn-timer" role={tip() ? "img" : undefined} aria-label={tip()} aria-hidden={tip() ? undefined : "true"}>
         <svg viewBox="0 0 30 30">
           <circle class="pl-rejuv-disc" cx="15" cy="15" r="13.5" />
           <Show when={img()} fallback={<path class="pl-rejuv-mark" transform="translate(6 6.5) scale(0.9)" d={WING} />}>

@@ -90,14 +90,22 @@ export function visionFade<T>(o: { value: Accessor<T | undefined>; hidden: Acces
     },
     { value: undefined, held: undefined, id: 0, hidden: false },
   );
+  const fadeAction = createMemo(
+    () => {
+      const x = s();
+      return x.fade ? { fade: x.fade, id: x.id } : undefined;
+    },
+    undefined,
+    { equals: (a, b) => a?.fade === b?.fade && a?.id === b?.id },
+  );
   createEffect(
-    on(s, (x) => {
+    on(fadeAction, (x) => {
+      if (!x) return;
       const el = o.el();
       if (!el) {
         if (x.fade === "out") setFinished(x.id);
         return;
       }
-      if (!x.fade) return;
       if (x.fade === "in") fadeTo(el, 1);
       else if (x.fade === "out") fadeTo(el, 0, () => setFinished(x.id));
       else stopFade(el);
@@ -105,6 +113,6 @@ export function visionFade<T>(o: { value: Accessor<T | undefined>; hidden: Acces
   );
   onCleanup(() => stopFade(o.el()));
   const shown = () => s().value ?? s().held;
-  const leaving = () => s().value === undefined && s().held !== undefined;
+  const leaving = createMemo(() => s().value === undefined && s().held !== undefined);
   return { shown, leaving };
 }

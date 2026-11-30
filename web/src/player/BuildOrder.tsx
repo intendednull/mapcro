@@ -25,16 +25,20 @@ export function BuildOrder(p: { order: BuildView["order"]; t: number; art: Art; 
     <summary>Build order · {order()?.filter(e => e.kind === "bought").length ?? "—"}</summary>
     <div class="tb-effects-body">
       <Show when={order() !== null} fallback={<p>Build order unavailable in this replay.</p>}>
-        <For each={order() ?? []} fallback={<p>No items bought.</p>}>{e =>
-          <Hover tip={() => has(e.id) && <GameTip id={e.id} art={p.art} tips={tips()!} />}>
-          <button type="button" class={cx("tb-order-row", e.kind, e.t > p.t && "later", !p.onSeek && "still")} data-testid="build-order-row" data-t={e.t} data-kind={e.kind} data-item-id={e.id}
-            aria-label={label(e)} title={has(e.id) ? undefined : name(e.id)} aria-disabled={p.onSeek ? undefined : "true"} onClick={() => p.onSeek?.(e.t)}>
-            <Show when={record(e.id)?.icon} fallback={<span class="tb-build-fallback">?</span>}>{src => <img src={src()} alt="" />}</Show>
-            <span>{e.kind === "bought" ? "" : <small>{VERB[e.kind]} </small>}<i class="tb-order-name">{name(e.id)}</i></span>
-            <b>{clockLabel(e.t)}</b>
-          </button>
-          </Hover>
-        }</For>
+        <For each={order() ?? []} fallback={<p>No items bought.</p>}>{e => {
+          const later = createMemo(() => e.t > p.t);
+          const cls = createMemo(() => cx("tb-order-row", e.kind, later() && "later", !p.onSeek && "still"));
+          return (
+            <Hover tip={() => has(e.id) && <GameTip id={e.id} art={p.art} tips={tips()!} />}>
+            <button type="button" class={cls()} data-testid="build-order-row" data-t={e.t} data-kind={e.kind} data-item-id={e.id}
+              aria-label={label(e)} title={has(e.id) ? undefined : name(e.id)} aria-disabled={p.onSeek ? undefined : "true"} onClick={() => p.onSeek?.(e.t)}>
+              <Show when={record(e.id)?.icon} fallback={<span class="tb-build-fallback">?</span>}>{src => <img src={src()} alt="" />}</Show>
+              <span>{e.kind === "bought" ? "" : <small>{VERB[e.kind]} </small>}<i class="tb-order-name">{name(e.id)}</i></span>
+              <b>{clockLabel(e.t)}</b>
+            </button>
+            </Hover>
+          );
+        }}</For>
       </Show>
     </div>
   </details>;

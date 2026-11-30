@@ -1325,7 +1325,7 @@ export function createPlayerHost(
     eventSearchByName,
     second,
     /** The viewer's choices the frame is drawn under (mapstate/shown.ts). */
-    shown: (): Shown => ({ health: showHealth(), names: showNames(), vision: vision(), lastSeen: showLastSeen(), movement: showMovement(), cc: showCC() }),
+    shown: createMemo<Shown>(() => ({ health: showHealth(), names: showNames(), vision: vision(), lastSeen: showLastSeen(), movement: showMovement(), cc: showCC() })),
     /** Whether this moment continues the last in playback (`MatchPreview.fade`). */
     continuous,
   };

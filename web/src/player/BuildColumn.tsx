@@ -50,10 +50,14 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
     else if (untrack(pop.open) === which) pop.set("none");
   };
   const abilityIds = () => p.hero?.abilities?.length ? p.hero.abilities : (build().abilities ?? []).map(a => a.id);
-  const abilities = () => Array.from({ length: 4 }, (_, i) => {
-    const id = abilityIds()[i];
-    const entry = build().abilities?.find(a => a.id === id);
-    return { id, entry, level: id == null || build().abilities === null ? null : (entry?.level ?? 0) };
+  const abilities = createMemo(() => {
+    const ids = abilityIds();
+    const list = build().abilities;
+    return Array.from({ length: 4 }, (_, i) => {
+      const id = ids[i];
+      const entry = list?.find(a => a.id === id);
+      return { id, entry, level: id == null || list === null ? null : (entry?.level ?? 0) };
+    });
   });
   const cooldown = (entry: BuildEntry | undefined) => entry?.cooldown != null && entry.cooldown > 0 ? `${Math.ceil(entry.cooldown)}s` : undefined;
   // Calculated from the build and the replay patch's data (crates/stats); "—" without a table.
@@ -126,16 +130,20 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
       </div>
       <div class="tb-build-abilities" aria-label="Abilities">
         <Index each={abilities()}>{(a, i) => {
-          const info = () => a().id == null ? undefined : record(a().id!);
-          const name = () => info()?.label ?? `Ability ${i + 1}`;
+          const id = createMemo(() => a().id);
+          const level = createMemo(() => a().level);
+          const info = createMemo(() => (id() == null ? undefined : record(id()!)));
+          const name = createMemo(() => info()?.label ?? `Ability ${i + 1}`);
           // Tags only (spec §4b): the name on hover; the state as a tag for screen readers.
-          const label = () => `${name()}, ${a().level == null ? LABELS.missing : a().level === 0 ? "Locked" : `Tier ${a().level! - 1}`}`;
+          const label = createMemo(() => `${name()}, ${level() == null ? LABELS.missing : level() === 0 ? "Locked" : `Tier ${level()! - 1}`}`);
+          const cls = createMemo(() => cx("tb-build-ability", level() === 0 && "locked"));
+          const title = createMemo(() => (hasTip(id()) ? undefined : name()));
           // Read at hover, not when the slot was made: the tiers and stacks are t's.
-          const tip = () => tipFor(a().id, { tiers: a().level == null ? null : Math.max(0, a().level! - 1), stacks: p.limited ? null : a().entry?.stacks })();
+          const tip = () => tipFor(id(), { tiers: level() == null ? null : Math.max(0, level()! - 1), stacks: p.limited ? null : a().entry?.stacks })();
           return (
             <Hover tip={tip}>
-            <div class={cx("tb-build-ability", a().level === 0 && "locked")} data-ability-id={a().id} data-level={a().level ?? "unknown"} title={hasTip(a().id) ? undefined : name()} role="img" aria-label={label()}>
-              <div class="tb-build-levels" aria-hidden="true"><For each={[1, 2, 3]}>{n => <i classList={{ on: a().level != null && a().level! > n }} />}</For></div>
+            <div class={cls()} data-ability-id={id()} data-level={level() ?? "unknown"} title={title()} role="img" aria-label={label()}>
+              <div class="tb-build-levels" aria-hidden="true"><For each={[1, 2, 3]}>{n => <i classList={{ on: level() != null && level()! > n }} />}</For></div>
               <div class="tb-build-circle">
                 <Show when={info()?.icon} fallback={<span class="tb-build-fallback">{i + 1}</span>}>{src => <img src={src()} alt="" />}</Show>
                 <Show when={!p.limited && cooldown(a().entry)}>{cd => <span class="tb-build-cooldown">{cd().replace("s", "")}</span>}</Show>
@@ -160,13 +168,16 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
       </Show>
       <div class="tb-build-items" aria-label="Equipped items">
         <Index each={build().items ?? []}>{entry => {
-          const info = () => record(entry().id);
-          const name = () => info()?.label ?? "Unknown item";
-          const label = () => `${name()}${info()?.tier ? `, Tier ${tier(info()?.tier)}` : ""}`;
-          const tip = () => tipFor(entry().id, { owned: true, stacks: p.limited ? null : entry().stacks })();
+          const id = createMemo(() => entry().id);
+          const info = createMemo(() => record(id()));
+          const name = createMemo(() => info()?.label ?? "Unknown item");
+          const label = createMemo(() => `${name()}${info()?.tier ? `, Tier ${tier(info()?.tier)}` : ""}`);
+          const cls = createMemo(() => cx("tb-build-item", info()?.slot));
+          const title = createMemo(() => (hasTip(id()) ? undefined : name()));
+          const tip = () => tipFor(id(), { owned: true, stacks: p.limited ? null : entry().stacks })();
           return (
             <Hover tip={tip}>
-            <div class={cx("tb-build-item", info()?.slot)} data-item-id={entry().id} role="img" aria-label={label()} title={hasTip(entry().id) ? undefined : name()}>
+            <div class={cls()} data-item-id={id()} role="img" aria-label={label()} title={title()}>
               <Show when={info()?.icon} fallback={<span class="tb-build-fallback">?</span>}>{src => <img src={src()} alt="" />}</Show>
               <span class="tb-build-tier" aria-hidden="true">{tier(info()?.tier)}</span>
               <Show when={!p.limited && cooldown(entry())}>{cd => <span class="tb-build-cooldown">{cd()}</span>}</Show>

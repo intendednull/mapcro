@@ -171,6 +171,8 @@ export function Player(p: {
     return src && m && src.match_id === m.match_id ? src : undefined;
   };
   const transportTime = () => !watching() && sourceHere() ? sourceHere()!.t : h.t();
+  const wholeTime = createMemo(() => Math.floor(transportTime()));
+  const clockNow = createMemo(() => clockLabel(transportTime()));
   const seekReplay = (t: number) => user(() => {
     const prev = h.t();
     const scene = !watching();
@@ -659,7 +661,7 @@ export function Player(p: {
               </select>
               {/* The marker space above the bar scrubs too (#45): a press and drag there scrubs as
                   the bar does, a plain press on a marker still does the marker's thing. */}
-              <div class="pl-scrub" style={{ "--p": `${(Math.min(m().duration_s, Math.max(0, transportTime())) / Math.max(1, m().duration_s)) * 100}%` }} onPointerDown={(e) => { if (!(e.target as Element).closest(".match-range")) scrubFromMarks(e); }}>
+              <div class="pl-scrub" onPointerDown={(e) => { if (!(e.target as Element).closest(".match-range")) scrubFromMarks(e); }}>
                 {/* Events (#6): a hover grows the tick and shows its tag; a press jumps there, as
                     ↑ ↓ do (which is the keyboard's way: the ticks aren't in the tab order). */}
                 <div class="pl-ticks" ref={ticksRow}>
@@ -698,7 +700,8 @@ export function Player(p: {
                   min="0"
                   max={m().duration_s}
                   step="1"
-                  value={Math.floor(transportTime())}
+                  value={wholeTime()}
+                  style={{ "--p": `${(Math.min(m().duration_s, Math.max(0, transportTime())) / Math.max(1, m().duration_s)) * 100}%` }}
                   aria-label="Match time"
                   onInput={(e) => seekReplay(Number(e.currentTarget.value))}
                 />
@@ -708,7 +711,7 @@ export function Player(p: {
               <div class="pl-tail">
               <span class="match-clock" data-testid="match-clock">
                 {/* Two parts, so the phone shell can stack them where one line doesn't fit. */}
-                <span class="clock-now">{clockLabel(transportTime())}</span><span class="clock-of"> / {clockLabel(m().duration_s)}</span>
+                <span class="clock-now">{clockNow()}</span><span class="clock-of"> / {clockLabel(m().duration_s)}</span>
               </span>
               <Show when={!p.phone && canEdit() && watching()}>
                 <div class="pl-save-group">
@@ -1276,8 +1279,17 @@ export function TrooperDots(p: { host: PlayerHost; vp: "amber" | "sapphire" | "n
     <g ref={g} class="pl-troopers" data-testid="troopers">
       <Index each={dots()}>
         {(d) => {
-          const at = () => worldToView(d(), p.vp);
-          return <circle class={cx("pl-trooper", d().team, d().rift && "rift")} data-testid="trooper" data-rift={d().rift ? "" : undefined} cx={at().x} cy={at().y} r={d().rift ? r() * RIFT_SCALE : r()} />;
+          const team = createMemo(() => d().team);
+          const rift = createMemo(() => d().rift);
+          const cls = createMemo(() => cx("pl-trooper", team(), rift() && "rift"));
+          const riftAttr = createMemo(() => (rift() ? "" : undefined));
+          const rad = createMemo(() => (rift() ? r() * RIFT_SCALE : r()));
+          const at = createMemo(() => worldToView(d(), p.vp), undefined, {
+            equals: (a, b) => !!a && a.x === b.x && a.y === b.y,
+          });
+          const cxVal = createMemo(() => at().x);
+          const cyVal = createMemo(() => at().y);
+          return <circle class={cls()} data-testid="trooper" data-rift={riftAttr()} cx={cxVal()} cy={cyVal()} r={rad()} />;
         }}
       </Index>
     </g>

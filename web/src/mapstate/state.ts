@@ -15,7 +15,7 @@ import type { ObjectiveStatus } from "../gen/ObjectiveStatus";
 import { type CampAt, type DoorNow, type PowerupAt, type RejuvNow, type RiftAt, type Timeline, type UrnNow, markerKey, positionAt, respawnAt, riftAt, slotKey, urnAt } from "../match/timeline";
 export type { DoorNow };
 import type { CrowdControl } from "../player/cc";
-import { type Skull, deathSeen, skullsAt } from "../player/skulls";
+import { SKULL_S, type Skull, deathSeen, skullsAt } from "../player/skulls";
 import { hasVision, seenFrom } from "../player/vision";
 import { type FrameMarkers, type SecondPart, type TenthPart, secondPart, tenthPart } from "./frame";
 
@@ -201,6 +201,20 @@ export function fromTimeline(src: StateSource): PlayerState {
       const sample = () => sec()?.heroes[i()];
       const player = () => src.tl()?.players[i()];
       const sight = memo(() => ten()?.sight[i()]);
+      let deathWin: Accessor<"frac" | [number, number] | null> | undefined;
+      const getDeathWin = () => {
+        if (!deathWin) {
+          const intRespawn = memo(() => (player()?.respawn ?? []).every(([a, b]) => Number.isInteger(a) && Number.isInteger(b)));
+          deathWin = memo(() => {
+            const p = player();
+            if (!p) return null;
+            if (!intRespawn()) return "frac" as const;
+            const s = second();
+            return (p.respawn ?? []).find(([d, b]) => s >= d && s < b) ?? null;
+          });
+        }
+        return deathWin();
+      };
       return {
         present: field(() => i() >= 0),
         hero: field(() => sample()?.hero_id ?? null),
@@ -212,8 +226,13 @@ export function fromTimeline(src: StateSource): PlayerState {
         }, sameValue),
         last: field(() => sample()?.last ?? null, sameValue),
         respawn: field(() => {
-          const p = player();
-          return p ? respawnAt(p, src.t()) : null;
+          const w = getDeathWin();
+          if (!w) return null;
+          if (w === "frac") {
+            const p = player();
+            return p ? respawnAt(p, src.t()) : null;
+          }
+          return w[1] - src.t();
         }),
         souls: field(() => sample()?.souls ?? null),
         ult: field(() => sample()?.ult ?? null),
@@ -234,6 +253,20 @@ export function fromTimeline(src: StateSource): PlayerState {
 
   /** The board's rift sites: only they hold a rift. */
   const riftSites = memo(() => new Set(src.markers().filter((mk) => mk.kind === "koth").map((mk) => mk.key)));
+  let activeRift: Accessor<"none" | "frac" | "active" | "waiting"> | undefined;
+  const getActiveRift = () => {
+    if (!activeRift) {
+      const intRifts = memo(() => (src.tl()?.rifts ?? []).every((r) => Number.isInteger(r.live_s ?? r.start_s) && Number.isInteger(r.end_s)));
+      activeRift = memo(() => {
+        const m = src.tl();
+        if (!m?.rifts) return "none" as const;
+        if (!intRifts()) return "frac" as const;
+        const s = second();
+        return m.rifts.some((r) => s >= (r.live_s ?? r.start_s) && s < r.end_s) ? ("active" as const) : ("waiting" as const);
+      });
+    }
+    return activeRift();
+  };
   const markers = new Map<string, MarkerState>();
   const marker = (key: string): MarkerState =>
     kept(markers, key, () => ({
@@ -246,7 +279,10 @@ export function fromTimeline(src: StateSource): PlayerState {
       health: field(() => sec()?.health?.get(key), sameValue),
       rift: field(() => {
         const m = src.tl();
-        return m?.rifts && riftSites().has(key) ? riftAt(m, key, src.t(), src.markers()) : undefined;
+        if (!m?.rifts || !riftSites().has(key)) return undefined;
+        const state = getActiveRift();
+        if (state === "none") return undefined;
+        return riftAt(m, key, state === "waiting" ? second() : src.t(), src.markers());
       }, sameValue),
     }));
 
@@ -257,6 +293,17 @@ export function fromTimeline(src: StateSource): PlayerState {
       return { edges, split: field(() => (edges() ? (edges()!.amber + edges()!.sapphire) / 2 : undefined)) };
     });
 
+  let nearDeath: Accessor<boolean> | undefined;
+  const getNearDeath = () => {
+    nearDeath ??= memo(() => {
+      const m = src.tl();
+      if (!m) return false;
+      const s = second();
+      return m.players.some((p) => p.deaths.some((d) => !Number.isInteger(d) || (s + 1 >= d && s - d < SKULL_S)));
+    });
+    return nearDeath();
+  };
+
   const facts: SceneFacts = {
     urn: field(() => {
       const m = src.tl();
@@ -266,7 +313,7 @@ export function fromTimeline(src: StateSource): PlayerState {
     bossCamp: field(() => sec()?.bossCamp, sameValue),
     deaths: field(() => {
       const m = src.tl();
-      if (!m) return [];
+      if (!m || !getNearDeath()) return [];
       const by = index();
       return skullsAt(m.players, src.t(), null).map((s) => ({ ...s, seen: deathSeen(m.players[by.get(s.slot)!]!, s.t) }));
     }, sameValue),
