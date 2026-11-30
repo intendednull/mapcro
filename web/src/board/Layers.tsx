@@ -228,9 +228,13 @@ export function Layers(p: {
     st.peerList().flatMap((peer) => {
       const keys = new Set(peer.state?.picked ?? []);
       if (!keys.size || peer.state?.scene !== p.scene) return [];
+      const hasPackArt = p.art.images.has("terrain-mid");
       const at = p.art.model.markers
         .filter((m) => keys.has(m.key))
-        .map((m) => ({ ...mapToView(m.at, p.vp), r: Math.max(14, m.px * HUD_PX * 0.3) * p.k }));
+        .map((m) => ({
+          ...mapToView(m.at, p.vp),
+          r: (!hasPackArt && m.kind === "camp" ? m.px * HUD_PX * 0.25 : Math.max(14, m.px * HUD_PX * 0.3)) * p.k,
+        }));
       if (!at.length) return [];
       const top = at.reduce((a, b) => (b.y < a.y ? b : a));
       return [{ peer, at, tag: { x: top.x, y: top.y - top.r } }];

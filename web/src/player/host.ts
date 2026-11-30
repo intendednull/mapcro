@@ -7,6 +7,7 @@ import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack }
 import { type MatchEvent, type Timeline, tierOf, playersAt } from "../match/timeline";
 import type { Shown } from "../mapstate/frame";
 import { Api, type JobState, MODE_CODES, busy } from "./api";
+import { bridge, desktopParserFormat } from "./desktop";
 import { markOutdated } from "./reparse";
 import { freezeDeep, isFetched, timelines } from "./timelineCache";
 import { type Notice, type Step, type Unavailable, idFromName, isDem, looksLikeDemo, noticeFor, unavailableFor } from "./notice";
@@ -501,7 +502,7 @@ export function createPlayerHost(
     if (gone) return;
     if (!/^[1-9]\d{0,11}$/.test(id)) return setStatus("Invalid id");
     if (localFile()?.id !== id) setLocalFile(undefined);
-    if (inflight && inflight.id !== id && inflight.kind === "browser") inflight.ctl.abort();
+    if (inflight && (inflight.kind === "local" || (inflight.id !== id && inflight.kind === "browser"))) inflight.ctl.abort();
     setMatchId(id);
     setTl(undefined);
     setJob(undefined);
@@ -808,8 +809,9 @@ export function createPlayerHost(
    * only its timeline sent (spec §6a, Timelines parsed on the user's machine). A server without
    * the route gets the `.dem` instead, through `take`. The chip says Parsing meanwhile.
    */
-  const takeLocal = async (id: string, timeline: () => Promise<Blob>, file: () => Promise<File>, opts: { attach?: boolean; opened?: () => void } = {}) => {
+  const takeLocal = async (id: string, timeline: (opts?: { signal?: AbortSignal }) => Promise<Blob>, file: () => Promise<File>, opts: { attach?: boolean; opened?: () => void } = {}) => {
     if (gone || matchId() !== id || inflight) return;
+    const wantFmt = job()?.timeline_format;
     const ctl = new AbortController();
     const me: Inflight = { id, ctl, kind: "local" };
     inflight = me;
@@ -822,20 +824,35 @@ export function createPlayerHost(
       setJob(undefined);
       // This run's parser is older than the server's: Reparse can't help (`reparse.ts`).
       if (code === "outdated_parser") markOutdated();
-      if (code) setProblem({ code, step: "upload" });
+      if (code && code !== "aborted" && code !== "cancelled") setProblem({ code, step: "upload" });
     };
+    if (wantFmt !== undefined && bridge()) {
+      const pf = await desktopParserFormat();
+      if (gone || ctl.signal.aborted || matchId() !== id) {
+        end("cancelled");
+        return void (gone || matchId() !== id || (await watch(id)));
+      }
+      if (pf !== undefined && pf < wantFmt) {
+        end("outdated_parser");
+        return void (gone || matchId() !== id || (await watch(id)));
+      }
+    }
     let gz: Blob;
     try {
-      gz = await timeline();
+      gz = await timeline({ signal: ctl.signal });
     } catch (e) {
+      if (gone) return end();
       // The app's `not_found`: the file left the folder (not the match's metadata).
-      const code = (e as { code?: string }).code ?? "parse_failed";
+      const code = ctl.signal.aborted ? "cancelled" : ((e as { code?: string }).code ?? "parse_failed");
       end(code === "not_found" ? "file_gone" : code);
       // The job as it stands again (the board's stale upload, say), not none: without it the
       // upload and Reparse aren't offered after a failed parse.
       return void (gone || matchId() !== id || (await watch(id)));
     }
-    if (gone || ctl.signal.aborted) return end("aborted");
+    if (gone || ctl.signal.aborted || matchId() !== id) {
+      end("cancelled");
+      return void (gone || matchId() !== id || (await watch(id)));
+    }
     const e = await api.uploadTimeline(id, gz, ctl.signal);
     if (gone) return end();
     if (e === "missing") {
@@ -863,7 +880,7 @@ export function createPlayerHost(
    * and sent; another match's is opened (and attached) first, then sent if that match has no
    * full replay yet.
    */
-  const pick = async (r: { id: string; timeline: () => Promise<Blob>; file: () => Promise<File> }) => {
+  const pick = async (r: { id: string; timeline: (opts?: { signal?: AbortSignal }) => Promise<Blob>; file: () => Promise<File> }) => {
     if (gone) return;
     if (r.id !== matchId()) {
       await open(r.id, { attach: true });

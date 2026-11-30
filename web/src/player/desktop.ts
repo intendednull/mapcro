@@ -26,7 +26,7 @@ export function bridge(w: unknown = globalThis): Invoke | undefined {
 /** A source that can also parse a replay where it is (the app): its timeline, gzipped JSON. And
  * change which folder it lists (the app opens its folder chooser), kept for later runs. */
 export interface LocalSource extends ReplaySource {
-  timeline(id: string): Promise<Blob>;
+  timeline(id: string, opts?: { signal?: AbortSignal }): Promise<Blob>;
   /** A picker card's preview, read from the demo (the server preview's shape; `picker.ts`). */
   preview(id: string): Promise<unknown>;
   chooseFolder(): Promise<"chosen" | "cancelled">;
@@ -59,6 +59,7 @@ const isReplay = (r: unknown): r is Replay => {
 
 /** The app's replays folder as a `ReplaySource`, plus the local parse. */
 export function desktopSource(invoke: Invoke): LocalSource {
+  let seq = 0;
   const call = async (cmd: string, args?: Record<string, unknown>) => {
     try {
       return await invoke(cmd, args);
@@ -73,7 +74,30 @@ export function desktopSource(invoke: Invoke): LocalSource {
       return newestFirst(v.filter(isReplay).map((r) => ({ id: r.id, lastModified: r.lastModified, size: r.size })));
     },
     read: async (id) => new File([bytes(await call("replay_read", { id }))], `${id}.dem`, { type: "application/octet-stream" }),
-    timeline: async (id) => new Blob([bytes(await call("replay_timeline", { id }))], { type: "application/json" }),
+    timeline: async (id, opts) => {
+      const signal = opts?.signal;
+      if (!signal) return new Blob([bytes(await call("replay_timeline", { id }))], { type: "application/json" });
+      if (signal.aborted) throw new DesktopError("cancelled");
+      const parseId = `p_${++seq}_${id}`.slice(0, 64);
+      const v = await new Promise<unknown>((resolve, reject) => {
+        const onAbort = () => {
+          void invoke("replay_cancel", { parseId }).catch(() => {});
+          reject(new DesktopError("cancelled"));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        call("replay_timeline", { id, parseId }).then(
+          (res) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(res);
+          },
+          (err) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(err);
+          },
+        );
+      });
+      return new Blob([bytes(v)], { type: "application/json" });
+    },
     preview: (id) => call("replay_preview", { id }),
     chooseFolder: async () => ((await call("replays_choose_folder")) === "chosen" ? "chosen" : "cancelled"),
   };
@@ -139,9 +163,10 @@ export function desktopAppLinks(o: { released?: boolean; nav?: Nav; w?: unknown 
 
 /** A newer version of the app, and how the page offers it: `install` (the installer, the
  * AppImage: "Update available" with Install and Later) or `link` (portable: a link to the new zip). */
-export type AppUpdate = { version: string; kind: "install" | "link" };
+export type AppUpdate = { version: string; kind: "install" | "link"; parserFormat?: number };
 
 const VERSION = /^[0-9A-Za-z.+-]{1,32}$/;
+const isFormat = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
 
 /**
  * In the app: the newer version the update feed offers, if any (desktop/README.md, Updates).
@@ -154,12 +179,30 @@ export async function appUpdate(invoke: Invoke | undefined = bridge()): Promise<
   try {
     const v = await invoke("app_update");
     if (typeof v === "string") return VERSION.test(v) ? { version: v, kind: "link" } : undefined;
-    const o = v as Partial<AppUpdate> | null;
+    const o = v as (Partial<AppUpdate> & { parser_format?: unknown }) | null;
     if (!o || typeof o.version !== "string" || !VERSION.test(o.version)) return undefined;
-    return o.kind === "install" || o.kind === "link" ? { version: o.version, kind: o.kind } : undefined;
+    if (o.kind !== "install" && o.kind !== "link") return undefined;
+    return isFormat(o.parser_format)
+      ? { version: o.version, kind: o.kind, parserFormat: o.parser_format }
+      : { version: o.version, kind: o.kind };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * This desktop build's embedded timeline format (`parser_info`, with fallback to `app_update`'s
+ * `parser_format`; `undefined` in a browser or in older desktop builds without either field).
+ */
+export async function desktopParserFormat(invoke: Invoke | undefined = bridge()): Promise<number | undefined> {
+  if (!invoke) return undefined;
+  try {
+    const info = (await invoke("parser_info")) as { parser_format?: unknown } | null;
+    if (info && isFormat(info.parser_format)) return info.parser_format;
+  } catch {
+    // Older desktop build without `parser_info`: fall back to `app_update` below.
+  }
+  return (await appUpdate(invoke))?.parserFormat;
 }
 
 /** Install, clicked: the app downloads and installs `version` (the one `appUpdate` gave), then
@@ -180,7 +223,9 @@ export type PromptState = { kind: "hidden" } | { kind: "offer" | "installing" | 
 /** Where Later is kept: this run's session (the window's sessionStorage, which a page load in
  * the app keeps and quitting the app drops), by version. */
 export const LATER_KEY = "mapcro.update-later";
-type Session = Pick<Storage, "getItem" | "setItem">;
+/** Fired when `outdated_parser` is detected so `UpdateBanner` re-offers Install even after Later. */
+export const UPDATE_NEEDED_EVENT = "mapcro:update-needed";
+type Session = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "removeItem">>;
 
 const session = (): Session | undefined => {
   try {
@@ -189,6 +234,16 @@ const session = (): Session | undefined => {
     return undefined;
   }
 };
+
+/** Clear any dismissed `Later` state so `updatePrompt.start()` offers Install again immediately. */
+export function clearUpdateLater(storage: Session | undefined = session()) {
+  try {
+    if (storage && typeof storage.removeItem === "function") storage.removeItem(LATER_KEY);
+    else storage?.setItem(LATER_KEY, "");
+  } catch {
+    // Storage off: Later was never stored either.
+  }
+}
 
 /**
  * The installed app's "Update available" banner (operator, 2026-11-11, issue #43): shown when the

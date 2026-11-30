@@ -21,6 +21,13 @@ describe("reparseOffer", () => {
     expect(reparseOffer({ ...base, outdated: true })).toBe("update");
     expect(reparseOffer({ ...base, outdated: true, inFolder: false })).toBe("update");
   });
+  it("points at the update before parsing when parser_info is behind timeline_format (TD-48)", () => {
+    expect(reparseOffer({ ...base, parserFormat: 9, timelineFormat: 10 })).toBe("update");
+    expect(reparseOffer({ ...base, inFolder: false, parserFormat: 9, timelineFormat: 10 })).toBe("update");
+    expect(reparseOffer({ ...base, parserFormat: 10, timelineFormat: 10 })).toBe("reparse");
+    expect(reparseOffer({ ...base, parserFormat: 11, timelineFormat: 10 })).toBe("reparse");
+    expect(reparseOffer({ ...base, parserFormat: undefined, timelineFormat: 10 })).toBe("reparse");
+  });
   it("offers nothing for a current timeline", () => {
     expect(reparseOffer({ ...base, stale: false })).toBeUndefined();
     expect(reparseOffer({ ...base, stale: false, outdated: true })).toBeUndefined();

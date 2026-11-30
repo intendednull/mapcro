@@ -295,6 +295,8 @@ input.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix
 
 /* Objectives selected as a group: the same ring as selected heroes, in my presence colour */
 .mk.picked::after { content: ""; position: absolute; inset: -14%; border-radius: 50%; border: calc(2.5 * var(--u, 1px)) solid var(--me, var(--accent)); box-shadow: 0 0 calc(8 * var(--u, 1px)) var(--me, var(--accent)), inset 0 0 calc(6 * var(--u, 1px)) color-mix(in srgb, var(--me, var(--accent)) 60%, transparent); pointer-events: none; }
+/* Without pack art, a camp's fallback glyph is k=0.35 of its 24 HUD px box: hug the glyph so neighbouring camps don't overlap. */
+.mm-host:not(.pack-art) .mk.camp.picked::after { inset: 25%; }
 .mm-overlay.map .pick-ring { fill: none; stroke: var(--c); stroke-width: 2.5; filter: drop-shadow(0 0 4px var(--c)); }
 
 /* Comments: one colour no map element uses. The map's hues are orange and yellow (Amber, the
@@ -841,7 +843,9 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 .games-person .av { flex: none; border-color: var(--panel); }
 .games-person-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
 .games-person-name { font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.games-person-tab { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.games-person-tab { font-size: 12px; color: var(--muted); display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+.games-person-tab-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.games-person-sep, .games-person-tab .where.no-access { flex: none; }
 .games-person-tab.presenting { color: var(--p-coach); }
 .games-person .nofollow { flex: none; padding: 0 6px; font-size: 12px; }
 .games-follow { flex: none; justify-content: center; min-width: 76px; min-height: 44px; height: 44px; padding: 0 14px; border-radius: 22px; font-size: 13px; }

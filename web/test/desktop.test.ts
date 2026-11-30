@@ -6,6 +6,8 @@ import { Api } from "../src/player/api";
 import { DesktopError, type Invoke, bridge, desktopSource, isLocal } from "../src/player/desktop";
 import { folderSource } from "../src/player/folder";
 import { noticeFor } from "../src/player/notice";
+import { matchCredit } from "../src/player/Player";
+import type { Timeline } from "../src/match/timeline";
 
 describe("bridge", () => {
   it("is the app's invoke, called on its own object", async () => {
@@ -116,6 +118,54 @@ describe("desktopSource", () => {
     const dir = { kind: "directory" as const, name: "replays", values: async function* () {}, getFileHandle: () => Promise.reject(new Error()) };
     expect(isLocal(folderSource(dir))).toBe(false);
     expect(isLocal(undefined)).toBe(false);
+  });
+  it("passes parseId when given a signal, and invokes replay_cancel on abort (TD-41)", async () => {
+    let settleParse: ((v: unknown) => void) | undefined;
+    const { invoke, calls } = app({
+      replay_timeline: () => new Promise((ok) => void (settleParse = ok)),
+      replay_cancel: () => null,
+    });
+    const s = desktopSource(invoke);
+    const ctl = new AbortController();
+    const pending = s.timeline("129738985", { signal: ctl.signal });
+    expect(calls).toHaveLength(1);
+    const [cmd, args] = calls[0]!;
+    expect(cmd).toBe("replay_timeline");
+    expect(args?.id).toBe("129738985");
+    expect(args?.parseId).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    ctl.abort();
+    await expect(pending).rejects.toEqual(new DesktopError("cancelled"));
+    expect(calls[1]).toEqual(["replay_cancel", { parseId: args?.parseId }]);
+    // Late IPC resolution after abort is ignored cleanly.
+    settleParse?.([1, 2, 3]);
+
+    // Pre-aborted signal never starts a native parse.
+    await expect(s.timeline("129738985", { signal: ctl.signal })).rejects.toEqual(new DesktopError("cancelled"));
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe("matchCredit", () => {
+  const tl = (over: Partial<Timeline> = {}): Timeline => ({
+    match_id: 129738985,
+    start_time: 1,
+    duration_s: 600,
+    source: "replay",
+    players: [],
+    objectives: [],
+    mid_boss: [],
+    reanchored: 0,
+    tier: "replay",
+    ...over,
+  });
+  it("labels client-parsed timelines as parsed on your machine", () => {
+    expect(matchCredit(tl({ source: "client" }), undefined)).toBe("Replay: parsed on your machine");
+    expect(matchCredit(tl({ source: "replay" }), { state: "done", source: "upload", client: true })).toBe("Replay: parsed on your machine");
+    expect(matchCredit(tl({ source: "replay" }), { state: "done", source: "upload" })).toBe("Replay: uploaded");
+    expect(matchCredit(tl({ source: "replay" }), { state: "done", source: "cdn" })).toBe("Replay: Valve, via deadlock-api.com");
+    const meta = tl({ source: "metadata" });
+    delete meta.tier;
+    expect(matchCredit(meta, undefined)).toBe("Match data: deadlock-api.com");
   });
 });
 

@@ -133,6 +133,8 @@ export function PeopleList(p: {
   /** The followed person's name, for when they aren't in this board's room (a session's
    * presenter on another tab, sessions.md §6.3). */
   followingName?: string | undefined;
+  /** The followed presenter is on a session tab this page can't open (sessions.md §6.3). */
+  noAccess?: boolean | undefined;
   followersOf: (peer: number | undefined) => number;
   sceneLabel: (scene: RecordId | null | undefined) => string;
   follow: (peer: number) => void;
@@ -168,6 +170,10 @@ export function PeopleList(p: {
             </b>
             <span class={cx("state", myState().startsWith("following") && "following", myState() === "presenting" && "presenting")}>
               {myState() || (p.myRole === "view" ? "view only" : p.myRole ?? "")}
+              <Show when={p.noAccess && myState().startsWith("following")}>
+                {" · "}
+                <span class="where no-access" data-testid="people-no-access">No access</span>
+              </Show>
             </span>
           </span>
           <button class="pf-btn ghost" data-testid="rename" onClick={() => p.rename()}>
@@ -211,6 +217,8 @@ export function SessionPeople(p: {
   list: Array<{ peer: PeerPresence; tab: { name: string }; canFollow: boolean; followers: number }>;
   /** The seat this page follows, while it follows. */
   followingSeat: number | undefined;
+  /** The followed presenter is on a session tab this page can't open (sessions.md §6.3). */
+  noAccess?: boolean | undefined;
   follow: (x: PeerPresence) => void;
   stop: () => void;
 }) {
@@ -227,6 +235,10 @@ export function SessionPeople(p: {
                 <span class={cx("state", x.followers > 0 && "presenting")} data-testid="session-person-tab">
                   {x.tab.name}
                   {x.followers > 0 ? " · presenting" : ""}
+                  <Show when={on() && p.noAccess}>
+                    {" · "}
+                    <span class="where no-access" data-testid="session-person-no-access">No access</span>
+                  </Show>
                 </span>
               </span>
               <Show when={x.canFollow} fallback={<span class="nofollow">view only</span>}>

@@ -12,7 +12,7 @@ import type { BoardState } from "../board/state";
 import { type SceneRow, sceneName } from "../board/scenes";
 import type { RecordId } from "../gen/RecordId";
 import type { Op } from "../gen/Op";
-import { type MatchEvent, clockLabel, playersAt, tierOf } from "../match/timeline";
+import { type MatchEvent, type Timeline, clockLabel, playersAt, tierOf } from "../match/timeline";
 import { matchSceneOps, matchScenesOps, sourceOf } from "../match/save";
 import {
   MAX_OPS_PER_TX,
@@ -24,12 +24,13 @@ import {
   playFromTxs,
   takeAnnotationsOps,
 } from "./live";
-import { FETCH_WHY, busy, jobLabel, queueLabel, staleUpload } from "./api";
+import { FETCH_WHY, type JobState, busy, jobLabel, queueLabel, staleUpload } from "./api";
 import { PROMPT, noticeFor, sizeLabel } from "./notice";
 import { DropOverlay, ReplayHelp, createDemDrop } from "./ReplayHelp";
 import { FolderFound, FolderLink, FolderRecent, folderHas, useReplaysFolder } from "./ReplaysFolder";
 import { ReplayPicker, pickerSource } from "./ReplayPicker";
-import { REPARSE, isOutdated, reparseOffer } from "./reparse";
+import { desktopParserFormat } from "./desktop";
+import { REPARSE, isOutdated, markOutdated, reparseOffer } from "./reparse";
 import { SPEEDS, faster, slower } from "./clock";
 import { type Dot, troopersAt } from "./troopers";
 import { hoverUnit, registerHover } from "../map/HoverLabel";
@@ -43,6 +44,14 @@ import type { PlayerHost } from "./host";
 import { MapControls, VisionMark, dismissDisclosure, mapControlFeatures, useVisionKeys, visionKeyChoice } from "./MapControls";
 
 export { MapControls, VisionMark, mapControlFeatures, useVisionKeys, visionKeyChoice };
+
+/** Credit line for the open timeline: Valve CDN, parsed locally on the user's machine, or uploaded. */
+export function matchCredit(m: Timeline, j: JobState | undefined): string {
+  if (tierOf(m) !== "replay") return "Match data: deadlock-api.com";
+  if (j?.source === "cdn") return "Replay: Valve, via deadlock-api.com";
+  if (m.source === "client" || j?.client === true) return "Replay: parsed on your machine";
+  return "Replay: uploaded";
+}
 
 /** ← → seek this far (seconds), with Shift the further one. */
 const SEEK_KEY = 5;
@@ -283,9 +292,20 @@ export function Player(p: {
       </button>
     </Show>
   );
-  const startBrowserParse = () => (h.hasLocalFile() ? void h.parseInBrowser() : browserFile.click());
-  const ParseBrowserButton = () => (
-    <button class="btn small" type="button" data-testid="parse-browser" onClick={startBrowserParse}>
+  const startBrowserParse = () => {
+    if (h.hasLocalFile()) return void h.parseInBrowser();
+    const hit = folderHas(folder, h.matchId());
+    if (hit) {
+      void folder
+        .read(hit.id)
+        .then((f) => h.parseInBrowser(f))
+        .catch(() => browserFile.click());
+      return;
+    }
+    browserFile.click();
+  };
+  const ParseBrowserButton = (bp: { primary?: boolean }) => (
+    <button class={cx("btn small", bp.primary && "primary")} type="button" data-testid="parse-browser" onClick={startBrowserParse}>
       Parse in this browser
     </button>
   );
@@ -293,18 +313,26 @@ export function Player(p: {
   // click (`reparse.ts`): the folder is asked when one shows, and again when the window regains
   // focus (a replay downloaded meanwhile).
   const stale = () => !!app && canUpload() && staleUpload(h.job());
+  const staleClient = () => !app && canUpload() && staleUpload(h.job()) && (h.job()?.client === true || h.tl()?.source === "client");
+  const [parserFmt, setParserFmt] = createSignal<number>();
   const [hasDemo, { refetch: recheckDemo }] = createResource(
     () => (stale() ? h.matchId() : undefined),
     async (id) => ({ id, has: (await app!.list().catch(() => [])).some((r) => r.id === id) }),
   );
   onMount(() => {
+    if (app) void desktopParserFormat().then((f) => f !== undefined && setParserFmt(f));
     const focus = () => stale() && void recheckDemo();
     window.addEventListener("focus", focus);
     onCleanup(() => window.removeEventListener("focus", focus));
   });
   const reparse = () =>
     // A refusal sets the problem, so this is read again then (the outdated mark is storage).
-    (h.problem(), reparseOffer({ app: !!app, stale: stale(), canUpload: canUpload(), inFolder: !!hasDemo.latest?.has && hasDemo.latest.id === h.matchId(), outdated: isOutdated() }));
+    (h.problem(), reparseOffer({ app: !!app, stale: stale(), canUpload: canUpload(), inFolder: !!hasDemo.latest?.has && hasDemo.latest.id === h.matchId(), outdated: isOutdated(), parserFormat: parserFmt(), timelineFormat: h.job()?.timeline_format }));
+  createEffect(
+    on(reparse, (r) => {
+      if (r === "update") untrack(() => markOutdated());
+    }),
+  );
   // Notices stay quiet while a replay shows, so the alert says how its parse failed (the
   // pick's words), Reparse still offered.
   const reparseFailed = () => {
@@ -314,7 +342,7 @@ export function Player(p: {
   const reparseNow = () => {
     const id = h.matchId();
     if (!app || !id) return;
-    void h.takeLocal(id, () => app.timeline(id), () => app.read(id));
+    void h.takeLocal(id, (opts) => app.timeline(id, opts), () => app.read(id));
   };
 
   // Dropped anywhere on the board while Player shows a match without its replay.
@@ -482,7 +510,7 @@ export function Player(p: {
           <Show when={canUpload() && !h.notice()}>
             <FolderFound id={h.matchId()} onFile={(f) => void take(f)} />
             <UploadButton />
-            <Show when={!app && h.unavailable() === "busy"}>
+            <Show when={!app && (h.unavailable() === "busy" || (staleUpload(h.job()) && !staleClient()))}>
               <ParseBrowserButton />
             </Show>
             <button class="btn ghost small" type="button" data-testid="match-fetch" onClick={() => void h.fetchReplay()} title="Fetch replay">
@@ -520,7 +548,7 @@ export function Player(p: {
         {/* The phone's credit: here with the source, not in the Events sheet. */}
         <Show when={h.tl()}>{(m) => (
           <span class="match-credit p-credit" data-testid="match-credit-source">
-            {tierOf(m()) === "replay" ? (h.job()?.source === "cdn" ? "Replay: Valve, via deadlock-api.com" : "Replay: uploaded") : "Match data: deadlock-api.com"}
+            {matchCredit(m(), h.job())}
           </span>
         )}</Show>
         </details>
@@ -612,6 +640,14 @@ export function Player(p: {
               </Show>
             </div>
           )}
+        </Show>
+        <Show when={watching() && !h.notice() && staleClient()}>
+          <div class="pl-notice" data-testid="match-client-stale" role="status">
+            <span class="pl-notice-text">
+              <b data-testid="match-client-stale-text">{reparseFailed() || h.status() || REPARSE.text}</b>
+            </span>
+            <ParseBrowserButton primary />
+          </div>
         </Show>
         <DropOverlay over={dragging()} id={h.matchId()} />
         <Show when={app && picking()}>
@@ -1013,7 +1049,7 @@ export function PlayerSide(p: Props) {
             <>
               <EventsList art={p.art} tl={m()} names={names()!} tier={tierLabel(m())} canSave={canEdit()} onJump={jump} onSave={saveMany} lead={h.lead} setLead={h.setLead} t={h.t} playing={() => h.playback().playing} onShown={h.setPingable} pinned={h.pinned} recapOpen={h.eventRecapOpen} onRecap={h.setEventRecapOpen} filters={h.eventFilters} setFilter={h.setEventFilter} query={h.eventSearch} setQuery={h.setEventSearch} queryHidden={() => h.eventSearchHeard() && !h.showNames()} searchNames={searchNames()} />
               <span class="match-credit" data-testid="match-credit">
-                {tierOf(m()) === "replay" ? (h.job()?.source === "cdn" ? "Replay: Valve, via deadlock-api.com" : "Replay: uploaded") : "Match data: deadlock-api.com"}
+                {matchCredit(m(), h.job())}
               </span>
             </>
           )}

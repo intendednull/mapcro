@@ -898,8 +898,14 @@ export function SessionView(p: { session: string; token: string; tab: string | u
                           <span class="games-person-meta">
                             <b class="games-person-name">{name()}</b>
                             <span class="games-person-tab" classList={{ presenting: (x()?.followers ?? 0) > 0 }} data-testid="games-person-tab">
-                              {x()?.tab.name}
-                              {(x()?.followers ?? 0) > 0 ? " · presenting" : ""}
+                              <span class="games-person-tab-text">
+                                {x()?.tab.name}
+                                {(x()?.followers ?? 0) > 0 ? " · presenting" : ""}
+                              </span>
+                              <Show when={on() && follow.board.noAccess()}>
+                                <span class="games-person-sep" aria-hidden="true">{" · "}</span>
+                                <span class="where no-access" data-testid="games-person-no-access">No access</span>
+                              </Show>
                             </span>
                           </span>
                           <Show when={x()?.canFollow} fallback={<span class="nofollow">View only</span>}>
