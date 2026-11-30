@@ -18,6 +18,7 @@ import { FeedbackButton } from "../ui/Feedback";
 import { bridge, desktopAppLinks } from "../player/desktop";
 import { AppDownload } from "../player/AppDownload";
 import { OpenLinkForm, UpdateLink } from "../ui/OpenLink";
+import { Toast, createToast } from "../ui/Toast";
 import { importBoard, isBoardFile, isJsonFile } from "../core/boardfile";
 import { type Picked, ReplayPicker, pickerSource } from "../player/ReplayPicker";
 
@@ -31,27 +32,22 @@ export function Landing() {
   const [error, setError] = createSignal("");
   const [boards, setBoards] = createSignal(knownBoards());
   // The bin takes a board off this device's list only; the toast's Undo puts it back.
-  const [toast, setToast] = createSignal<{ text: string; undo: KnownBoard }>();
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  const toast = createToast();
   // The landing was left (back or forward onto a board, an opened link) while a board was being
   // made: an answer that comes after takes no one anywhere (sessions.md §4.1).
   let left = false;
   onCleanup(() => {
     left = true;
-    clearTimeout(toastTimer);
   });
+  const undoRemove = (k: KnownBoard) => {
+    restoreBoard(k);
+    setBoards(knownBoards());
+  };
   const remove = (b: KnownBoard) => {
     const gone = forgetBoard(b.board);
     setBoards(knownBoards());
     if (!gone) return;
-    setToast({ text: `Removed ${gone.title}`, undo: gone });
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => setToast(undefined), 6000);
-  };
-  const undoRemove = (k: KnownBoard) => {
-    restoreBoard(k);
-    setBoards(knownBoards());
-    setToast(undefined);
+    toast.show(`Removed ${gone.title}`, { label: "Undo", run: () => undoRemove(gone) });
   };
   // Rename from the list: the board opens with its title's editor open (Board.tsx).
   const rename = (b: KnownBoard) => {
@@ -356,16 +352,7 @@ export function Landing() {
             </For>
           </ul>
         </Show>
-        <Show when={toast()}>
-          {(t) => (
-            <div class="toast" role="status" data-testid="toast">
-              {t().text}
-              <button class="link" type="button" data-testid="toast-action" onClick={() => undoRemove(t().undo)}>
-                Undo
-              </button>
-            </div>
-          )}
-        </Show>
+        <Toast toast={toast} />
         <footer class="legal muted">
           MIT · Not affiliated with Valve
           {" · "}

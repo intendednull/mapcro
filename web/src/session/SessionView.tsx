@@ -34,6 +34,7 @@ import { timelines } from "../player/timelineCache";
 import { ContextMenu, type MenuItem } from "../ui/ContextMenu";
 import { DeadLink } from "../ui/DeadLink";
 import { InlineEdit } from "../ui/InlineEdit";
+import { Toast, type ToastAction, createToast } from "../ui/Toast";
 import { Wordmark } from "../ui/Wordmark";
 import { type AddChoice, AddMenu, refusal, takeAddOnOpen } from "./AddGame";
 import { createTabDetails, subLine, tierChip } from "./details";
@@ -84,7 +85,11 @@ export function SessionView(p: { session: string; token: string; tab: string | u
       });
     },
     went: () => setOpenable(dropAllowed),
-    onPicked: (was, seat) => say(`Stopped following ${was?.state?.name || "them"}`, seat === undefined ? {} : { again: () => follow.again(seat, was) }),
+    onPicked: (was, seat) =>
+      say(
+        `Stopped following ${was?.state?.name || "them"}`,
+        seat === undefined ? undefined : { label: "Follow again", testid: "session-follow-again", run: () => follow.again(seat, was) },
+      ),
   });
   const active = follow.tab;
   // ---- the strip's details (§8): asked for only for tabs in view, with the credential each
@@ -306,16 +311,10 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   // ---- the toast (§7.2: "Removed <name>", Undo) ----
   // Its Undo is for the step it names: it keeps where the history was just after that step, and
   // goes once anything else is edited, undone or redone (review 2026-11-12, finding 3).
-  // A follow that the user's own pick of a tab stopped offers the way back (`again`), as a
-  // board's own toast does.
-  const [toast, setToast] = createSignal<{ text: string; undo?: number; again?: () => void }>();
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const say = (text: string, more: { undo?: number; again?: () => void } = {}) => {
-    setToast({ text, ...more });
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => setToast(undefined), 6000);
-  };
-  onCleanup(() => clearTimeout(toastTimer));
+  // A follow that the user's own pick of a tab stopped offers the way back, as a board's own
+  // toast does.
+  const toast = createToast();
+  const say = (text: string, action?: ToastAction) => toast.show(text, action);
 
   // ---- strip edits: each one step in the page's one undo (§7.2) ----
   // A switch waits for the pointer gesture in progress to end (§4.1): a drag released during it
@@ -362,7 +361,15 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   };
   const remove = (t: TabRow) => {
     setMenu(undefined);
-    if (s.edit(removeOps(t.id))) say(`Removed ${t.name}`, { undo: history.at() });
+    if (s.edit(removeOps(t.id))) {
+      const at = history.at();
+      say(`Removed ${t.name}`, {
+        label: "Undo",
+        testid: "session-toast-undo",
+        live: () => history.live(at),
+        run: () => void history.undoSince(at, SESSION_SIDE),
+      });
+    }
   };
   // Remove and revoke (§3.7): the grant is withdrawn first, and the tab removed only once that's
   // done (204). The removal is no step in the history: undo would bring back a tab whose grant is
@@ -887,39 +894,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
         {(at) => <ContextMenu at={at()} label="All games" testid="all-games-list" items={allGamesItems()} onClose={() => ((allGamesClosed = performance.now()), setAllGames(undefined))} />}
       </Show>
       <Show when={games()}>{gamesSheet()}</Show>
-      <Show when={toast()}>
-        {(t) => (
-          <div class="toast session-toast" role="status" data-testid="session-toast">
-            {t().text}
-            <Show when={t().undo !== undefined && history.live(t().undo!)}>
-              <button
-                class="link"
-                data-testid="session-toast-undo"
-                onClick={() => {
-                  history.undoSince(t().undo!, SESSION_SIDE);
-                  setToast(undefined);
-                }}
-              >
-                Undo
-              </button>
-            </Show>
-            <Show when={t().again}>
-              {(again) => (
-                <button
-                  class="link"
-                  data-testid="session-follow-again"
-                  onClick={() => {
-                    again()();
-                    setToast(undefined);
-                  }}
-                >
-                  Follow again
-                </button>
-              )}
-            </Show>
-          </div>
-        )}
-      </Show>
+      <Toast toast={toast} class="session-toast" testid="session-toast" />
     </>
   );
 }
