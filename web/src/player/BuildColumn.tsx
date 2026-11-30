@@ -96,7 +96,7 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
   const tag = (label: string, v: number | null | undefined) => v == null ? LABELS.missing : label;
   const tier = (n?: number) => n ? ["", "I", "II", "III", "IV", "V"][n] ?? String(n) : "";
   return (
-    <section id={p.id} class="tb-build-column" data-testid="hero-build" hidden={!visible()} aria-label={`${p.hero?.name ?? "Hero"} build`}>
+    <section id={p.id} class="tb-build-column" data-testid="hero-build" data-tip="" hidden={!visible()} aria-label={`${p.hero?.name ?? "Hero"} build`}>
       <Show when={p.name}><div class="tb-build-name">{p.name}</div></Show>
       <div class="tb-build-hero">{p.hero?.name ?? "Hero"}</div>
       <div class="tb-build-kda" aria-label="Kills, deaths, assists">
@@ -108,7 +108,7 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
       <div class="tb-build-investment">
         <For each={["weapon", "spirit", "vitality"] as const}>{category =>
           <Hover tip={panel(category)}>
-            <span class={category} data-testid={`invest-${category}`} data-fill={investFill(ladder(category), investment()[category]).toFixed(3)} title={tips() ? undefined : LABELS[category]} role="img" aria-label={`${LABELS[category]}, ${investment()[category].toLocaleString("en-US")}`}>
+            <span class={category} data-testid={`invest-${category}`} data-fill={investFill(ladder(category), investment()[category]).toFixed(3)} data-tip={tips() ? undefined : LABELS[category]} role="img" aria-label={`${LABELS[category]}, ${investment()[category].toLocaleString("en-US")}`}>
               <i style={{ height: `${investFill(ladder(category), investment()[category]) * 100}%` }} />
             </span>
           </Hover>
@@ -116,16 +116,16 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
       </div>
       <div class="tb-build-vitals" data-testid="build-stats">
         <Hover tip={panel("vitality")}>
-        <div data-testid="stat-max-health" classList={{ calc: calc()?.shown.max_health != null }} title={tips() ? undefined : tag(LABELS.maxHealth, maxHealth())}><span aria-hidden="true">♥</span> <span class="tb-stat-v">{value(maxHealth())}</span></div>
+        <div data-testid="stat-max-health" classList={{ calc: calc()?.shown.max_health != null }} data-tip={tips() ? undefined : tag(LABELS.maxHealth, maxHealth())}><span aria-hidden="true">♥</span> <span class="tb-stat-v">{value(maxHealth())}</span></div>
         <div class="tb-build-resists">
           <span aria-hidden="true">⛨</span>
-          <b data-testid="stat-bullet-resist" classList={{ calc: calc()?.shown.bullet_resist != null }} title={tips() ? undefined : tag(LABELS.bulletResist, calc()?.shown.bullet_resist)}>{value(calc()?.shown.bullet_resist, "%")}</b>
-          <b data-testid="stat-spirit-resist" classList={{ calc: calc()?.shown.spirit_resist != null }} class="spirit" title={tips() ? undefined : tag(LABELS.spiritResist, calc()?.shown.spirit_resist)}>{value(calc()?.shown.spirit_resist, "%")}</b>
+          <b data-testid="stat-bullet-resist" classList={{ calc: calc()?.shown.bullet_resist != null }} data-tip={tips() ? undefined : tag(LABELS.bulletResist, calc()?.shown.bullet_resist)}>{value(calc()?.shown.bullet_resist, "%")}</b>
+          <b data-testid="stat-spirit-resist" classList={{ calc: calc()?.shown.spirit_resist != null }} class="spirit" data-tip={tips() ? undefined : tag(LABELS.spiritResist, calc()?.shown.spirit_resist)}>{value(calc()?.shown.spirit_resist, "%")}</b>
         </div>
         </Hover>
         <div class="tb-build-power">
-          <Hover tip={panel("weapon")}><b data-testid="stat-weapon-damage" classList={{ calc: calc()?.shown.weapon_damage != null }} class="weapon" title={tips() ? undefined : tag(LABELS.weaponDamage, calc()?.shown.weapon_damage)}>{value(calc()?.shown.weapon_damage, "%")}</b></Hover>
-          <Hover tip={panel("spirit")}><b data-testid="stat-spirit-power" classList={{ calc: calc()?.shown.spirit_power != null }} class="spirit" title={tips() ? undefined : tag(LABELS.spiritPower, calc()?.shown.spirit_power)}>{value(calc()?.shown.spirit_power)}</b></Hover>
+          <Hover tip={panel("weapon")}><b data-testid="stat-weapon-damage" classList={{ calc: calc()?.shown.weapon_damage != null }} class="weapon" data-tip={tips() ? undefined : tag(LABELS.weaponDamage, calc()?.shown.weapon_damage)}>{value(calc()?.shown.weapon_damage, "%")}</b></Hover>
+          <Hover tip={panel("spirit")}><b data-testid="stat-spirit-power" classList={{ calc: calc()?.shown.spirit_power != null }} class="spirit" data-tip={tips() ? undefined : tag(LABELS.spiritPower, calc()?.shown.spirit_power)}>{value(calc()?.shown.spirit_power)}</b></Hover>
         </div>
       </div>
       <div class="tb-build-abilities" aria-label="Abilities">
@@ -137,12 +137,12 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
           // Tags only (spec §4b): the name on hover; the state as a tag for screen readers.
           const label = createMemo(() => `${name()}, ${level() == null ? LABELS.missing : level() === 0 ? "Locked" : `Tier ${level()! - 1}`}`);
           const cls = createMemo(() => cx("tb-build-ability", level() === 0 && "locked"));
-          const title = createMemo(() => (hasTip(id()) ? undefined : name()));
+          const tipText = createMemo(() => (hasTip(id()) ? undefined : name()));
           // Read at hover, not when the slot was made: the tiers and stacks are t's.
           const tip = () => tipFor(id(), { tiers: level() == null ? null : Math.max(0, level()! - 1), stacks: p.limited ? null : a().entry?.stacks })();
           return (
             <Hover tip={tip}>
-            <div class={cls()} data-ability-id={id()} data-level={level() ?? "unknown"} title={title()} role="img" aria-label={label()}>
+            <div class={cls()} data-ability-id={id()} data-level={level() ?? "unknown"} data-tip={tipText()} role="img" aria-label={label()}>
               <div class="tb-build-levels" aria-hidden="true"><For each={[1, 2, 3]}>{n => <i classList={{ on: level() != null && level()! > n }} />}</For></div>
               <div class="tb-build-circle">
                 <Show when={info()?.icon} fallback={<span class="tb-build-fallback">{i + 1}</span>}>{src => <img src={src()} alt="" />}</Show>
@@ -156,7 +156,7 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
           );
         }}</Index>
       </div>
-      <Show when={build().abilities === null}><p class="tb-build-empty" title={LABELS.missing}>—</p></Show>
+      <Show when={build().abilities === null}><p class="tb-build-empty" data-tip={LABELS.missing}>—</p></Show>
       <Show when={p.inspect && !p.limited}>
         <div class="tb-build-popovers">
           {/* The effects span the match and aren't in a frame: Player's alone (map-state D8). */}
@@ -173,11 +173,11 @@ export function BuildColumn(p: { inspect?: boolean; popover?: Popover | undefine
           const name = createMemo(() => info()?.label ?? "Unknown item");
           const label = createMemo(() => `${name()}${info()?.tier ? `, Tier ${tier(info()?.tier)}` : ""}`);
           const cls = createMemo(() => cx("tb-build-item", info()?.slot));
-          const title = createMemo(() => (hasTip(id()) ? undefined : name()));
+          const tipText = createMemo(() => (hasTip(id()) ? undefined : name()));
           const tip = () => tipFor(id(), { owned: true, stacks: p.limited ? null : entry().stacks })();
           return (
             <Hover tip={tip}>
-            <div class={cls()} data-item-id={id()} role="img" aria-label={label()} title={title()}>
+            <div class={cls()} data-item-id={id()} role="img" aria-label={label()} data-tip={tipText()}>
               <Show when={info()?.icon} fallback={<span class="tb-build-fallback">?</span>}>{src => <img src={src()} alt="" />}</Show>
               <span class="tb-build-tier" aria-hidden="true">{tier(info()?.tier)}</span>
               <Show when={!p.limited && cooldown(entry())}>{cd => <span class="tb-build-cooldown">{cd()}</span>}</Show>

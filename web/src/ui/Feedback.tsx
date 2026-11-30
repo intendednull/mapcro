@@ -176,7 +176,7 @@ export function FeedbackButton(p: { variant: "bar" | "link"; match?: () => Feedb
         type="button"
         data-testid="feedback-open"
         aria-label={p.variant === "bar" ? "Feedback" : undefined}
-        title={p.variant === "bar" ? "Feedback" : undefined}
+        data-tip={p.variant === "bar" ? "Feedback" : undefined}
         aria-haspopup="dialog"
         onClick={() => setOpen({ match: p.match?.() })}
       >

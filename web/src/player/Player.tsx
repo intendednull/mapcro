@@ -487,7 +487,7 @@ export function Player(p: {
             ownLoad(idInput.value.trim());
           }}
         >
-          <button class="btn ghost small" type="button" data-testid="mode-sandbox" onClick={() => user(() => { const s = p.scene; h.setMode("sandbox"); if (s) p.onView(s.id); })} title="Current scene">
+          <button class="btn ghost small" type="button" data-testid="mode-sandbox" onClick={() => user(() => { const s = p.scene; h.setMode("sandbox"); if (s) p.onView(s.id); })} data-tip="Current scene">
             Scenes
           </button>
           <Show when={canEdit()} fallback={<span class="pl-match">{h.matchId() ? `Match ${h.matchId()}` : ""}</span>}>
@@ -517,7 +517,7 @@ export function Player(p: {
             <Show when={!app && (h.unavailable() === "busy" || (staleUpload(h.job()) && !staleClient()))}>
               <ParseBrowserButton />
             </Show>
-            <button class="btn ghost small" type="button" data-testid="match-fetch" onClick={() => void h.fetchReplay()} title="Fetch replay">
+            <button class="btn ghost small" type="button" data-testid="match-fetch" onClick={() => void h.fetchReplay()} data-tip="Fetch replay">
               Fetch replay
             </button>
             <ReplayHelp id={h.matchId()} />
@@ -638,7 +638,7 @@ export function Player(p: {
                 <b data-testid="match-reparse-text">{r() === "reparse" ? (reparseFailed() ?? REPARSE.text) : REPARSE.update}</b>
               </span>
               <Show when={r() === "reparse"}>
-                <button class="btn small primary" type="button" data-testid="match-reparse-go" title={REPARSE.title} onClick={reparseNow}>
+                <button class="btn small primary" type="button" data-testid="match-reparse-go" data-tip={REPARSE.title} onClick={reparseNow}>
                   {REPARSE.button}
                 </button>
               </Show>
@@ -673,19 +673,19 @@ export function Player(p: {
               {/* The keys, mirrored around Play: slower, Back, Play, Forward, faster. The words stay
                   in the buttons' text (the specs read them); the icons are drawn beside them. */}
               <div class="pl-keys" role="group" aria-label="Playback">
-                <button class="btn small pl-step" type="button" data-testid="speed-down" aria-label="Slower" title="Slower" disabled={slower(h.playback().speed) === undefined} onClick={(e) => stepSpeed(slower, e.currentTarget)}>
+                <button class="btn small pl-step" type="button" data-testid="speed-down" aria-label="Slower" data-tip="Slower" disabled={slower(h.playback().speed) === undefined} onClick={(e) => stepSpeed(slower, e.currentTarget)}>
                   −
                 </button>
-                <button class="btn small pl-skip" type="button" data-testid="match-back" aria-label="Back 10 s" title="Back 10 s" onClick={() => seekReplay(transportTime() - 10)}>
+                <button class="btn small pl-skip" type="button" data-testid="match-back" aria-label="Back 10 s" data-tip="Back 10 s" onClick={() => seekReplay(transportTime() - 10)}>
                   <SkipIcon back /><span class="pl-skip-n">10</span>
                 </button>
-                <button class={cx("btn small pl-play", !watching() && "resume")} type="button" data-testid="match-play" data-playing={String(watching() && h.playback().playing)} aria-label={!watching() ? "Resume replay" : h.playback().playing ? "Pause" : "Play"} title={!watching() ? "Resume replay" : h.playback().playing ? "Pause" : "Play"} onClick={toggleReplay}>
+                <button class={cx("btn small pl-play", !watching() && "resume")} type="button" data-testid="match-play" data-playing={String(watching() && h.playback().playing)} aria-label={!watching() ? "Resume replay" : h.playback().playing ? "Pause" : "Play"} data-tip={!watching() ? "Resume replay" : h.playback().playing ? "Pause" : "Play"} onClick={toggleReplay}>
                   <PlayIcon playing={watching() && h.playback().playing} /><span class="pl-play-word">{!watching() ? "Resume" : h.playback().playing ? "Pause" : "Play"}</span>
                 </button>
-                <button class="btn small pl-skip" type="button" data-testid="match-forward" aria-label="Forward 10 s" title="Forward 10 s" onClick={() => seekReplay(transportTime() + 10)}>
+                <button class="btn small pl-skip" type="button" data-testid="match-forward" aria-label="Forward 10 s" data-tip="Forward 10 s" onClick={() => seekReplay(transportTime() + 10)}>
                   <SkipIcon /><span class="pl-skip-n">10</span>
                 </button>
-                <button class="btn small pl-step" type="button" data-testid="speed-up" aria-label="Faster" title="Faster" disabled={faster(h.playback().speed) === undefined} onClick={(e) => stepSpeed(faster, e.currentTarget)}>
+                <button class="btn small pl-step" type="button" data-testid="speed-up" aria-label="Faster" data-tip="Faster" disabled={faster(h.playback().speed) === undefined} onClick={(e) => stepSpeed(faster, e.currentTarget)}>
                   +
                 </button>
                 <span class="pl-speed" data-testid="match-speed" data-speed={String(h.playback().speed)}>
@@ -722,7 +722,7 @@ export function Player(p: {
                         class={cx("pl-mark", !watching() && p.scene?.id === k.id && "current")}
                         data-testid="scene-mark"
                         data-t={k.t}
-                        title={k.name}
+                        data-tip={k.name}
                         aria-label={`Scene ${k.name}`}
                         style={{ left: `${(k.t / Math.max(1, m().duration_s)) * 100}%` }}
                         onClick={() => {
@@ -760,7 +760,7 @@ export function Player(p: {
                       class="btn small ghost"
                       type="button"
                       data-testid="match-reset"
-                      title="Reset"
+                      data-tip="Reset"
                       onClick={() => p.onResetPause?.()}
                     >
                       Reset
@@ -860,7 +860,7 @@ export function TierChip(p: { host: PlayerHost }) {
         data-tier={replay() ? "replay" : "metadata"}
         data-why={fetchWhy() ?? ""}
         data-stale={staleUpload(h.job()) ? "true" : undefined}
-        title={h.canPrompt() ? PROMPT.chip : hint()}
+        data-tip={h.canPrompt() ? PROMPT.chip : hint()}
         onClick={opens() ? () => (h.canPrompt() ? h.prompt.open() : setWhy(!why())) : undefined}
       >
         {text()}

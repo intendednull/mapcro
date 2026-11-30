@@ -194,7 +194,7 @@ export function SceneTree(p: {
           <Show when={canAdd()}>
             {/* One way in: a scene after this one, copying it. Nesting is a drag onto a row.
                 (One slot stays free for Player's live layer: max_scenes 64.) */}
-            <button class="scenes-add" data-testid="scene-add" aria-label="Add scene" title="Add scene [T]" aria-keyshortcuts="T" onClick={() => add(false)}>
+            <button class="scenes-add" data-testid="scene-add" aria-label="Add scene" data-tip="Add scene [T]" aria-keyshortcuts="T" onClick={() => add(false)}>
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
               </svg>
@@ -205,7 +205,7 @@ export function SceneTree(p: {
           class="scenes-fold"
           data-testid={p.drawer ? "scene-drawer-close" : "scene-tree-fold"}
           aria-label={p.drawer ? "Close" : folded() ? "Show scenes" : "Hide scenes"}
-          title={p.drawer ? "Close" : folded() ? "Show scenes" : "Hide scenes"}
+          data-tip={p.drawer ? "Close" : folded() ? "Show scenes" : "Hide scenes"}
           onClick={() => (p.drawer ? p.onClose?.() : setFolded(!folded()))}
         >
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -327,7 +327,7 @@ export function SceneTree(p: {
                       <button
                         class="scene-chip"
                         data-testid="scene-chip"
-                        title="Play from here"
+                        data-tip="Play from here"
                         onClick={(e) => {
                           e.stopPropagation();
                           c().go();
@@ -340,7 +340,7 @@ export function SceneTree(p: {
                   <span class="here">
                     <For each={here(s().id)}>
                       {(x) => (
-                        <span class="av sm" style={{ background: colorOf(x.state!.color) }} title={x.state!.name}>
+                        <span class="av sm" style={{ background: colorOf(x.state!.color) }} data-tip={x.state!.name}>
                           {(x.state!.name.trim()[0] ?? "?").toUpperCase()}
                         </span>
                       )}
@@ -355,7 +355,7 @@ export function SceneTree(p: {
                         class="row-act"
                         data-testid="scene-clone"
                         aria-label="Duplicate scene"
-                        title="Duplicate scene"
+                        data-tip="Duplicate scene"
                         onClick={(e) => {
                           e.stopPropagation();
                           clone(s());
@@ -372,7 +372,7 @@ export function SceneTree(p: {
                         class="row-act row-del"
                         data-testid="scene-delete"
                         aria-label="Delete scene"
-                        title="Delete scene"
+                        data-tip="Delete scene"
                         onClick={(e) => {
                           e.stopPropagation();
                           remove(s().id);

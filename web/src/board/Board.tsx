@@ -138,7 +138,7 @@ function SaveStatus(p: { state: ReturnType<typeof createBoardState>; rejected: R
   return (
     <span
       class={cx("save", v().kind === "connecting" ? "syncing" : v().kind === "closed" ? "rejected" : v().kind, p.quiet && (v().kind === "saved" || (v().kind === "syncing" && !v().text)) && "quiet")}
-      title={p.quiet && v().kind === "saved" ? v().text : undefined}
+      data-tip={p.quiet && v().kind === "saved" ? v().text : undefined}
       data-testid="save-status" data-state={v().kind} data-connection={p.state.connection().kind} data-can-edit={String(p.state.canEdit())} role="status">
       <Show when={v().kind === "saved"}>
         <svg class="ico glyph" viewBox="0 0 24 24" aria-hidden="true">
@@ -158,7 +158,7 @@ function SaveStatus(p: { state: ReturnType<typeof createBoardState>; rejected: R
       {v().text}
       <Show when={v().kind === "rejected"}>
         {" "}
-        <button class="why" data-testid="dismiss-rejection" aria-label="Dismiss" title="Dismiss" onClick={() => p.dismiss()}>
+        <button class="why" data-testid="dismiss-rejection" aria-label="Dismiss" data-tip="Dismiss" onClick={() => p.dismiss()}>
           ×
         </button>
       </Show>
@@ -1899,13 +1899,13 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
         <Show when={state.canEdit() && phoneEdit()}><Palette value={ink()} set={setInk} /></Show>
         <Show when={state.canEdit() && phoneEdit() && hasPauseEdits()}>
           <Show when={hasPauseEntityOverrides()}>
-            <button class="btn ghost p-rail-reset" data-testid="match-reset" title="Reset" onClick={resetPauseEdits}>Reset</button>
+            <button class="btn ghost p-rail-reset" data-testid="match-reset" data-tip="Reset" onClick={resetPauseEdits}>Reset</button>
           </Show>
           <button
             class={cx("btn ghost p-rail-save", hasPauseEntityOverrides() && "dirty")}
             data-testid="match-save"
             aria-label="Save as scene"
-            title="Save as scene"
+            data-tip="Save as scene"
             onClick={() => savePauseScene?.()}
           >
             <Show when={hasPauseEntityOverrides()}>
@@ -2673,7 +2673,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
         <Wordmark />
         <Show when={!inSession} fallback={inSession!.title()}>
         <div class="board-title">
-          <b title={state.title()}>
+          <b data-tip={state.title()}>
             <InlineEdit
               class="title"
               label="Board title"
@@ -2702,7 +2702,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
         <div class="spacer" />
         <div class="avatars" data-testid="avatars">
           <Show when={me() && joined()}>
-            <span class="av ring" style={{ background: colorOf(me()!.color) }} title={me()!.name}>
+            <span class="av ring" style={{ background: colorOf(me()!.color) }} data-tip={me()!.name}>
               {avatarLetter(me()!.name)}
             </span>
           </Show>

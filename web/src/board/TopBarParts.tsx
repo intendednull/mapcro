@@ -172,6 +172,7 @@ export function UltDial(p: {
 }) {
   const u = () => p.left;
   const cls = createMemo(() => cx("tb-ult", u() == null && "untracked", u() != null && u()! <= 0 && "ready", u() != null && u()! > 0 && "cooldown", p.adjusting && "adjusting"));
+  const tip = createMemo(() => (p.untitled ? undefined : u() == null ? "Ult: untracked" : u()! <= 0 ? "Ult ready" : `Ult ${Math.round(u()!)}%`));
   return (
     <div
       ref={p.ref}
@@ -184,7 +185,7 @@ export function UltDial(p: {
       aria-valuemin={p.editable ? 0 : undefined}
       aria-valuemax={p.editable ? 100 : undefined}
       aria-valuenow={p.editable ? (u() ?? undefined) : undefined}
-      title={p.untitled ? undefined : u() == null ? "Ult: untracked" : u()! <= 0 ? "Ult ready" : `Ult ${Math.round(u()!)}%`}
+      data-tip={tip()}
       onPointerDown={p.onPointerDown}
       onWheel={p.onWheel}
     >
@@ -335,7 +336,7 @@ export function RejuvBadge(p: { held: () => RejuvNow | undefined; team: Team; si
       data-left={left()}
       role={left() ? "img" : undefined}
       aria-label={left() ? `${rosterTeamName(p.team)} Rejuvenator, ${left()} revive${left() === 1 ? "" : "s"}` : undefined}
-      title={left() ? `${rosterTeamName(p.team)} Rejuvenator` : undefined}
+      data-tip={left() ? `${rosterTeamName(p.team)} Rejuvenator` : undefined}
     >
       {Array.from({ length: REJUV_MAX }, (_, i) => (
         <img class={cx("pl-rejuv-icons", left() === i + 1 && "on")} data-n={i + 1} src={p.art.images.get(`rejuv-${i + 1}`) ?? wingsFb(i + 1)} alt="" />
@@ -744,7 +745,7 @@ export function HeroTopBar<M, T = M>(p: HeroTopBarProps<M, T>) {
               data-hero={spec.dataHero?.()}
               data-alive={spec.dataAlive?.()}
               data-seen={spec.dataSeen?.()}
-              title={slotTitle()}
+              data-tip={slotTitle()}
               onContextMenu={(e) => openPortraitMenu(e, item, slotTitle())}
               souls={spec.souls}
             >
@@ -753,7 +754,7 @@ export function HeroTopBar<M, T = M>(p: HeroTopBarProps<M, T>) {
                 <button
                   class="tb-focus"
                   data-testid="focus-hero"
-                  title={focusTitle()}
+                  data-tip={focusTitle()}
                   aria-label={focusAria()}
                   aria-expanded={canBuild() ? open() : undefined}
                   aria-controls={focusControls()}
@@ -767,7 +768,7 @@ export function HeroTopBar<M, T = M>(p: HeroTopBarProps<M, T>) {
               {spec.afterFocus}
               <Show when={!p.compact && open() && spec.heroState.level()}>
                 {(lv) => (
-                  <span class="tb-level" data-testid="tb-level" title="Hero level">
+                  <span class="tb-level" data-testid="tb-level" data-tip="Hero level">
                     {lv()}
                   </span>
                 )}
@@ -836,7 +837,7 @@ export function HeroTopBar<M, T = M>(p: HeroTopBarProps<M, T>) {
             data-testid={p.mode === "player" ? undefined : "all-builds"}
             aria-expanded={ctx.all()}
             onClick={toggleAll}
-            title="All builds"
+            data-tip="All builds"
           >
             {ctx.all() ? "▴" : "▾"} All builds <kbd>Hold Tab</kbd>
           </button>

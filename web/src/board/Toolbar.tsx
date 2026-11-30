@@ -92,7 +92,7 @@ export function Toolbar(p: {
                 data-testid={`tool-${t.tool}`}
                 aria-pressed={p.tool === t.tool}
                 aria-keyshortcuts={t.key}
-                title={`${!p.editor && t.tool === "select" ? "Look" : t.label} [${t.key}]`}
+                data-tip={`${!p.editor && t.tool === "select" ? "Look" : t.label} [${t.key}]`}
                 onClick={() => p.setTool(t.tool)}
               >
                 <Ico d={t.icon} />
@@ -106,7 +106,7 @@ export function Toolbar(p: {
         <button
           class={cx("tb icon", p.commentsOpen && "on")}
           data-testid="comments-toggle"
-          title="Comments"
+          data-tip="Comments"
           aria-label="Comments"
           aria-pressed={p.commentsOpen}
           onClick={() => p.toggleComments()}
@@ -118,7 +118,7 @@ export function Toolbar(p: {
             <button
               class={cx("tb icon", clearOpen() && "on")}
               data-testid="clear-menu"
-              title="Clear [C]"
+              data-tip="Clear [C]"
               aria-label="Clear"
               aria-keyshortcuts="C Shift+C"
               aria-haspopup="menu"
@@ -150,10 +150,10 @@ export function Toolbar(p: {
             </Show>
           </span>
           <span class="tb-sep" />
-          <button class="tb icon" data-testid="undo" title="Undo" aria-label="Undo" disabled={!p.canUndo} onClick={() => p.undo()}>
+          <button class="tb icon" data-testid="undo" data-tip="Undo" aria-label="Undo" disabled={!p.canUndo} onClick={() => p.undo()}>
             <Ico d={ICON_UNDO} />
           </button>
-          <button class="tb icon" data-testid="redo" title="Redo" aria-label="Redo" disabled={!p.canRedo} onClick={() => p.redo()}>
+          <button class="tb icon" data-testid="redo" data-tip="Redo" aria-label="Redo" disabled={!p.canRedo} onClick={() => p.redo()}>
             <Ico d={ICON_REDO} />
           </button>
         </Show>

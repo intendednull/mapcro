@@ -31,7 +31,7 @@ export function BuildOrder(p: { order: BuildView["order"]; t: number; art: Art; 
           return (
             <Hover tip={() => has(e.id) && <GameTip id={e.id} art={p.art} tips={tips()!} />}>
             <button type="button" class={cls()} data-testid="build-order-row" data-t={e.t} data-kind={e.kind} data-item-id={e.id}
-              aria-label={label(e)} title={has(e.id) ? undefined : name(e.id)} aria-disabled={p.onSeek ? undefined : "true"} onClick={() => p.onSeek?.(e.t)}>
+              aria-label={label(e)} data-tip={has(e.id) ? undefined : name(e.id)} aria-disabled={p.onSeek ? undefined : "true"} onClick={() => p.onSeek?.(e.t)}>
               <Show when={record(e.id)?.icon} fallback={<span class="tb-build-fallback">?</span>}>{src => <img src={src()} alt="" />}</Show>
               <span>{e.kind === "bought" ? "" : <small>{VERB[e.kind]} </small>}<i class="tb-order-name">{name(e.id)}</i></span>
               <b>{clockLabel(e.t)}</b>

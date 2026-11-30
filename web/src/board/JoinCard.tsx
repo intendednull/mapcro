@@ -34,7 +34,7 @@ export function JoinCard(p: { title: string; others: string[]; initial: Me | und
         <h2 id="join-h">{p.title || "Board"}</h2>
         <Show when={p.others.length > 0}>
           <div class="avatars join-here" data-testid="join-here">
-            <For each={p.others}>{(n) => <span class="av" title={n}>{(n.trim()[0] ?? "?").toUpperCase()}</span>}</For>
+            <For each={p.others}>{(n) => <span class="av" data-tip={n}>{(n.trim()[0] ?? "?").toUpperCase()}</span>}</For>
           </div>
         </Show>
         <label for="join-name">Name</label>
@@ -56,7 +56,7 @@ export function JoinCard(p: { title: string; others: string[]; initial: Me | und
                 class="sw-btn"
                 classList={{ on: color() === i() }}
                 style={{ "--c": c.hex }}
-                title={c.name}
+                data-tip={c.name}
                 aria-label={`Colour: ${c.name}`}
                 aria-pressed={color() === i()}
                 onClick={() => setColor(i())}

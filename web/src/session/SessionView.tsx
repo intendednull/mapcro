@@ -615,7 +615,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
     return (
       <Show when={on().length > 0}>
         <span class="game-people" data-testid="tab-people" data-count={on().length}>
-          <For each={on().slice(0, 3)}>{(x) => <span class="game-dot" style={{ background: colorOf(x.state!.color) }} title={x.state!.name || "Joining"} />}</For>
+          <For each={on().slice(0, 3)}>{(x) => <span class="game-dot" style={{ background: colorOf(x.state!.color) }} data-tip={x.state!.name || "Joining"} />}</For>
           <Show when={on().length > 3}>
             <span class="game-more">+{on().length - 3}</span>
           </Show>
@@ -684,7 +684,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
               tabIndex={0}
               aria-selected={t.id === active()}
               aria-label={`Game tab, ${t.name}`}
-              title={hover(t)}
+              data-tip={hover(t)}
               data-testid="game-tab"
               data-tab={t.id}
               data-board={t.board}
@@ -723,14 +723,14 @@ export function SessionView(p: { session: string; token: string; tab: string | u
               </span>
               {dots(t)}
               <Show when={unsent().has(t.board) && t.board !== openBoard()}>
-                <span class="game-unsent" role="img" data-testid="tab-unsent" title="Not sent" aria-label="Not sent" />
+                <span class="game-unsent" role="img" data-testid="tab-unsent" data-tip="Not sent" aria-label="Not sent" />
               </Show>
               <Show when={s.canEdit()}>
                 <button
                   class="game-x"
                   data-testid="tab-remove"
                   aria-label="Remove"
-                  title="Remove"
+                  data-tip="Remove"
                   onClick={(e) => {
                     e.stopPropagation();
                     remove(t);
@@ -852,7 +852,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
                     tabIndex={0}
                     aria-selected={t.id === active()}
                     aria-label={`Game tab, ${t.name}`}
-                    title={hover(t)}
+                    data-tip={hover(t)}
                     data-testid="games-pick"
                     onClick={() => renaming() !== t.id && pick(t.id)}
                     onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && pick(t.id)}
@@ -863,7 +863,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
                     </span>
                     {dots(t)}
                     <Show when={unsent().has(t.board) && t.board !== openBoard()}>
-                      <span class="game-unsent" role="img" data-testid="tab-unsent" title="Not sent" aria-label="Not sent" />
+                      <span class="game-unsent" role="img" data-testid="tab-unsent" data-tip="Not sent" aria-label="Not sent" />
                     </Show>
                   </div>
                   <Show when={s.canEdit()}>

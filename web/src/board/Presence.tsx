@@ -16,7 +16,7 @@ const nameOf = (p: PeerPresence) => p.state?.name || "Joining";
 
 export function Avatar(p: { name: string; color: number; sm?: boolean; title?: string }) {
   return (
-    <span class={cx("av", p.sm && "sm")} style={{ background: colorOf(p.color) }} title={p.title ?? p.name}>
+    <span class={cx("av", p.sm && "sm")} style={{ background: colorOf(p.color) }} data-tip={p.title ?? p.name}>
       {letter(p.name)}
     </span>
   );

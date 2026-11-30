@@ -14,7 +14,7 @@ export function Palette(p: { value: number; set: (i: number) => void; class?: st
       <button
         class={cx("tb icon swatch", open() && "on")}
         data-testid="palette"
-        title={`Colour: ${name()}`}
+        data-tip={`Colour: ${name()}`}
         aria-label={`Colour: ${name()}`}
         aria-expanded={open()}
         onClick={() => setOpen(!open())}
@@ -28,7 +28,7 @@ export function Palette(p: { value: number; set: (i: number) => void; class?: st
               <button
                 class={cx("sw-btn", p.value === i() && "on")}
                 style={{ "--c": c.hex }}
-                title={c.name}
+                data-tip={c.name}
                 role="radio"
                 aria-checked={p.value === i()}
                 aria-label={`Colour: ${c.name}`}

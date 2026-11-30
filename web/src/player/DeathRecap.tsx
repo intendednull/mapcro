@@ -22,7 +22,7 @@ export function DeathRecap(p: { recap: Recap; timeline: Timeline; art: Art; onSe
         <button class="btn small" onClick={() => p.onSeek(start() / 10)}>Watch lead-up</button></div>
       <Show when={p.recap.damage.length} fallback={<p>No damage recorded.</p>}>
         <div class="recap-damage"><For each={p.recap.damage}>{([src, id, damage]) =>
-          <div class="recap-hit" data-testid="recap-hit" data-src={src} title={has(id) ? undefined : [source(src), ability(src, id)].filter(Boolean).join(" · ")}>
+          <div class="recap-hit" data-testid="recap-hit" data-src={src} data-tip={has(id) ? undefined : [source(src), ability(src, id)].filter(Boolean).join(" · ")}>
             <Show when={record(id)?.icon}>{icon => <Hover tip={() => has(id) && <GameTip id={id} art={p.art} tips={tips()!} />}><img src={icon()} alt="" data-testid="recap-icon" /></Hover>}</Show>
             <span>{source(src)}<Show when={ability(src, id)}>{a => <small>{a()}</small>}</Show></span>
             <b>{damage.toLocaleString()}</b>

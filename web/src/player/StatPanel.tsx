@@ -61,7 +61,7 @@ export function StatPanel(p: {
             {(l) => (
               <div class={cx("sp-stat", l.value === 0 && "zero")} data-testid={`sp-${l.key}`}>
                 <b class={cx(l.value != null && l.calc && "calc")}>{value(l)}<Show when={l.value != null && l.unit}><small>{l.unit}</small></Show></b>
-                <span title={l.value == null ? "Not recorded" : undefined}>{l.label}</span>
+                <span data-tip={l.value == null ? "Not recorded" : undefined}>{l.label}</span>
               </div>
             )}
           </For>

@@ -6,7 +6,7 @@ import type { DesktopLinks } from "./desktop";
 
 export function AppDownload(p: { links: DesktopLinks; where: string; class?: string }) {
   return (
-    <a class={p.class} href={p.links.href} download="" data-os={p.links.os} data-testid={`app-get-${p.where}`} title={p.links.title}>
+    <a class={p.class} href={p.links.href} download="" data-os={p.links.os} data-testid={`app-get-${p.where}`} data-tip={p.links.title}>
       {p.links.label}
     </a>
   );
