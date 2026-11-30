@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { FALLBACK } from "../src/map/fallback-data";
 import { ENEMY, LANE_TINT, OFFWHITE, TEAM_TINT, campTier, laneStroke, lanesFrom, markersFrom, modelFromFallback, washFor, type PackEntity } from "../src/map/model";
 import { artCss, artFromManifest, fallbackArt } from "../src/map/pack";
-import { clampToMap, mapToWorld, viewToWorld, worldToMap, worldToView } from "../src/map/transform";
+import { clampToStencil, frameToView, inStencil, viewToFrame } from "../src/map/stencil";
+import { clampToDisc, clampToMap, mapToWorld, viewToWorld, worldToMap, worldToView } from "../src/map/transform";
 
 const near = (a: { x: number; y: number }, b: { x: number; y: number }, eps = 0.01) => {
   expect(a.x).toBeCloseTo(b.x, -Math.log10(eps));
@@ -55,6 +56,61 @@ describe("world → map transform (README: mx = (x + 10752) / 21504 × 1000, my 
 
   it("clamps drags to the map square", () => {
     expect(clampToMap({ x: 20000, y: -20000 })).toEqual({ x: 10752, y: -10752 });
+  });
+
+  it("clamps hero drags to the full stencil: main disc, top/bottom bumps, and nearest boundary projections (TD-31)", () => {
+    const inS = (w: { x: number; y: number }) => inStencil(viewToFrame(worldToMap(w)));
+
+    // 1. Interior points inside the main disc stay unchanged.
+    for (const p of [{ x: 0, y: 0 }, { x: 1200, y: -3400 }, { x: -7500, y: 2100 }]) {
+      expect(clampToDisc(p)).toEqual(p);
+      expect(inS(clampToDisc(p))).toBe(true);
+    }
+
+    // 2. Main-disc boundary: points just inside stay put; points just outside project onto the 44.83-radius arc.
+    const eastInside = mapToWorld(frameToView({ x: 49.83 + 44.7, y: 49.94 }));
+    expect(inS(eastInside)).toBe(true);
+    expect(clampToDisc(eastInside)).toEqual(eastInside);
+
+    const eastOutside = { x: 14000, y: -14 };
+    const eastClamped = clampToDisc(eastOutside);
+    expect(inS(eastClamped)).toBe(true);
+    const eastFrame = viewToFrame(worldToMap(eastClamped));
+    expect(Math.hypot(eastFrame.x - 49.83, eastFrame.y - 49.94)).toBeCloseTo(44.83, 1);
+
+    // 3. Top and bottom bump interiors (beyond the old radius-43 disc and even past the 10752 map square!) stay unchanged.
+    const topBumpInterior = { x: 1320, y: 11800 }; // frame ≈ (55.52, 0.62), inside top bump (55.34, 11.59, r=11.63)
+    const bottomBumpInterior = { x: -1356, y: -11800 }; // frame ≈ (44.32, 99.38), inside bottom bump (44.32, 88.29, r=11.63)
+    expect(inS(topBumpInterior)).toBe(true);
+    expect(inS(bottomBumpInterior)).toBe(true);
+    expect(clampToDisc(topBumpInterior)).toEqual(topBumpInterior);
+    expect(clampToDisc(bottomBumpInterior)).toEqual(bottomBumpInterior);
+
+    // 4. Outside projections onto top bump, bottom bump, and concave pocket beside a bump.
+    const aboveTopBump = clampToDisc({ x: 1320, y: 15000 });
+    expect(inS(aboveTopBump)).toBe(true);
+    expect(aboveTopBump.y).toBeGreaterThan(11900);
+    const topFrame = viewToFrame(worldToMap(aboveTopBump));
+    expect(Math.hypot(topFrame.x - 55.34, topFrame.y - 11.59)).toBeCloseTo(11.63, 1);
+
+    const belowBottomBump = clampToDisc({ x: -1356, y: -15000 });
+    expect(inS(belowBottomBump)).toBe(true);
+    expect(belowBottomBump.y).toBeLessThan(-11850);
+    const botFrame = viewToFrame(worldToMap(belowBottomBump));
+    expect(Math.hypot(botFrame.x - 44.32, botFrame.y - 88.29)).toBeCloseTo(11.63, 1);
+
+    // Pocket just left of the top bump (`frame (42, 4)` is outside both the main disc and the top bump).
+    const pocketOutside = mapToWorld(frameToView({ x: 42, y: 4 }));
+    expect(inS(pocketOutside)).toBe(false);
+    const pocketClamped = clampToDisc(pocketOutside);
+    expect(inS(pocketClamped)).toBe(true);
+    // Idempotent once clamped.
+    expect(clampToDisc(pocketClamped)).toEqual(pocketClamped);
+
+    // Pure frame-unit clamp hits exact Euclidean nearest boundary point.
+    const fOut = clampToStencil({ x: 55.34, y: -5 });
+    expect(fOut.x).toBeCloseTo(55.34, 5);
+    expect(fOut.y).toBeCloseTo(11.59 - 11.63, 5);
   });
 });
 

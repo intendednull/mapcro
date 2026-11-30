@@ -1477,7 +1477,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   const mq = window.matchMedia("(max-width: 700px), (pointer: coarse) and (max-width: 1400px)");
   const [phoneEdit, setPhoneEdit] = createSignal(false);
   /** The phone's one open sheet besides a build (a build is the host's, and follows). */
-  const [phoneSheet, setPhoneSheet] = createSignal<"events" | "layers" | "more">();
+  const [phoneSheet, setPhoneSheet] = createSignal<"events" | "layers" | "notes" | "more">();
   // Landscape docks a panel beside the map: Events, unless a build or another sheet is open.
   const wide = window.matchMedia("(orientation: landscape)");
   const [landscape, setLandscape] = createSignal(wide.matches);
@@ -1486,7 +1486,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   onCleanup(() => wide.removeEventListener("change", onWide));
   const docked = () => inPlayer() && !phoneSheet() && landscape() && !player.openBuild() && !player.allBuilds() && !player.tabHeld();
   const sheet = () => phoneSheet() ?? (docked() ? "events" : undefined);
-  const openSheet = (k: "events" | "layers" | "more") => {
+  const openSheet = (k: "events" | "layers" | "notes" | "more") => {
     inSession?.closeGames();
     setSceneDrawer(false);
     if (phoneSheet() === k) return setPhoneSheet(undefined);
@@ -1787,6 +1787,26 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     setNoteDraft(undefined);
   };
   const calloutList = createMemo(() => calloutOrder(state.rowsIn<Callout>("Callout", scene()?.id)));
+  const sceneNoteText = (sid: RecordId | undefined) => {
+    const n = state.inScene("Note", sid)[0];
+    return n && "Note" in n[1] ? n[1].Note.text : "";
+  };
+  const sceneCallouts = (sid: RecordId | undefined) => calloutOrder(state.rowsIn<Callout>("Callout", sid));
+  const sceneHasNotes = (sid: RecordId | undefined) => sceneCallouts(sid).length > 0 || sceneNoteText(sid).trim().length > 0;
+  /** Target scene for Phone Player's Notes sheet (`TD-71`): the selected scene, or the first scene
+   * carrying callouts or a note when none was chosen yet. */
+  const notesScene = createMemo(() => {
+    const cur = scene();
+    if (sceneId() !== undefined || sceneHasNotes(cur?.id)) return cur;
+    return state.scenes().find((s) => sceneHasNotes(s.id)) ?? cur;
+  });
+  const notesCallouts = createMemo(() => sceneCallouts(notesScene()?.id));
+  const notesText = createMemo(() => sceneNoteText(notesScene()?.id));
+  const liveCalloutList = createMemo(() => {
+    const lid = liveScene();
+    return lid ? sceneCallouts(lid) : [];
+  });
+  const notesBadgeCount = createMemo(() => liveCalloutList().length + notesCallouts().length + (notesText().trim() ? 1 : 0));
 
   const [sceneDrawer, setSceneDrawer] = createSignal(false);
   createEffect(on(sceneDrawer, (d) => {
@@ -1923,6 +1943,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     onCleanup(() => {
       if (isDocked || modalOpen() || dialog() || heroPick() || sceneDrawer() || phoneSheet() || player.openBuild() || player.allBuilds() || player.tabHeld()) return;
       if (opener?.isConnected) opener.focus();
+      else phoneEl?.querySelector<HTMLElement>("[data-testid=phone-more]")?.focus();
     });
     return (
       <section
@@ -1975,6 +1996,101 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       <Show when={phoneSheet() === "layers"}>
         <PhoneSheet title="Map layers" testid="phone-layers-sheet">{mapControls()}</PhoneSheet>
       </Show>
+      <Show when={phoneSheet() === "notes"}>
+        <PhoneSheet title="Notes" testid="phone-notes-sheet">
+          <div class="p-notes">
+            <Show when={notesScene()}>
+              {(sc) => {
+                const idx = () => Math.max(0, state.scenes().findIndex((x) => x.id === sc().id));
+                const chip = () => sceneChip(sc().id);
+                return (
+                  <div class="p-notes-bar">
+                    <Show
+                      when={state.scenes().length > 1}
+                      fallback={
+                        <span class="p-notes-scene-label" data-testid="phone-notes-scene-label">
+                          {sc().scene.clock != null ? `${formatClock(sc().scene.clock)} · ` : ""}
+                          {sceneName(sc().scene.name, idx())}
+                        </span>
+                      }
+                    >
+                      <select
+                        class="input p-notes-scene"
+                        data-testid="phone-notes-scene"
+                        aria-label="Scene"
+                        value={sc().id}
+                        onChange={(e) => {
+                          setSceneId(e.currentTarget.value);
+                          e.currentTarget.blur();
+                        }}
+                      >
+                        <For each={state.scenes()}>
+                          {(s, i) => (
+                            <option value={s.id}>
+                              {s.scene.clock != null ? `${formatClock(s.scene.clock)} · ` : ""}
+                              {sceneName(s.scene.name, i())}
+                            </option>
+                          )}
+                        </For>
+                      </select>
+                    </Show>
+                    <Show when={chip()}>
+                      {(c) => (
+                        <button
+                          type="button"
+                          class="btn ghost p-notes-jump"
+                          data-testid="phone-notes-jump"
+                          aria-label={`Jump, ${formatClock(sc().scene.source!.t)}`}
+                          onClick={() => c().go()}
+                        >
+                          {c().label}
+                        </button>
+                      )}
+                    </Show>
+                  </div>
+                );
+              }}
+            </Show>
+            <Show when={liveCalloutList().length > 0}>
+              <div class="p-notes-group">
+                <h3 class="p-notes-head">Replay</h3>
+                <ol class="p-callouts p-notes-callouts" data-testid="live-callout-list">
+                  <For each={liveCalloutList()}>
+                    {(c, i) => (
+                      <li style={c.r.color != null ? { "--comment": colorOf(c.r.color), "--comment-ink": inkOn(colorOf(c.r.color)) } : {}}>
+                        <b>{i() + 1}</b>
+                        <span>{c.r.text}</span>
+                      </li>
+                    )}
+                  </For>
+                </ol>
+              </div>
+            </Show>
+            <Show when={notesCallouts().length > 0}>
+              <ol class="p-callouts p-notes-callouts" data-testid="callout-list">
+                <For each={notesCallouts()}>
+                  {(c, i) => (
+                    <li style={c.r.color != null ? { "--comment": colorOf(c.r.color), "--comment-ink": inkOn(colorOf(c.r.color)) } : {}}>
+                      <b>{i() + 1}</b>
+                      <span>{c.r.text}</span>
+                    </li>
+                  )}
+                </For>
+              </ol>
+            </Show>
+            <Show when={notesText().trim().length > 0}>
+              <p class="p-note p-notes-text" data-testid="scene-note">
+                {notesText()}
+              </p>
+            </Show>
+            <Show when={liveCalloutList().length === 0 && notesCallouts().length === 0 && notesText().trim().length === 0}>
+              <p class="p-notes-empty muted" data-testid="phone-notes-empty">
+                No notes
+              </p>
+            </Show>
+          </div>
+        </PhoneSheet>
+      </Show>
       <Show when={phoneSheet() === "more"}>
         <PhoneSheet title="More" testid="phone-more-sheet">
           <div class="p-more">
@@ -2000,6 +2116,12 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
             }}>Match</button>
             <Show when={inPlayer()}>
               <button class="btn ghost" data-testid="scene-drawer" onClick={() => { setPhoneSheet(undefined); setSceneDrawer(true); }}>Scenes</button>
+              <button class="btn ghost p-more-notes" data-testid="phone-notes" onClick={() => setPhoneSheet("notes")}>
+                <span>Notes</span>
+                <Show when={notesBadgeCount() > 0}>
+                  <span class="p-more-count" data-testid="phone-notes-count">{notesBadgeCount()}</span>
+                </Show>
+              </button>
               <button class="btn ghost" data-testid="phone-laser" onClick={() => { setPhoneSheet(undefined); setTool("laser"); }}>Laser</button>
               <Show when={state.canEdit()}>
                 <button class="btn ghost" data-testid="phone-edit" aria-pressed={phoneEdit()} onClick={() => { setPhoneSheet(undefined); setPhoneEdit(true); }}>Edit</button>
@@ -2405,6 +2527,9 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
                   placingDoor={placingDoor}
                 />
               </Show>
+              <Show when={inPlayer() || mapState().has("rifts")}>
+                <RiftRings art={p.art} vp={viewpoint()} frame={tokenFrame} mk={Math.min(1, view().w / 1000)} />
+              </Show>
               <Layers
                 state={state}
                 editing={!phone || phoneEdit()}
@@ -2467,9 +2592,6 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
                 onPan={handlePan}
                 onZoom={handleZoom}
               />
-              <Show when={inPlayer() || mapState().has("rifts")}>
-                <RiftRings art={p.art} vp={viewpoint()} frame={tokenFrame} mk={Math.min(1, view().w / 1000)} />
-              </Show>
               <Show when={inPlayer() || mapState().has("urn")}>
                 <UrnMark art={p.art} vp={viewpoint()} frame={tokenFrame} k={Math.min(1, view().w / 1000) * (phone ? 1.4 : 1)} mk={Math.min(1, view().w / 1000)} />
               </Show>
@@ -2748,8 +2870,9 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
               myRole={state.role()}
               myPeer={state.myPeer()}
               peers={people()}
-              following={followingHere()}
+              following={followingHere() ?? (following() !== undefined && across?.holds() ? FAR_PEER : undefined)}
               followingName={followed()?.state?.name}
+              noAccess={noAccess()}
               followersOf={followersOf}
               sceneLabel={sceneLabel}
               follow={follow}
@@ -2764,6 +2887,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
               <SessionPeople
                 list={across!.elsewhere()}
                 followingSeat={following() !== undefined ? across!.seat() : undefined}
+                noAccess={noAccess()}
                 follow={(x) => follow(x.peer, x.state?.seat ?? undefined, x)}
                 stop={() => stopFollowing()}
               />

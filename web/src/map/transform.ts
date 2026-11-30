@@ -7,6 +7,7 @@
 //   upright.
 
 import type { WorldPos } from "../gen/WorldPos";
+import { clampToStencil, frameToView, inStencil, viewToFrame } from "./stencil";
 
 export interface Pt {
   x: number;
@@ -93,17 +94,17 @@ export function clampShift(points: WorldPos[], d: { x: number; y: number }, t: T
 }
 
 /**
- * Keep a dragged hero on the map's disc: the stencil (map/stencil.ts) clips heroes to it, so one
- * dragged past it would be gone, and out of reach. Its disc is 44.83 of the map square's 45 (frame
- * units); this one, 43, keeps the token's centre a token's radius inside it.
+ * Keep a dragged hero on the map's stencil (`map/stencil.ts` — main disc plus top/bottom bumps):
+ * interior points stay unchanged (rounded to integer world units), while outside points project to
+ * the nearest boundary point on the stencil so heroes reach both base bumps cleanly (`TD-31`).
  */
 export function clampToDisc(w: WorldPos, t: Transform = DEFAULT_TRANSFORM): WorldPos {
-  const r = (t.r * 43) / 45 - 1; // a unit in, so rounding never lands past it
-  const dx = w.x - t.cx;
-  const dy = w.y - t.cy;
-  const d = Math.hypot(dx, dy);
-  if (d <= r) return clampToMap(w, t);
-  return { x: Math.round(t.cx + (dx * r) / d), y: Math.round(t.cy + (dy * r) / d) };
+  const rounded = { x: Math.round(w.x), y: Math.round(w.y) };
+  const f = viewToFrame(worldToMap(rounded, t));
+  if (inStencil(f)) return rounded;
+  const inset = (45 * Math.SQRT1_2) / t.r + 1e-6;
+  const clamped = clampToStencil(f, inset);
+  return mapToWorld(frameToView(clamped), t);
 }
 
 /** Keep a dragged position on the map square (the schema allows a little more, ±16384). */

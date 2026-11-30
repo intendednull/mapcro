@@ -29,14 +29,15 @@ describe("the stencil", () => {
     expect(inStencil(viewToFrame({ x: 990, y: 990 }))).toBe(false);
   });
 
-  it("a dragged hero stays on the disc, so it stays seen and in reach", () => {
-    // Past a corner of the map square: pulled back along its way out, to 43/45 of the half-side.
+  it("a dragged hero stays on the stencil (main disc and bumps), so it stays seen and in reach", () => {
+    // Past a corner of the map square: pulled back to the main stencil disc's boundary.
     const c = clampToDisc({ x: 20000, y: -20000 });
-    expect(Math.hypot(c.x, c.y)).toBeCloseTo((10752 * 43) / 45, -1);
-    expect(c.x).toBe(-c.y);
+    expect(Math.hypot(c.x, c.y)).toBeCloseTo((10752 * 44.83) / 45, -2);
     expect(inStencil(viewToFrame(worldToView(c, "amber")))).toBe(true);
-    // Inside, nothing moves.
+    // Inside the main disc or inside either base bump, nothing moves.
     expect(clampToDisc({ x: 1200, y: -3400 })).toEqual({ x: 1200, y: -3400 });
+    expect(clampToDisc({ x: 1280, y: 11800 })).toEqual({ x: 1280, y: 11800 });
+    expect(clampToDisc({ x: -1356, y: -11800 })).toEqual({ x: -1356, y: -11800 });
   });
 
   it("a fresh board's heroes stand inside the stencil, token and all", () => {

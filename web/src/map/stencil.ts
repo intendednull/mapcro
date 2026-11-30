@@ -34,3 +34,32 @@ export function inStencil(pt: { x: number; y: number }): boolean {
 
 /** View units (0..1000 over the map square) → frame units. */
 export const viewToFrame = (v: { x: number; y: number }) => ({ x: 5 + v.x * 0.09, y: 5 + v.y * 0.09 });
+
+/** Frame units → view/map units (0..1000 over the map square), inverse of `viewToFrame`. */
+export const frameToView = (f: { x: number; y: number }) => ({ x: (f.x - 5) / 0.09, y: (f.y - 5) / 0.09 });
+
+/**
+ * Clamp a point (frame units) to the stencil (`TD-31`): interior points return as-is, and outside
+ * points project to the nearest boundary point across the main disc and the two base bumps (with
+ * optional `inset` so integer world-unit rounding never lands outside).
+ */
+export function clampToStencil(pt: { x: number; y: number }, inset = 0): { x: number; y: number } {
+  if (inset <= 0 && inStencil(pt)) return { x: pt.x, y: pt.y };
+  if (inset > 0 && DISCS.some((d) => Math.hypot(pt.x - d.x, pt.y - d.y) <= Math.max(0, d.r - inset))) {
+    return { x: pt.x, y: pt.y };
+  }
+  let best = { x: pt.x, y: pt.y };
+  let bestDist = Infinity;
+  for (const d of DISCS) {
+    const dx = pt.x - d.x;
+    const dy = pt.y - d.y;
+    const len = Math.hypot(dx, dy);
+    const r = Math.max(0, d.r - inset);
+    const dist = len - r;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = len > 0 ? { x: d.x + (dx * r) / len, y: d.y + (dy * r) / len } : { x: d.x + r, y: d.y };
+    }
+  }
+  return best;
+}
