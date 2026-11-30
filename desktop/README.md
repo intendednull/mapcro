@@ -114,7 +114,7 @@ unhandled new-window request. The opener stays the app's: no opener command is g
 page.
 
 **A debug build only** takes `MAPCRO_URL` (for example `http://127.0.0.1:5173/`, `just dev`) and
-grants the same eight commands to that origin at run time (`dev_capability`). A release build
+grants the same ten commands to that origin at run time (`dev_capability`). A release build
 ignores the variable, as it does `MAPCRO_UPDATE_FEED` (the update feed's URL instead of the
 configured one: the smoke test's local `latest.json`).
 

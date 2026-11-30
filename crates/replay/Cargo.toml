@@ -12,7 +12,7 @@ description = "mapcro replay worker: parses a Deadlock .dem in a sandbox into a 
 [features]
 default = ["worker"]
 parse = ["dep:boon-deadlock", "dep:boon-proto", "dep:prost", "dep:snap"]
-# boon's memory-mapped `Parser::from_file`: the preview's fallback, `parse::header`, the probes.
+# boon's memory-mapped `Parser::from_file`: `parse::observe_mapped` and the research probes.
 mmap = ["parse", "boon-deadlock/mmap"]
 worker = ["parse", "mmap", "dep:bzip2", "dep:zstd", "dep:libc"]
 

@@ -118,7 +118,11 @@ pub fn parse_cancellable(
         run_child(exe, demo, &out, id, timeout, cancel).and_then(|()| read_timeline(&out, id));
     let _ = std::fs::remove_file(&out);
     let _ = std::fs::remove_file(out.with_extension("dem"));
-    result.and_then(|json| gzip(&json))
+    let gz = result.and_then(|json| gzip(&json))?;
+    if cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Err(CANCELLED);
+    }
+    Ok(gz)
 }
 
 fn run_child(
@@ -277,6 +281,16 @@ mod tests {
             )
             .expect("script");
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+            // A parallel test's fork can still hold the script's write fd for a moment, and exec
+            // then fails with "Text file busy" (ETXTBSY); wait until it runs (it exits 9 here).
+            for _ in 0..200 {
+                match Command::new(&p).arg("probe").status() {
+                    Err(e) if e.raw_os_error() == Some(26) => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => break,
+                }
+            }
             p
         }
         fn demo(dir: &Path) -> std::path::PathBuf {
@@ -379,6 +393,65 @@ mod tests {
             assert!(
                 !marker.exists(),
                 "pre-cancelled handle must not spawn child"
+            );
+        }
+
+        #[test]
+        fn a_late_cancel_after_the_child_exits_still_returns_cancelled() {
+            use std::sync::Arc;
+            let t = tempfile::tempdir().expect("tempdir");
+            let demo_path = demo(t.path());
+            let scratch = t.path().join("s");
+            let valid_tl = r#"{"match_id":5,"start_time":0,"duration_s":0,"source":"replay","tier":"replay","build":6839,"players":[],"objectives":[],"mid_boss":[],"reanchored":0,"rifts":[],"powerups":[]}"#;
+
+            let run_with_fifo = |late_cancel: bool| {
+                let notice = t.path().join(format!("fifo-{late_cancel}"));
+                let tmp = t.path().join(format!("fifo-{late_cancel}.tmp"));
+                let exe = child(
+                    t.path(),
+                    &format!(
+                        "rm -f \"$3\" && mkfifo \"$3\" && printf '%s' \"$3\" > '{}' && mv '{}' '{}' && exit 0",
+                        tmp.display(),
+                        tmp.display(),
+                        notice.display(),
+                    ),
+                );
+                let cancel = Arc::new(CancelHandle::new());
+                let writer_cancel = Arc::clone(&cancel);
+                let writer = std::thread::spawn(move || {
+                    while !notice.exists() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    let fifo = std::fs::read_to_string(&notice).expect("fifo path");
+                    // `open(O_WRONLY)` blocks until `read_timeline` opens `out` (`O_RDONLY`),
+                    // guaranteeing `run_child` has already exited 0 with `is_cancelled() == false`.
+                    let mut f = std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(fifo)
+                        .expect("open fifo");
+                    if late_cancel {
+                        writer_cancel.cancel();
+                    }
+                    f.write_all(valid_tl.as_bytes()).expect("write timeline");
+                });
+                let res = parse_cancellable(&exe, &demo_path, 5, &scratch, TIMEOUT, Some(&cancel));
+                writer.join().expect("writer");
+                res
+            };
+
+            assert!(
+                run_with_fifo(false).is_ok(),
+                "uncancelled FIFO timeline succeeds"
+            );
+            assert_eq!(
+                run_with_fifo(true),
+                Err(CANCELLED),
+                "late cancel during read_timeline/gzip must return CANCELLED"
+            );
+            assert_eq!(
+                std::fs::read_dir(&scratch).expect("scratch").count(),
+                0,
+                "scratch directory cleaned up after late cancel"
             );
         }
     }

@@ -156,17 +156,26 @@ pub fn header(b: &[u8]) -> Option<Header> {
 /// with ticks that never go back? A walk from a real command boundary does; from a byte that only
 /// looks like a header, it almost never does.
 pub fn walks_onto(b: &[u8], from: usize, target: usize) -> bool {
+    if target > b.len() {
+        return false;
+    }
     let mut at = from;
     let mut last = i32::MIN;
     while at < target {
-        let Some(h) = header(&b[at..]) else {
+        let Some(h) = b.get(at..).and_then(header) else {
             return false;
         };
         if h.tick < last && h.tick >= 0 {
             return false;
         }
         last = last.max(h.tick);
-        at += h.len + h.size as usize;
+        let Some(next) = at
+            .checked_add(h.len)
+            .and_then(|v| v.checked_add(h.size as usize))
+        else {
+            return false;
+        };
+        at = next;
     }
     at == target
 }
@@ -180,24 +189,30 @@ pub fn last_full_packet(
     target: usize,
     body_ok: impl Fn(&[u8]) -> bool,
 ) -> Option<(usize, i32)> {
+    if floor >= target || target > b.len() {
+        return None;
+    }
     let byte = (cmd::FULL_PACKET | cmd::COMPRESSED) as u8;
     (floor..target)
         .rev()
         .filter(|&p| b[p] == byte)
         .find_map(|p| {
-            let h = header(&b[p..])?;
-            let end = p + h.len + h.size as usize;
+            let h = header(b.get(p..)?)?;
+            let body_start = p.checked_add(h.len)?;
+            let end = body_start.checked_add(h.size as usize)?;
             (h.cmd == cmd::FULL_PACKET
                 && h.tick >= 0
                 && end <= target
                 && walks_onto(b, p, target)
-                && body_ok(&b[p + h.len..end]))
+                && body_ok(b.get(body_start..end)?))
             .then_some((p, h.tick))
         })
 }
 
 #[cfg(feature = "parse")]
 pub use reader::{Failure, Read, read, read_counted, read_reader, read_reader_counted};
+#[cfg(feature = "parse")]
+pub(crate) use reader::{MAX_HEADER_BYTES, decompress_capped};
 
 #[cfg(feature = "parse")]
 mod reader {
@@ -308,29 +323,58 @@ mod reader {
     }
 
     fn decode_header(signon: &[u8]) -> Result<CDemoFileHeader, Failure> {
-        let h = header(&signon[16..])
+        let h = signon
+            .get(16..)
+            .and_then(header)
             .filter(|h| h.cmd == cmd::FILE_HEADER)
             .ok_or(reason::NOT_A_REPLAY)?;
-        let body = signon
-            .get(16 + h.len..16 + h.len + h.size as usize)
+        let start = 16usize.checked_add(h.len).ok_or(reason::NOT_A_REPLAY)?;
+        let end = start
+            .checked_add(h.size as usize)
             .ok_or(reason::NOT_A_REPLAY)?;
-        CDemoFileHeader::decode(&body_of(h, body).ok_or(reason::NOT_A_REPLAY)?[..])
-            .map_err(|_| reason::NOT_A_REPLAY)
+        let body = signon.get(start..end).ok_or(reason::NOT_A_REPLAY)?;
+        CDemoFileHeader::decode(
+            &body_of(h, body, MAX_HEADER_BYTES).ok_or(reason::NOT_A_REPLAY)?[..],
+        )
+        .map_err(|_| reason::NOT_A_REPLAY)
     }
 
-    fn body_of(h: Header, raw: &[u8]) -> Option<Vec<u8>> {
+    /// Maximum decompressed size of `CDemoFileHeader` or `CDemoFileInfo`.
+    pub(crate) const MAX_HEADER_BYTES: usize = 1 << 20;
+    /// Maximum decompressed size of `CDemoFullPacket`.
+    const MAX_FULL_PACKET_BYTES: usize = 64 << 20;
+
+    /// Snappy-decompress `raw` only when its declared uncompressed length is within `max` and
+    /// fallible allocation succeeds.
+    pub(crate) fn decompress_capped(raw: &[u8], max: usize) -> Option<Vec<u8>> {
+        let len = snap::raw::decompress_len(raw).ok()?;
+        if len > max {
+            return None;
+        }
+        let mut out = Vec::new();
+        out.try_reserve_exact(len).ok()?;
+        out.resize(len, 0);
+        let written = snap::raw::Decoder::new().decompress(raw, &mut out).ok()?;
+        out.truncate(written);
+        Some(out)
+    }
+
+    fn body_of(h: Header, raw: &[u8], max: usize) -> Option<Vec<u8>> {
         if h.compressed {
-            snap::raw::Decoder::new().decompress_vec(raw).ok()
+            decompress_capped(raw, max)
+        } else if raw.len() <= max {
+            let mut out = Vec::new();
+            out.try_reserve_exact(raw.len()).ok()?;
+            out.extend_from_slice(raw);
+            Some(out)
         } else {
-            Some(raw.to_vec())
+            None
         }
     }
 
-    /// A full packet's body: it decompresses and decodes, with a string table and a packet.
-    fn full_packet_ok(raw: &[u8]) -> bool {
-        snap::raw::Decoder::new()
-            .decompress_vec(raw)
-            .ok()
+    /// A full packet's body: it decompresses within the cap and decodes, with a string table and a packet.
+    pub(super) fn full_packet_ok(raw: &[u8]) -> bool {
+        decompress_capped(raw, MAX_FULL_PACKET_BYTES)
             .and_then(|b| CDemoFullPacket::decode(&b[..]).ok())
             .is_some_and(|f| f.string_table.is_some() && f.packet.is_some())
     }
@@ -399,11 +443,12 @@ mod reader {
             let h = header(&b)
                 .filter(|h| h.cmd == cmd::FILE_INFO)
                 .ok_or(reason::CORRUPT)?;
-            let body = b
-                .get(h.len..h.len + h.size as usize)
-                .ok_or(reason::CORRUPT)?;
-            let info = CDemoFileInfo::decode(&body_of(h, body).ok_or(reason::CORRUPT)?[..])
-                .map_err(|_| reason::CORRUPT)?;
+            let end = h.len.checked_add(h.size as usize).ok_or(reason::CORRUPT)?;
+            let body = b.get(h.len..end).ok_or(reason::CORRUPT)?;
+            let info = CDemoFileInfo::decode(
+                &body_of(h, body, MAX_HEADER_BYTES).ok_or(reason::CORRUPT)?[..],
+            )
+            .map_err(|_| reason::CORRUPT)?;
             info.playback_ticks
                 .filter(|t| *t > 0)
                 .ok_or(reason::CORRUPT)
@@ -412,13 +457,15 @@ mod reader {
         /// The file from its start through `DEM_SyncTick`: header, signon packets, send tables,
         /// class info, string tables.
         fn signon(&mut self) -> Result<Vec<u8>, Failure> {
+            let info_end = usize::try_from(self.info_at).unwrap_or(usize::MAX);
             let mut b = vec![0u8; 16];
             b.copy_from_slice(&self.read_at(0, 16)?);
             self.read.bytes -= 16;
             let mut at = 16usize;
             loop {
-                if b.len() < at + 16 && b.len() < self.info_at as usize {
-                    let more = (256 << 10).min((self.info_at as usize).saturating_sub(b.len()));
+                let need_header = at.checked_add(16).ok_or(reason::NOT_A_REPLAY)?;
+                if b.len() < need_header && b.len() < info_end {
+                    let more = (256 << 10).min(info_end.saturating_sub(b.len()));
                     if more == 0 || b.len() > MAX_SIGNON {
                         return Err(reason::NOT_A_REPLAY);
                     }
@@ -430,17 +477,20 @@ mod reader {
                     return Err(reason::NOT_A_REPLAY);
                 }
                 let h = header(&b[at..]).ok_or(reason::NOT_A_REPLAY)?;
-                let end = at + h.len + h.size as usize;
-                if h.cmd == cmd::SYNC_TICK {
-                    b.truncate(end);
-                    return Ok(b);
-                }
+                let end = at
+                    .checked_add(h.len)
+                    .and_then(|v| v.checked_add(h.size as usize))
+                    .ok_or(reason::NOT_A_REPLAY)?;
                 if h.cmd == cmd::STOP || end > MAX_SIGNON {
                     return Err(reason::NOT_A_REPLAY);
                 }
                 if b.len() < end {
                     let next = self.read_at(b.len() as u64, end - b.len())?;
                     b.extend_from_slice(&next);
+                }
+                if h.cmd == cmd::SYNC_TICK {
+                    b.truncate(end);
+                    return Ok(b);
                 }
                 at = end;
             }
@@ -491,7 +541,10 @@ mod reader {
                 return Ok(at_last.end);
             }
             // The win was before it: play forward from the full packet before the win.
-            let won = at_last.update_tick - server_start;
+            let won = at_last
+                .update_tick
+                .checked_sub(server_start)
+                .ok_or(reason::PARSE_FAILED)?;
             if won <= 0 || won > last_tick || won > ticks {
                 return Err(reason::PARSE_FAILED);
             }
@@ -504,7 +557,7 @@ mod reader {
                 before = p;
             };
             let segment = splice(signon, self.tail_slice(from, last)?);
-            let to_win = decode(segment, won + 1, server_start, true)?;
+            let to_win = decode(segment, won.saturating_add(1), server_start, true)?;
             if to_win.end.winner <= 0 {
                 return Err(reason::PARSE_FAILED);
             }
@@ -667,7 +720,7 @@ mod reader {
                     let start = f64::from(e.get_f32(keys.game_start_time));
                     // As the timeline counts it: whole seconds before this tick, from the horn.
                     let now = crate::parse::server_clock(
-                        i64::from(ctx.tick() + server_start),
+                        i64::from(ctx.tick()) + i64::from(server_start),
                         pause,
                         interval,
                     ) - interval;
@@ -910,6 +963,29 @@ mod tests {
         command(7, 4, &[0], &mut b);
         let end = command(cmd::STOP, 11, &[], &mut b);
         assert!(!walks_onto(&b, a, end));
+    }
+
+    #[test]
+    fn crafted_oversize_varints_do_not_overflow_in_walks_or_scans() {
+        for bad_size in [u32::MAX, u32::MAX - 7] {
+            // Prefix with 4 bytes so `from + h.len` is 11 (`4 + 7`), which would wrap past 0 on
+            // 32-bit `usize` (`wasm32`) if added without `checked_add` when `size == u32::MAX - 7`.
+            let mut b = vec![0u8; 4];
+            let at = b.len();
+            varint(cmd::FULL_PACKET | cmd::COMPRESSED, &mut b);
+            varint(10, &mut b);
+            varint(bad_size, &mut b);
+            b.extend_from_slice(b"FULL");
+            let stop = command(cmd::STOP, 20, &[], &mut b);
+
+            assert!(!walks_onto(&b, at, stop));
+            assert_eq!(
+                last_full_packet(&b, 0, stop, |_| panic!("must not inspect oversize body")),
+                None
+            );
+            assert!(!walks_onto(&b, 0, b.len() + 1));
+            assert_eq!(last_full_packet(&b, 0, b.len() + 1, |_| true), None);
+        }
     }
 }
 
@@ -1344,6 +1420,215 @@ mod reader_tests {
         );
         fast[8..12].fill(0); // info_at == 0 (still recording)
         assert_eq!(read_reader(&mut Cursor::new(fast), 1), Err(reason::CORRUPT));
+    }
+
+    fn write_raw_cmd(cmd: u32, tick: i32, declared_size: u32, payload: &[u8], out: &mut Vec<u8>) {
+        varint(cmd, out);
+        varint(tick as u32, out);
+        varint(declared_size, out);
+        out.extend_from_slice(payload);
+    }
+
+    fn finish_demo(mut demo: Vec<u8>) -> Vec<u8> {
+        write_cmd(cmd::STOP, 100, &[], false, &mut demo);
+        let info_at = demo.len() as u32;
+        demo[8..12].copy_from_slice(&info_at.to_le_bytes());
+        let info = CDemoFileInfo {
+            playback_ticks: Some(100),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        write_cmd(cmd::FILE_INFO, 0, &info, false, &mut demo);
+        demo
+    }
+
+    fn valid_signon() -> Vec<u8> {
+        let base = synthetic_demo(false, false);
+        let mut at = 16;
+        loop {
+            let h = header(&base[at..]).expect("cmd");
+            let end = at + h.len + h.size as usize;
+            if h.cmd == cmd::SYNC_TICK {
+                let mut out = base[..end].to_vec();
+                out[8..16].fill(0);
+                return out;
+            }
+            at = end;
+        }
+    }
+
+    #[test]
+    fn crafted_varint_sizes_and_sync_tick_are_rejected_cleanly() {
+        let valid_hdr = CDemoFileHeader {
+            game_directory: Some("/game/citadel_v6839".into()),
+            server_start_tick: Some(100),
+            ..Default::default()
+        }
+        .encode_to_vec();
+
+        for bad_size in [u32::MAX, u32::MAX - 7] {
+            // 1. Oversize `FILE_HEADER`.
+            let mut d = Vec::from(crate::DEM_MAGIC);
+            d.extend_from_slice(&[0u8; 8]);
+            write_raw_cmd(cmd::FILE_HEADER, 0, bad_size, &valid_hdr, &mut d);
+            write_cmd(cmd::SYNC_TICK, 0, &[], false, &mut d);
+            let d = finish_demo(d);
+            assert_eq!(
+                read_reader(&mut Cursor::new(d), 1),
+                Err(reason::NOT_A_REPLAY)
+            );
+
+            // 2. Oversize `SYNC_TICK` (`u32::MAX` / `u32::MAX - 7`) must not bypass `MAX_SIGNON`
+            //    or wrap on 32-bit `usize`.
+            let mut d = Vec::from(crate::DEM_MAGIC);
+            d.extend_from_slice(&[0u8; 8]);
+            write_cmd(cmd::FILE_HEADER, 0, &valid_hdr, false, &mut d);
+            write_raw_cmd(cmd::SYNC_TICK, 0, bad_size, &[], &mut d);
+            let d = finish_demo(d);
+            assert_eq!(
+                read_reader(&mut Cursor::new(d), 1),
+                Err(reason::NOT_A_REPLAY)
+            );
+
+            // 3. Oversize `FULL_PACKET` in the tail (tests both fast-path scan and StreamParser).
+            let mut d = valid_signon();
+            write_raw_cmd(
+                cmd::FULL_PACKET | cmd::COMPRESSED,
+                10,
+                bad_size,
+                &[0],
+                &mut d,
+            );
+            let d = finish_demo(d);
+            assert_eq!(
+                read_reader(&mut Cursor::new(d), 1),
+                Err(reason::PARSE_FAILED)
+            );
+
+            // 4. Oversize `FILE_INFO` at `info_at`: `playback_ticks` rejects cleanly as `CORRUPT`
+            //    without overflow, and `read_reader` falls back to `StreamParser`.
+            let mut d = synthetic_demo(true, false);
+            let info_at = u32::from_le_bytes([d[8], d[9], d[10], d[11]]) as usize;
+            d.truncate(info_at);
+            write_raw_cmd(cmd::FILE_INFO, 0, bad_size, &[0], &mut d);
+            let (p, r) = read_reader_counted(&mut Cursor::new(d), 1).expect("streamed fallback");
+            assert!(r.whole_file);
+            assert_eq!(p, expected_preview(1));
+        }
+
+        // 5. `SYNC_TICK` just past `MAX_SIGNON` (16 MiB) is rejected before returning.
+        let mut over = Vec::from(crate::DEM_MAGIC);
+        over.extend_from_slice(&[0u8; 8]);
+        write_cmd(cmd::FILE_HEADER, 0, &valid_hdr, false, &mut over);
+        write_raw_cmd(cmd::SYNC_TICK, 0, (16 << 20) + 1, &[0; 32], &mut over);
+        let over = finish_demo(over);
+        assert_eq!(
+            read_reader(&mut Cursor::new(over), 1),
+            Err(reason::NOT_A_REPLAY)
+        );
+
+        // 6. `SYNC_TICK` with non-zero size past the 256 KiB signon chunk but truncated at EOF
+        //    is caught while reading missing bytes before returning on `SYNC_TICK`.
+        let mut short_sync = Vec::from(crate::DEM_MAGIC);
+        short_sync.extend_from_slice(&[0u8; 8]);
+        write_cmd(cmd::FILE_HEADER, 0, &valid_hdr, false, &mut short_sync);
+        write_raw_cmd(cmd::SYNC_TICK, 0, 512 * 1024, &[0; 64], &mut short_sync);
+        let short_sync = finish_demo(short_sync);
+        assert_eq!(
+            read_reader(&mut Cursor::new(short_sync), 1),
+            Err(reason::CORRUPT)
+        );
+
+        // 7. Signed `i32` arithmetic (`ctx.tick() + server_start` and `update_tick - server_start`)
+        //    does not overflow when `server_start_tick == i32::MAX` or `update_tick` is negative.
+        let extreme = synthetic_demo(true, true);
+        // Replace `server_start_tick: 100` in the uncompressed `CDemoFileHeader` with `i32::MAX`:
+        // rebuild header-to-end with `server_start_tick = i32::MAX` and `clock = (i32::MIN + 48) as u32`.
+        let big_hdr = CDemoFileHeader {
+            game_directory: Some("/game/citadel_v6839".into()),
+            server_start_tick: Some(i32::MAX),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let old_h = header(&extreme[16..]).expect("hdr");
+        let old_hdr_end = 16 + old_h.len + old_h.size as usize;
+        let old_info_at =
+            u32::from_le_bytes([extreme[8], extreme[9], extreme[10], extreme[11]]) as usize;
+        let mut rebuilt = Vec::from(crate::DEM_MAGIC);
+        rebuilt.extend_from_slice(&[0u8; 8]);
+        write_cmd(cmd::FILE_HEADER, 0, &big_hdr, false, &mut rebuilt);
+        let delta = rebuilt.len() as isize - old_hdr_end as isize;
+        rebuilt.extend_from_slice(&extreme[old_hdr_end..]);
+        let new_info_at = (old_info_at as isize + delta) as u32;
+        rebuilt[8..12].copy_from_slice(&new_info_at.to_le_bytes());
+        assert!(read_reader(&mut Cursor::new(rebuilt), 1).is_ok());
+
+        // Also test `update_tick - server_start` underflow (`i32::MIN + 48 - 100`).
+        let mut underflow = valid_signon();
+        let mut e = Bits::default();
+        e.create_entity(1, 0, 1, &[2, 6, 10, 25_000]);
+        e.create_entity(0, 0, 1, &[3, 13, 8, 22_000]);
+        e.create_rules(0, 1, 1, [2, 1, (i32::MIN + 48) as u32], 4.0);
+        let fp = CDemoFullPacket {
+            string_table: Some(CDemoStringTables::default()),
+            packet: Some(CDemoPacket {
+                data: Some(packet_bytes(3, e.bytes)),
+            }),
+        }
+        .encode_to_vec();
+        write_cmd(cmd::FULL_PACKET, 50, &fp, true, &mut underflow);
+        let underflow = finish_demo(underflow);
+        assert!(read_reader(&mut Cursor::new(underflow), 1).is_ok());
+    }
+
+    #[test]
+    fn snappy_bomb_is_rejected_without_huge_allocation() {
+        // 5-byte Snappy varint header declaring `u32::MAX` (~4 GiB) uncompressed length.
+        const BOMB: [u8; 5] = [0xff, 0xff, 0xff, 0xff, 0x0f];
+        assert_eq!(snap::raw::decompress_len(&BOMB), Ok(u32::MAX as usize));
+        assert_eq!(decompress_capped(&BOMB, MAX_HEADER_BYTES), None);
+        assert!(!reader::full_packet_ok(&BOMB));
+
+        // 1. Compressed `FILE_HEADER` carrying the 5-byte Snappy bomb.
+        let mut d = Vec::from(crate::DEM_MAGIC);
+        d.extend_from_slice(&[0u8; 8]);
+        write_raw_cmd(
+            cmd::FILE_HEADER | cmd::COMPRESSED,
+            0,
+            BOMB.len() as u32,
+            &BOMB,
+            &mut d,
+        );
+        write_cmd(cmd::SYNC_TICK, 0, &[], false, &mut d);
+        let d = finish_demo(d);
+        assert_eq!(
+            read_reader(&mut Cursor::new(d), 1),
+            Err(reason::NOT_A_REPLAY)
+        );
+
+        // 2. Compressed `FULL_PACKET` and compressed `FILE_INFO` carrying the 5-byte Snappy bomb.
+        let mut d = valid_signon();
+        write_raw_cmd(
+            cmd::FULL_PACKET | cmd::COMPRESSED,
+            10,
+            BOMB.len() as u32,
+            &BOMB,
+            &mut d,
+        );
+        write_cmd(cmd::STOP, 20, &[], false, &mut d);
+        let info_at = d.len() as u32;
+        d[8..12].copy_from_slice(&info_at.to_le_bytes());
+        write_raw_cmd(
+            cmd::FILE_INFO | cmd::COMPRESSED,
+            0,
+            BOMB.len() as u32,
+            &BOMB,
+            &mut d,
+        );
+        assert_eq!(
+            read_reader(&mut Cursor::new(d), 1),
+            Err(reason::PARSE_FAILED)
+        );
     }
 }
 
