@@ -645,10 +645,17 @@ const SCENE_PANEL_ROWS: Row[] = [
   },
   {
     key: "builds.popover",
-    read: popover,
+    read: (p) =>
+      sceneInspected(p).evaluateAll((els) => {
+        const open = (id: string) => (els[0]?.querySelector(`[data-testid=${id}]`) as HTMLDetailsElement | null)?.open;
+        return open("active-effects") ? "effects" : open("build-order") ? "order" : "none";
+      }),
     set: async (p, v) => {
       await openSceneInspect(p);
-      const now = await popover(p);
+      const now = await sceneInspected(p).evaluateAll((els) => {
+        const open = (id: string) => (els[0]?.querySelector(`[data-testid=${id}]`) as HTMLDetailsElement | null)?.open;
+        return open("active-effects") ? "effects" : open("build-order") ? "order" : "none";
+      });
       if (now === v) return;
       const which = v === "none" ? now : v;
       await sceneInspected(p).getByTestId(which === "effects" ? "active-effects" : "build-order").locator(":scope > summary").click();
@@ -827,7 +834,7 @@ function registerRow(r: Row, opts: { onScene?: boolean } = {}) {
 
 for (const r of ROWS) registerRow(r);
 
-test.describe("scene", () => {
+test.describe("scene panels", () => {
   for (const r of SCENE_PANEL_ROWS) registerRow(r, { onScene: true });
 });
 

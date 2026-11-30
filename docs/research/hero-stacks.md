@@ -78,7 +78,7 @@
 | Rat King (`84`) | Rat Swarm (`3681399397`) | `ability_ratking_ratnibble/.../ratking_nibble_enemy_linger` (`2631319695`) | 64 | 34 / 34 | No | **Hidden / untracked** |
 | Wraith (`7`) | Card Trick (`1999680326`) | `citadel_ability_card_toss/diamond_card_debuff` (`706019578`) | 17 | 1 / 20 | No | **Hidden / untracked** |
 
-### 3.2 Shop items (6 modifiers across 15 caster rows; 3 tracked in `effects`, 3 untracked)
+### 3.2 Shop items (6 modifiers across 16 caster rows; 3 tracked in `effects`, 3 untracked)
 
 | Item (`token`) | Modifier (`token`) | Casters (`applied`, `max/cap`) | In `ICON_MODIFIERS` | Tracking status |
 |---|---|---|:---:|---|

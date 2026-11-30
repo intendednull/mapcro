@@ -170,11 +170,7 @@ needed for #49 on the desktop.
   (`PlayerTopBar` `phone-build-sheet`). `mobile-qa` is merged now; build it on that sheet.
   #49 doesn't say which layout it was reported on; it is fixed on the desktop layout, and on a
   phone a scene still shows no builds.
-- **The follow matrix's scene column.** `follow-matrix.spec.ts` pins each key against a presenter
-  in Player only. The panel keys now follow on a scene (`host.ts` `mirror`); `scene-builds.spec.ts`
-  has two tests of it (with the match open, and on a board with no match, from a file), each
-  checked by mutating `host.ts`. Still to add: the matrix's column for the panel group (the
-  follower's own change, Stop following, a late joiner, a server restart, on a scene).
+- ~~**The follow matrix's scene column.**~~ **Resolved (`fidelity-and-matrix`, 2026-11-29):** `web/e2e/follow-matrix.spec.ts` `scene panels` now pins all 4 scene-active panel keys (`inspect`, `builds.all`, `builds.tab`, `builds.popover`, 11 tests) across mirroring, follower's own change, Stop following, late joiner, presenter leaves, and server restart mid-follow.
 - ~~**A scene's build after its slot's hero changes shows nothing, in a browser.**~~ **Resolved (`09b9c79`, 2026-11-25):** browser e2e added in `web/e2e/scene-builds.spec.ts` pinning that changing a slot's hero removes its open build column.
 - **A board with a match reopens in Player after a reload**, not on the scene that was shown
   (seen in phase 2's QA; as before this work). A coach who saved a scene and reloads has to pick
@@ -1085,14 +1081,9 @@ rules carry `m_bGamePaused`, `m_nPauseStartTick` and `m_iPauseTeam`. A tick on t
 "Paused (Sapphire), 1:57" event, would explain a sudden jump in positions. Needs a timeline field
 or an event kind (a format bump) and a summary-tier counterpart.
 
-## Does the API tier's path drift come from pauses? (2026-11-09, from replay-pauses)
+## Does the API tier's path drift come from pauses? (2026-11-09, from replay-pauses): resolved
 
-docs/research/match-replay.md found deadlock-api's per-player path index drifting up to 59
-samples from the death times in 130816395, which paused for 29 s at 538 s. If the API's paths
-sample through a pause (the replay's own clock bug before format 6), each pause adds its length
-of drift. `reanchored` in matches.rs re-anchors paths to deaths, which hides it between deaths.
-Checking where the drift starts against `match_pauses` on a few paused matches would tell; if it
-fits, cutting each pause's samples from the paths would fix the summary tier's clock.
+Resolved (`fidelity-and-matrix`, 2026-11-29; `docs/research/match-replay.md` §1.2 addendum): empirically **no** — path drift is per-player sample drift (9/12 players in `130816395` have zero stationary samples during its 29 s pause and 8/12 keep 0 offset immediately after, while drifting players diverge across pause-free stretches). Uniformly subtracting `match_pauses` would break non-drifting players. Extra zero-health runs without `death_details` were all 3-sample Rejuvenator in-place revives; `matches.rs::anchors()` now skips completed runs `<= 4` samples, sorts/dedups deaths, and bounds matching relative to cumulative drift.
 
 ## "Presenter left" has no test that the follower's own Vision comes back (2026-11-09, from follow-vision): resolved
 
