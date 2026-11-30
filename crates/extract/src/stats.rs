@@ -50,10 +50,20 @@ pub fn install_table(
     abilities: &Value,
     generic: &Value,
 ) -> StatTable {
+    install_table_with_abilities_json(client_version, heroes, &to_json(abilities), generic)
+}
+
+/// [`install_table`] reusing an already-converted `abilities.vdata` JSON tree.
+pub(crate) fn install_table_with_abilities_json(
+    client_version: u32,
+    heroes: &Value,
+    abilities: &serde_json::Value,
+    generic: &Value,
+) -> StatTable {
     StatTable::from_vdata(
         client_version,
         &to_json(heroes),
-        &to_json(abilities),
+        abilities,
         &to_json(generic),
         crate::token,
     )
@@ -118,7 +128,14 @@ pub fn boon_tables(dir: &Path) -> Result<BoonTables> {
             }
             bytes.push(data);
         }
-        let table = StatTable::from_boon_data(&bytes[0], &bytes[1], &bytes[2])
+        let parse = |b: &[u8], f: &str| {
+            serde_json::from_slice::<serde_json::Value>(b)
+                .map_err(|e| stat_err(format!("{snapshot}/{f}: {e}")))
+        };
+        let heroes = parse(&bytes[0], "heroes")?;
+        let abilities = parse(&bytes[1], "abilities")?;
+        let misc = parse(&bytes[2], "misc")?;
+        let table = StatTable::from_boon_values(&heroes, &abilities, &misc)
             .map_err(|e| stat_err(format!("{snapshot}: {e}")))?;
         if table.client_version != snapshot {
             return Err(stat_err(format!(
@@ -127,8 +144,6 @@ pub fn boon_tables(dir: &Path) -> Result<BoonTables> {
             )));
         }
         tables.insert(snapshot, table);
-        let abilities: serde_json::Value = serde_json::from_slice(&bytes[1])
-            .map_err(|e| stat_err(format!("{snapshot}/abilities.json: {e}")))?;
         tooltip_values.insert(
             snapshot,
             crate::tooltips::values(crate::tooltips::boon_records(&abilities)),
