@@ -3,6 +3,40 @@
 import { type JSX, Show, createMemo, createSignal } from "solid-js";
 import { cx } from "../ui/cx";
 
+/** Sanitize lone surrogates to U+FFFD and cap at `maxLength` Unicode scalar values (`TD-106`). */
+export function clipCodepoints(text: string, maxLength?: number): string {
+  const clean = text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\ufffd");
+  if (maxLength === undefined) return clean;
+  if (maxLength <= 0) return "";
+  const cps = [...clean];
+  return cps.length <= maxLength ? clean : cps.slice(0, maxLength).join("");
+}
+
+export interface CodepointInputLike {
+  value: string;
+  selectionStart: number | null;
+  setSelectionRange?: (start: number, end: number) => void;
+}
+
+/** Clamp an input's value to `maxLength` codepoints while keeping the caret on a codepoint boundary. */
+export function clampInputCodepoints(el: CodepointInputLike, maxLength?: number): void {
+  const raw = el.value;
+  const next = clipCodepoints(raw, maxLength);
+  if (next === raw) return;
+  const caretRaw = el.selectionStart;
+  const caretCps = caretRaw == null ? undefined : [...clipCodepoints(raw.slice(0, caretRaw))].length;
+  el.value = next;
+  if (caretCps !== undefined && el.setSelectionRange) {
+    const nextCps = [...next];
+    const clampedUnits = nextCps.slice(0, Math.min(caretCps, nextCps.length)).join("").length;
+    try {
+      el.setSelectionRange(clampedUnits, clampedUnits);
+    } catch {
+      // Input types without selection support ignore setSelectionRange.
+    }
+  }
+}
+
 export function InlineEdit(p: {
   value: string;
   /** Shown when the value is empty. */
@@ -27,6 +61,7 @@ export function InlineEdit(p: {
   // "computations created outside a `createRoot`"; QA 2026-11-08). These are made once, here.
   const value = createMemo(() => p.value);
   const editable = createMemo(() => p.editable);
+  const maxLength = createMemo(() => p.maxLength);
   const open = () => {
     if (!editable()) return;
     setBad(false);
@@ -40,7 +75,9 @@ export function InlineEdit(p: {
   };
   const commit = (el: HTMLInputElement) => {
     if (!editing()) return;
-    if (el.value !== value() && p.onCommit(el.value) === false) {
+    const text = clipCodepoints(el.value, maxLength());
+    if (el.value !== text) el.value = text;
+    if (text !== value() && p.onCommit(text) === false) {
       setBad(true);
       return;
     }
@@ -67,9 +104,12 @@ export function InlineEdit(p: {
         data-testid={p.testid && `${p.testid}-input`}
         aria-label={p.label}
         value={value()}
-        maxLength={p.maxLength}
-        size={Math.max(4, value().length + 1)}
+        size={Math.max(4, [...value()].length + 1)}
         ref={(el) => queueMicrotask(() => (el.focus(), el.select()))}
+        onInput={(e) => {
+          if (!(e as InputEvent).isComposing) clampInputCodepoints(e.currentTarget, maxLength());
+        }}
+        onCompositionEnd={(e) => clampInputCodepoints(e.currentTarget, maxLength())}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Enter") commit(e.currentTarget);
