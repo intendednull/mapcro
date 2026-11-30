@@ -62,7 +62,6 @@ export const SIGNALS: Record<string, Entries> = {
     fresh: ["local", "the replay notice"],
   },
   "player/PlayerTopBar.tsx": {
-    menu: ["local", "hero context menu while paused"],
     renaming: ["local", "text being typed while paused"],
     soulsEdit: ["local", "text being typed while paused"],
   },
