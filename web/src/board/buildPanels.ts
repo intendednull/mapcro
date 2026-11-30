@@ -36,8 +36,15 @@ export function buildPanels(host: PlayerHost, bar: () => HTMLElement | undefined
   onMount(() => {
     const outside = (event: PointerEvent) => {
       if (!enabled()) return;
+      const target = event.target as Element | null;
       const el = bar();
-      if (el && !el.contains(event.target as Node) && !(event.target as Element).closest(".pl-bar")) close();
+      if (
+        el &&
+        !el.contains(event.target as Node) &&
+        !target?.closest?.(".pl-bar, .phone-build-sheet, .gt-float, .p-dock-tabs, [data-testid=phone-all-builds]")
+      ) {
+        close();
+      }
     };
     const key = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -59,14 +66,14 @@ export function buildPanels(host: PlayerHost, bar: () => HTMLElement | undefined
     };
     const release = (event: KeyboardEvent) => { if (event.key === "Tab") setTabHeld(false); };
     const blur = () => setTabHeld(false);
-    document.addEventListener("pointerdown", outside);
+    document.addEventListener("pointerdown", outside, true);
     window.addEventListener("keyup", release);
     window.addEventListener("blur", blur);
     window.addEventListener("keydown", key);
     window.addEventListener("keydown", tabDown, true);
     onCleanup(() => {
       window.removeEventListener("keydown", tabDown, true);
-      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", blur);

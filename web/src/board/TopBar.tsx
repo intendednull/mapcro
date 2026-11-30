@@ -11,11 +11,12 @@
 // A scene that holds a snapshot of its frame's builds (docs/specs/map-state.md, phase 2) shows
 // them as Player does: a click on a portrait opens that hero's build, All builds and holding Tab
 // open the twelve, with the same view state, so followers see them (board/buildPanels.ts). The
-// column reads the snapshot through the build interface (mapstate/buildView.ts). A scene saved
-// from the open match before it could hold one offers Retake. Not on the phone's compact bar yet.
+// column reads the snapshot through the build interface (mapstate/buildView.ts); on the phone's
+// compact bar (`p.compact`), builds open in `PhoneBuildSheet`. A scene saved from the open match
+// before it could hold one offers Retake on desktop.
 
 import { rosterTeamName } from "../map/model";
-import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 import { cx } from "../ui/cx";
 import { formatClock, parseClock } from "../core/clock";
 import { parseSouls, splitTotal, teamTotal } from "../core/souls";
@@ -45,6 +46,7 @@ import { DOORMAN_HERO_ID } from "../player/Doors";
 import type { PlayerHost } from "../player/host";
 import { newRecordId } from "../wasm/mapcro_wasm.js";
 import { buildPanels } from "./buildPanels";
+import { PhoneBuildSheet } from "./PhoneBuildSheet";
 
 export function TopBar(p: {
   state: BoardState;
@@ -102,12 +104,19 @@ export function TopBar(p: {
   /** The hero a slot holds in this scene: its own once the scene holds its heroes (spec D2),
    * else the board roster's. */
   const heroIn = (x: { slot: Slot }) => heroOf(x.slot).hero();
-  const hasBuilds = () => !p.compact && snap().builds;
+  const hasBuilds = () => snap().builds;
   let el: HTMLDivElement | undefined;
   const panels = buildPanels(p.host, () => el, hasBuilds);
   // Double-click / double-tap portrait toggles camera tracking, suppresses duplicate 2nd ping,
   // and closes BuildColumn if click 1 just opened it (spec §2.1).
   let lastPortraitTap: { key: string; t: number; wasBuildOpen: boolean } | undefined;
+  onMount(() => {
+    const clearTap = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.(".tb-focus")) lastPortraitTap = undefined;
+    };
+    document.addEventListener("pointerdown", clearTap, true);
+    onCleanup(() => document.removeEventListener("pointerdown", clearTap, true));
+  });
   const clickPortrait = (e: MouseEvent, team: "Amber" | "Sapphire", slotNum: number, hasBuild: boolean) => {
     const key = slotKey(team, slotNum);
     const now = performance.now();
@@ -125,8 +134,21 @@ export function TopBar(p: {
     const wasBuildOpen = hasBuild && panels.expanded(key);
     lastPortraitTap = e.shiftKey ? undefined : { key, t: now, wasBuildOpen };
     if (hasBuild) panels.toggle(key);
+    else if (p.host.openBuild() || p.host.allBuilds()) panels.close();
     p.onFocus?.(team, slotNum);
   };
+  const openPhoneKey = createMemo(() => {
+    const k = p.host.openBuild();
+    if (!k || !hasBuilds()) return undefined;
+    for (const t of [friend(), enemy()] as const) {
+      for (const x of team(t)) {
+        if (slotKey(t, x.slot.slot.slot) === k) {
+          return holdsBuild(x.player.state.more, snap().rows, heroIn(x), snap().heroes) ? k : undefined;
+        }
+      }
+    }
+    return undefined;
+  });
   // The snapshot's patch: its stat table (calculated stats) and investment ladder, as Player's.
   const patch = () => snap().patch;
   const [statTable] = createResource(() => (hasBuilds() && tableKeyFor(p.art.stats, patch())) || false, (key) => loadStatTable(p.art.stats, key || null));
@@ -291,7 +313,15 @@ export function TopBar(p: {
                   title={`${has() ? "Inspect" : "Show"} ${hero()?.name ?? label()}`}
                   aria-label={`${has() ? "Inspect" : "Show"} ${label()}${hero() ? `, ${hero()!.name}` : ""}`}
                   aria-expanded={has() ? open() : undefined}
-                  aria-controls={has() ? `build-${t}-${slot.slot.slot}` : undefined}
+                  aria-controls={
+                    has()
+                      ? p.compact
+                        ? panels.all()
+                          ? "phone-all-builds-list"
+                          : `phone-build-${key}`
+                        : `build-${t}-${slot.slot.slot}`
+                      : undefined
+                  }
                   onClick={(e) => clickPortrait(e, t, slot.slot.slot, has())}
                 />
               </Show>
@@ -335,10 +365,10 @@ export function TopBar(p: {
                 }}
               />
               {/* As Player's bar: the hero level on the portrait while its build is open. */}
-              <Show when={open() && view.level()}>
+              <Show when={!p.compact && open() && view.level()}>
                 {(lv) => <span class="tb-level" data-testid="tb-level" title="Hero level">{lv()}</span>}
               </Show>
-              <Show when={has() && (allShown() || open())}>
+              <Show when={!p.compact && has() && (allShown() || open())}>
                 <BuildColumn visible={open} inspect={open() && !panels.all()} popover={panels.popover} view={view} art={p.art} hero={hero()} name={nameOf(slot)} id={`build-${t}-${slot.slot.slot}`} stats={current(statTable(), tableKeyFor(p.art.stats, patch()))} ladder={current(ladderTable(), ladderKeyFor(p.art.stats, patch()))} />
               </Show>
               {/* Never under the bar (styles/topbar.css); its editor, opened by "Rename…", shows
@@ -479,63 +509,87 @@ export function TopBar(p: {
   };
 
   return (
-    <TopBarFrame
-      ref={(e) => (el = e)}
-      art={p.art}
-      compact={p.compact}
-      class={cx(editable() && "editable", panels.all() && "all-builds")}
-      overlay={
-        <Show when={menu()} keyed>
-          {menuView}
+    <>
+      <TopBarFrame
+        ref={(e) => (el = e)}
+        art={p.art}
+        compact={p.compact}
+        class={cx(editable() && "editable", !p.compact && panels.all() && "all-builds")}
+        overlay={
+          <Show when={menu()} keyed>
+            {menuView}
+          </Show>
+        }
+        friend={column(friend(), "friend")}
+        enemy={column(enemy(), "enemy")}
+      >
+        <BarClock>
+          <InlineEdit
+            class="tb-clock-label"
+            label="scene clock"
+            testid="tb-clock"
+            editable={editable()}
+            value={formatClock(sceneRow()?.scene.clock)}
+            placeholder="0:00"
+            maxLength={8}
+            onEditing={(on) => p.state.presence({ focus: on ? (p.scene ?? null) : null })}
+            onCommit={(t) => {
+              const c = parseClock(t);
+              if (c === undefined || !p.scene) return false;
+              p.state.edit([{ Set: { id: p.scene, value: { SceneClock: c } } }]);
+            }}
+          />
+        </BarClock>
+        <Show when={!p.compact && hasBuilds()}>
+          <button type="button" class="tb-all-builds" data-testid="all-builds" aria-expanded={panels.all()} onClick={panels.toggleAll} title="All builds">
+            {panels.all() ? "▴" : "▾"} All builds <kbd>Hold Tab</kbd>
+          </button>
         </Show>
-      }
-      friend={column(friend(), "friend")}
-      enemy={column(enemy(), "enemy")}
-    >
-      <BarClock>
-        <InlineEdit
-          class="tb-clock-label"
-          label="scene clock"
-          testid="tb-clock"
-          editable={editable()}
-          value={formatClock(sceneRow()?.scene.clock)}
-          placeholder="0:00"
-          maxLength={8}
-          onEditing={(on) => p.state.presence({ focus: on ? (p.scene ?? null) : null })}
-          onCommit={(t) => {
-            const c = parseClock(t);
-            if (c === undefined || !p.scene) return false;
-            p.state.edit([{ Set: { id: p.scene, value: { SceneClock: c } } }]);
+        <Show when={!p.compact && panels.all()}>
+          <div class="tb-build-team-kills"><b>{teamKills(friend()) ?? "—"}</b><span>Kills</span><b>{teamKills(enemy()) ?? "—"}</b></div>
+        </Show>
+        {/* Under All builds when the scene has both (rows a later build writes); gone while the twelve are open. */}
+        <Show when={retakable() && !panels.all()}>
+          <button type="button" class={cx("tb-all-builds", "tb-retake", hasBuilds() && "second")} data-testid="retake" onClick={retake} title="Retake">
+            Retake
+          </button>
+        </Show>
+        <div class="tb-scores">
+          {score(friend(), false)}
+          {score(enemy(), true)}
+        </div>
+        <Show when={p.ms.has("rejuv")}>
+          <RejuvBadge held={() => held(friend())} team={friend()} side="friend" art={p.art} />
+          <RejuvBadge held={() => held(enemy())} team={enemy()} side="enemy" art={p.art} />
+          <RejuvTimer held={() => held(friend())} both={() => !!held(enemy())} t={sourceT} team={friend()} side="friend" art={p.art} />
+          <RejuvTimer held={() => held(enemy())} both={() => !!held(friend())} t={sourceT} team={enemy()} side="enemy" art={p.art} />
+        </Show>
+        <Show when={p.ms.has("camps")}>
+          <RespawnTimer at={respawnAt} t={sourceT} art={p.art} />
+        </Show>
+      </TopBarFrame>
+      <Show when={p.compact && hasBuilds() && (panels.all() || !!openPhoneKey())}>
+        <PhoneBuildSheet
+          art={p.art}
+          ms={p.ms}
+          snap={snap}
+          frameT={frameT}
+          teams={() => [
+            { team: friend(), members: team(friend()) },
+            { team: enemy(), members: team(enemy()) },
+          ]}
+          openKey={openPhoneKey}
+          all={panels.all}
+          popover={panels.popover}
+          stats={() => current(statTable(), tableKeyFor(p.art.stats, patch()))}
+          ladder={() => current(ladderTable(), ladderKeyFor(p.art.stats, patch()))}
+          onClose={panels.close}
+          onSelectHero={(t, s, k) => {
+            panels.only(k);
+            p.onFocus?.(t, s);
           }}
         />
-      </BarClock>
-      <Show when={hasBuilds()}>
-        <button type="button" class="tb-all-builds" data-testid="all-builds" aria-expanded={panels.all()} onClick={panels.toggleAll} title="All builds">
-          {panels.all() ? "▴" : "▾"} All builds <kbd>Hold Tab</kbd>
-        </button>
       </Show>
-      <Show when={panels.all()}>
-        <div class="tb-build-team-kills"><b>{teamKills(friend()) ?? "—"}</b><span>Kills</span><b>{teamKills(enemy()) ?? "—"}</b></div>
-      </Show>
-      {/* Under All builds when the scene has both (rows a later build writes); gone while the twelve are open. */}
-      <Show when={retakable() && !panels.all()}>
-        <button type="button" class={cx("tb-all-builds", "tb-retake", hasBuilds() && "second")} data-testid="retake" onClick={retake} title="Retake">
-          Retake
-        </button>
-      </Show>
-      <div class="tb-scores">
-        {score(friend(), false)}
-        {score(enemy(), true)}
-      </div>
-      <Show when={p.ms.has("rejuv")}>
-        <RejuvBadge held={() => held(friend())} team={friend()} side="friend" art={p.art} />
-        <RejuvBadge held={() => held(enemy())} team={enemy()} side="enemy" art={p.art} />
-        <RejuvTimer held={() => held(friend())} both={() => !!held(enemy())} t={sourceT} team={friend()} side="friend" art={p.art} />
-        <RejuvTimer held={() => held(enemy())} both={() => !!held(friend())} t={sourceT} team={enemy()} side="enemy" art={p.art} />
-      </Show>
-      <Show when={p.ms.has("camps")}>
-        <RespawnTimer at={respawnAt} t={sourceT} art={p.art} />
-      </Show>
-    </TopBarFrame>
+    </>
   );
 }

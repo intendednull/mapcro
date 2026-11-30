@@ -990,7 +990,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       return undefined;
     };
     const F_BLOCK_SEL =
-      ".hero-panel, .skull-recap, .ctx-menu, .dialog, .scrim, .tb-build-column, .more-menu, .clear-pop, .p-sheet, .scenes, details.map-layers[open], details.pl-source[open], .map-controls, .track-chip";
+      ".hero-panel, .skull-recap, .ctx-menu, .dialog, .scrim, .tb-build-column, .phone-build-sheet, .more-menu, .clear-pop, .p-sheet, .scenes, details.map-layers[open], details.pl-source[open], .map-controls, .track-chip";
     const hoveredHeroSlot = (): { kind: "slot"; key: string } | { kind: "blocked" } | { kind: "none" } => {
       if (mouseClient) {
         for (const el of document.elementsFromPoint(mouseClient.x, mouseClient.y)) {
@@ -1233,8 +1233,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
           !!placingDoor() ||
           !!skullRecap() ||
           heroesShown().length > 0 ||
-          !!player.openBuild() ||
-          player.allBuilds() ||
+          ((inPlayer() || sceneHasBuilds()) && (!!player.openBuild() || player.allBuilds())) ||
           !!phoneSheet() ||
           sceneDrawer();
         if (!hasPopup) {
@@ -1365,7 +1364,9 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   const heroList = createMemo(() => [...p.art.heroes.values()].sort((a, b) => a.name.localeCompare(b.name)));
   // Whose heroes the scene draws (map-state spec D2): its own once its snapshot holds them,
   // else the board roster's. The picker reads and writes the same.
-  const ownHeroes = createMemo(() => captured(state.rowsIn<SceneState>("SceneState", scene()?.id)[0]?.r?.more).heroes);
+  const sceneCaptured = createMemo(() => captured(state.rowsIn<SceneState>("SceneState", scene()?.id)[0]?.r?.more));
+  const ownHeroes = () => sceneCaptured().heroes;
+  const sceneHasBuilds = () => sceneCaptured().builds;
   const heroIn = (s: ReturnType<typeof state.roster>[number]) =>
     inPlayer()
       ? mapState().hero(slotKey(s.slot.team, s.slot.slot)).hero()
@@ -1403,10 +1404,12 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   const sheet = () => phoneSheet() ?? (docked() ? "events" : undefined);
   const openSheet = (k: "events" | "layers" | "more") => {
     inSession?.closeGames();
+    setSceneDrawer(false);
     if (phoneSheet() === k) return setPhoneSheet(undefined);
     setPhoneSheet(k);
     if (player.openBuild()) player.setOpenBuild(undefined);
     if (player.allBuilds()) player.setAllBuilds(false);
+    if (player.buildPopover() !== "none") player.setBuildPopover("none");
   };
   // Landscape's Build tab reopens the last build looked at (personal layout state).
   const [lastBuild, setLastBuild] = createSignal<string>();
@@ -1427,10 +1430,14 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
     player.setOpenBuild(lastBuild());
   });
   // A build opened (a portrait, a token, or following) closes the other sheet: one at a time.
-  createEffect(on(() => player.openBuild() || player.allBuilds(), (b) => {
+  createEffect(on(() => player.openBuild() || player.allBuilds() || player.tabHeld(), (b) => {
     if (b) {
       setPhoneSheet(undefined);
+      setSceneDrawer(false);
       inSession?.closeGames();
+      phoneEl?.querySelectorAll<HTMLDetailsElement>("details.map-layers[open]:not(.p-sheet *)").forEach((d) => {
+        d.open = false;
+      });
     }
   }, { defer: true }));
   createEffect(on(phoneSheet, (sh) => sh && inSession?.closeGames(), { defer: true }));
@@ -1678,7 +1685,14 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   const calloutList = createMemo(() => calloutOrder(state.rowsIn<Callout>("Callout", scene()?.id)));
 
   const [sceneDrawer, setSceneDrawer] = createSignal(false);
-  createEffect(on(sceneDrawer, (d) => d && inSession?.closeGames(), { defer: true }));
+  createEffect(on(sceneDrawer, (d) => {
+    if (!d) return;
+    setPhoneSheet(undefined);
+    inSession?.closeGames();
+    if (player.openBuild()) player.setOpenBuild(undefined);
+    if (player.allBuilds()) player.setAllBuilds(false);
+    if (player.buildPopover() !== "none") player.setBuildPopover("none");
+  }, { defer: true }));
   /** This tab is from another build than the server's (see core/reload.ts). */
   const outdated = () => {
     const c = state.connection();
@@ -1803,7 +1817,7 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       if (!docked()) el.focus();
     });
     onCleanup(() => {
-      if (isDocked || modalOpen() || dialog() || heroPick() || sceneDrawer() || phoneSheet()) return;
+      if (isDocked || modalOpen() || dialog() || heroPick() || sceneDrawer() || phoneSheet() || player.openBuild() || player.allBuilds() || player.tabHeld()) return;
       if (opener?.isConnected) opener.focus();
     });
     return (
@@ -1908,7 +1922,20 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       data-layout="phone"
       style={{ "--me": colorOf(me()?.color ?? 0) }}
     >
-      <header class="p-top">
+      <header
+        class="p-top"
+        onClick={(e) => {
+          if ((e.target as Element | null)?.closest?.("[data-testid=games-open]")) {
+            batch(() => {
+              setPhoneSheet(undefined);
+              setSceneDrawer(false);
+              if (player.openBuild()) player.setOpenBuild(undefined);
+              if (player.allBuilds()) player.setAllBuilds(false);
+              if (player.buildPopover() !== "none") player.setBuildPopover("none");
+            });
+          }
+        }}
+      >
         <Wordmark />
         {/* In a session, its title: it opens the Games sheet (sessions.md §8). */}
         <Show when={inSession}>{inSession!.games()}</Show>
@@ -1927,17 +1954,40 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
       </header>
       <Show when={!dead()}>
       <Show when={!inPlayer()}>{followChip()}</Show>
-      <Show when={!inPlayer()}><div class="p-title" onPointerDown={swipe}>
-        <div class="ord">
-          Scene {sceneIndex() + 1} of {state.scenes().length} · {state.title()}
-        </div>
-        <h1>
-          <Show when={scene()?.scene.clock != null}>
-            <span class="clock">{formatClock(scene()!.scene.clock)}</span>
+      <Show when={!inPlayer()}>
+        <div class="p-title" onPointerDown={swipe}>
+          <div class="p-title-text">
+            <div class="ord">
+              Scene {sceneIndex() + 1} of {state.scenes().length} · {state.title()}
+            </div>
+            <h1>
+              <Show when={scene()?.scene.clock != null}>
+                <span class="clock">{formatClock(scene()!.scene.clock)}</span>
+              </Show>
+              {sceneName(scene()?.scene.name ?? "", sceneIndex())}
+            </h1>
+          </div>
+          <Show when={sceneHasBuilds()}>
+            <button
+              type="button"
+              class="btn ghost p-scene-all-builds"
+              data-testid="phone-all-builds"
+              aria-pressed={player.allBuilds() || player.tabHeld()}
+              aria-expanded={player.allBuilds() || player.tabHeld()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() =>
+                batch(() => {
+                  const next = !(player.allBuilds() || player.tabHeld());
+                  player.setOpenBuild(undefined);
+                  player.setAllBuilds(next);
+                  player.setBuildPopover("none");
+                })
+              }
+            >
+              All builds
+            </button>
           </Show>
-          {sceneName(scene()?.scene.name ?? "", sceneIndex())}
-        </h1>
-      </div>
+        </div>
       </Show>
       <Show when={!inPlayer()} fallback={<PlayerTopBar host={player} state={state} ms={mapState()} art={p.art} vp={viewpoint()} compact onFocus={focusHero} trackedHero={trackedHero} onTrackHero={toggleTrackHero} onSeek={seekMatch} />}>
         <TopBar state={state} host={player} art={p.art} vp={viewpoint()} scene={scene()?.id} ms={sceneState} compact readOnly onPickHero={setHeroPick} onFocus={focusHero} trackedHero={trackedHero} onTrackHero={toggleTrackHero} />
