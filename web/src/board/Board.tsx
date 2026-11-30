@@ -47,7 +47,8 @@ import {
 import { CloneDialog, JUST_CLONED } from "./CloneDialog";
 import { type MapState, fromTimeline } from "../mapstate/state";
 import { playerPlace } from "../mapstate/shown";
-import { EventPings, Highlight, MapControls, Player, PlayerSide, PlayerSwitch, TierChip, TrooperDots } from "../player/Player";
+import { MapControls } from "../player/MapControls";
+import { EventPings, Highlight, Player, PlayerSide, PlayerSwitch, TierChip, TrooperDots } from "../player/Player";
 import { createPlayerHost, playbackPresence } from "../player/host";
 import type { JobState } from "../player/api";
 import { tierOf } from "../match/timeline";

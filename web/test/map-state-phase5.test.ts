@@ -44,7 +44,7 @@ import { canRetake, matchSceneOps, opsBytes, retakeOps, sourceOf } from "../src/
 import { type CampAt, type PowerupAt, type Timeline, markerKey, sitesAt, slotKey } from "../src/match/timeline";
 import { centreTimer, effectiveCamp, effectivePowerup, effectiveRift, effectiveUrn, markerTip, tipFacts, urnItemTip } from "../src/player/Camps";
 import { markerStates } from "../src/player/markerStates";
-import { mapControlFeatures, visionKeyChoice } from "../src/player/Player";
+import { mapControlFeatures, visionKeyChoice } from "../src/player/MapControls";
 import { keyOf, markers, metadata, replay } from "./support/synthetic-match";
 
 const WRITTEN_A = 27;

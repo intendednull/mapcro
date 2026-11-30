@@ -171,7 +171,8 @@ export const DISCLOSURES: Record<string, Entries> = {
   "player/BuildOrder.tsx": { "tb-effects tb-order": ["registry", "builds.popover (the inspected build's): open is a prop from the host"] },
   "player/ActiveEffects.tsx": { "tb-effects": ["registry", "builds.popover (the inspected build's): open is a prop from the host"] },
   "player/ReplayHelp.tsx": { "replay-help": ["local", "help"] },
-  "player/Player.tsx": { "pl-source": ["local", "the replay source"], "map-layers": ["personal", "the Map layers popover being open: layout (operator 2026-11-11)"] },
+  "player/Player.tsx": { "pl-source": ["local", "the replay source"] },
+  "player/MapControls.tsx": { "map-layers": ["personal", "the Map layers popover being open: layout (operator 2026-11-11)"] },
 };
 
 /** The files the guard reads: Player, the board's root, the map's hover, and the session's view
