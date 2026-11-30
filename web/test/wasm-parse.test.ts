@@ -73,6 +73,58 @@ describe("wasmWorker helpers and real WASM streaming", () => {
     const fallback = await compressTimeline(sub, brokenCtor);
     expect(fallback.gzip).toBe(false);
     expect(new TextDecoder().decode(fallback.bytes)).toBe('{"match_id":123,"ok":true}');
+
+    // Mid-stream error where both `readable.read()` and `writable.write()/close()` reject:
+    // must fall back cleanly to plain JSON with zero unhandled promise rejections.
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const midStreamFailCtor = function () {
+        return {
+          writable: {
+            getWriter: () => ({
+              write: () => Promise.reject(new Error("write stream aborted")),
+              close: () => Promise.reject(new Error("close stream aborted")),
+            }),
+          },
+          readable: {
+            getReader: () => ({
+              read: () => Promise.reject(new Error("read stream aborted")),
+            }),
+          },
+        };
+      } as unknown as typeof CompressionStream;
+      const midFallback = await compressTimeline(sub, midStreamFailCtor);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(midFallback.gzip).toBe(false);
+      expect(new TextDecoder().decode(midFallback.bytes)).toBe('{"match_id":123,"ok":true}');
+      expect(unhandled).toEqual([]);
+
+      // Close-only error after `readable.read()` finishes (`done: true`): `await writeDone` still catches it.
+      const closeFailCtor = function () {
+        return {
+          writable: {
+            getWriter: () => ({
+              write: () => Promise.resolve(),
+              close: () => Promise.reject(new Error("close failed")),
+            }),
+          },
+          readable: {
+            getReader: () => ({
+              read: () => Promise.resolve({ done: true, value: undefined }),
+            }),
+          },
+        };
+      } as unknown as typeof CompressionStream;
+      const closeFallback = await compressTimeline(sub, closeFailCtor);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(closeFallback.gzip).toBe(false);
+      expect(new TextDecoder().decode(closeFallback.bytes)).toBe('{"match_id":123,"ok":true}');
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("streams slices <= 1 MiB through real WASM, emits monotonic progress, and gzips the timeline", async () => {
@@ -271,6 +323,47 @@ describe("parseDemoInBrowser worker lifecycle", () => {
     };
     await expect(parseDemoInBrowser(file, ID, { createWorker: () => errWorker })).rejects.toEqual(new BrowserParseError("brawl"));
     expect(errTerminated).toBe(1);
+
+    // `worker.onmessageerror` settles as `parse_failed`, removes abort listener, and terminates worker.
+    let msgErrTerminated = 0;
+    const msgErrCtl = new AbortController();
+    const removeSpy1 = vi.spyOn(msgErrCtl.signal, "removeEventListener");
+    const msgErrWorker: WorkerLike = {
+      onmessage: null,
+      onmessageerror: null,
+      onerror: null,
+      postMessage() {
+        queueMicrotask(() => msgErrWorker.onmessageerror?.({} as MessageEvent));
+      },
+      terminate() {
+        msgErrTerminated += 1;
+      },
+    };
+    await expect(parseDemoInBrowser(file, ID, { signal: msgErrCtl.signal, createWorker: () => msgErrWorker })).rejects.toEqual(
+      new BrowserParseError("parse_failed"),
+    );
+    expect(removeSpy1).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(msgErrTerminated).toBe(1);
+
+    // Synchronous `worker.postMessage` throw settles as `parse_failed`, removes abort listener, and terminates worker.
+    let postThrowTerminated = 0;
+    const postThrowCtl = new AbortController();
+    const removeSpy2 = vi.spyOn(postThrowCtl.signal, "removeEventListener");
+    const postThrowWorker: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      postMessage() {
+        throw new DOMException("Failed to clone File", "DataCloneError");
+      },
+      terminate() {
+        postThrowTerminated += 1;
+      },
+    };
+    await expect(parseDemoInBrowser(file, ID, { signal: postThrowCtl.signal, createWorker: () => postThrowWorker })).rejects.toEqual(
+      new BrowserParseError("parse_failed"),
+    );
+    expect(removeSpy2).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(postThrowTerminated).toBe(1);
   });
 });
 
@@ -362,13 +455,14 @@ describe("Api.uploadTimeline and PlayerHost.parseInBrowser", () => {
       await vi.waitFor(() => expect(h.job()?.state).toBe("waiting"));
       expect(h.hasLocalFile()).toBe(true);
 
-      // Switch to browser parse while waiting: releases reservation first, runs parse, posts timeline, upgrades tier.
+      // Switch to browser parse while waiting: releases reservation first, runs parse, posts timeline, upgrades tier, clears localFile.
       await h.parseInBrowser();
       const releaseIdx = calls.findIndex((c) => c.startsWith("DELETE ") && c.endsWith("/reserve"));
       const postTimelineIdx = calls.findIndex((c) => c.startsWith("POST ") && c.endsWith("/timeline"));
       expect(releaseIdx).toBeGreaterThanOrEqual(0);
       expect(postTimelineIdx).toBeGreaterThan(releaseIdx);
       expect(h.tl()?.tier).toBe("replay");
+      expect(h.hasLocalFile()).toBe(false);
       expect(h.problem()).toBeUndefined();
       expect(h.browserParsePct()).toBeUndefined();
 
@@ -377,7 +471,7 @@ describe("Api.uploadTimeline and PlayerHost.parseInBrowser", () => {
       await h.open(OTHER_ID, { attach: false });
       expect(h.hasLocalFile()).toBe(false);
 
-      // Mid-parse cancel aborts the runner's signal and leaves no problem.
+      // Mid-parse cancel aborts the runner's signal, clears `localFile`, and leaves no problem.
       let seenSignal: AbortSignal | undefined;
       let releaseHang!: () => void;
       parseStub.mockImplementationOnce(
@@ -392,10 +486,13 @@ describe("Api.uploadTimeline and PlayerHost.parseInBrowser", () => {
       const otherDem = new File([minimal6v6DemoBytes()], `${OTHER_ID}.dem`);
       const inflightParse = h.parseInBrowser(otherDem);
       await vi.waitFor(() => expect(h.browserParsePct()).toBe(25));
+      expect(h.hasLocalFile()).toBe(true);
       expect(h.job()?.state).toBe("parsing");
       h.cancelUpload();
+      expect(h.hasLocalFile()).toBe(false);
       await inflightParse;
       expect(seenSignal?.aborted).toBe(true);
+      expect(h.hasLocalFile()).toBe(false);
       expect(h.browserParsePct()).toBeUndefined();
       expect(h.job()?.state).not.toBe("parsing");
       expect(h.problem()).toBeUndefined();
@@ -403,5 +500,141 @@ describe("Api.uploadTimeline and PlayerHost.parseInBrowser", () => {
       end();
     }
     expect(h.hasLocalFile()).toBe(false);
+  });
+
+  it("guards double-clicks, releases ready-race turns, recovers from looksLikeDemo failures without wedging, and guards attach on match switch", async () => {
+    const calls: string[] = [];
+    let reserveMode: "waiting" | "ready-race" = "ready-race";
+    let releaseReserveGate: (() => void) | undefined;
+    let replayReady = false;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const method = init?.method ?? "GET";
+        calls.push(`${method} ${url}`);
+        if (url.endsWith("/reserve") && method === "POST") {
+          if (reserveMode === "ready-race") {
+            await new Promise<void>((r) => {
+              releaseReserveGate = r;
+            });
+            return new Response(JSON.stringify({ state: "ready", source: "upload" }), { status: 200, headers: { "content-type": "application/json" } });
+          }
+          return new Response(JSON.stringify({ state: "waiting", ahead: 1 }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (url.endsWith("/reserve") && method === "DELETE") {
+          return new Response(null, { status: 204 });
+        }
+        if (url.endsWith("/timeline") && method === "POST") {
+          replayReady = true;
+          return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (url.includes("/matches/")) {
+          if (method === "PUT") return new Response(null, { status: 204 });
+          const tier = replayReady ? "replay" : "summary";
+          return new Response(JSON.stringify({ match_id: Number(url.split("/").pop()), duration_s: 120, tier, players: [], events: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json", ...(replayReady ? { "x-mapcro-timeline": "client-v2" } : {}) },
+          });
+        }
+        if (url.includes("/replays/")) {
+          return new Response(JSON.stringify(replayReady ? { state: "done", source: "client" } : { state: "none" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response("{}", { status: 404 });
+      }),
+    );
+
+    const parseStub = vi.fn<typeof parseDemoInBrowser>(async () => ({ blob: new Blob(['{"ok":true}']), gzip: true }));
+    const { h, end } = createRoot((dispose) => ({
+      h: createPlayerHost(BOARD, "tok", undefined, undefined, parseStub),
+      end: dispose,
+    }));
+
+    try {
+      await h.open(ID, { attach: false });
+
+      // 1. Start `upload(..., { attach: true, opened })` whose `POST .../reserve` resolves `"ready"`
+      // right as `parseInBrowser()` supersedes it; also fire a second `parseInBrowser()` click synchronously.
+      let openedCount = 0;
+      const dem = new File([minimal6v6DemoBytes()], `${ID}.dem`);
+      const uploadDone = h.upload(dem, { attach: true, opened: () => (openedCount += 1) });
+      await vi.waitFor(() => expect(releaseReserveGate).toBeTypeOf("function"));
+      expect(h.job()?.state).toBe("waiting");
+
+      // Double-click `parseInBrowser()` before `releaseReserveGate` resolves: synchronous `inflight` claim
+      // must block the second call and preserve `inherited.attach` / `opened`.
+      const p1 = h.parseInBrowser();
+      const p2 = h.parseInBrowser();
+      releaseReserveGate!();
+      await Promise.all([uploadDone, p1, p2]);
+
+      expect(parseStub).toHaveBeenCalledTimes(1);
+      expect(calls.filter((c) => c === `DELETE /api/boards/${BOARD}/replays/${ID}/reserve`)).toHaveLength(1);
+      expect(calls.some((c) => c.endsWith("/upload"))).toBe(false);
+      expect(openedCount).toBe(1);
+      expect(h.matches()).toContain(Number(ID));
+      expect(h.sent()).toBeUndefined();
+
+      // 2. Superseding a waiting upload with an unreadable `File` (`looksLikeDemo` throws -> `file_gone`)
+      // and a bad-magic `File` (`not_a_replay`) must NOT leave `job()` wedged at `"waiting"` or `"parsing"`.
+      replayReady = false;
+      reserveMode = "waiting";
+      await h.open(OTHER_ID, { attach: false });
+      const validOther = new File([minimal6v6DemoBytes()], `${OTHER_ID}.dem`);
+      await h.take(validOther);
+      await vi.waitFor(() => expect(h.job()?.state).toBe("waiting"));
+
+      const unreadableFile = new File([minimal6v6DemoBytes()], `${OTHER_ID}.dem`);
+      unreadableFile.slice = () =>
+        ({
+          arrayBuffer: () => Promise.reject(new DOMException("The requested file could not be read", "NotReadableError")),
+        }) as Blob;
+      await h.parseInBrowser(unreadableFile);
+      expect(h.job()?.state).toBe("none");
+      expect(h.problem()).toEqual({ code: "file_gone", step: "upload" });
+      expect(h.hasLocalFile()).toBe(false);
+
+      const badMagicFile = new File([new TextEncoder().encode("NOT_A_DEM_FILE")], `${OTHER_ID}.dem`);
+      await h.parseInBrowser(badMagicFile);
+      expect(h.job()?.state).toBe("none");
+      expect(h.problem()).toEqual({ code: "not_a_replay", step: "upload" });
+      expect(h.hasLocalFile()).toBe(false);
+
+      // 3. Switching matches while `api.attach` is in flight must not invoke `inherited.opened` or mutate `matches` for the old match.
+      const THIRD_ID = "130816397";
+      await h.open(THIRD_ID, { attach: false });
+      let thirdOpened = 0;
+      let releaseAttach!: () => void;
+      const origFetch = globalThis.fetch;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.endsWith(`/matches/${THIRD_ID}`) && init?.method === "PUT") {
+            await new Promise<void>((r) => {
+              releaseAttach = r;
+            });
+            return new Response(null, { status: 204 });
+          }
+          return origFetch(input, init);
+        }),
+      );
+      const thirdDem = new File([minimal6v6DemoBytes()], `${THIRD_ID}.dem`);
+      void h.upload(thirdDem, { attach: true, opened: () => (thirdOpened += 1) });
+      await vi.waitFor(() => expect(h.job()?.state).toBe("waiting"));
+      const thirdParse = h.parseInBrowser();
+      await vi.waitFor(() => expect(releaseAttach).toBeTypeOf("function"));
+      await h.open(OTHER_ID, { attach: false });
+      releaseAttach();
+      await thirdParse;
+      expect(thirdOpened).toBe(0);
+      expect(h.matches()).not.toContain(Number(THIRD_ID));
+    } finally {
+      end();
+    }
   });
 });

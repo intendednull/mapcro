@@ -291,7 +291,7 @@
             rust
             rust-analyzer
             cargo-nextest
-            wasm-bindgen-cli  # must match the wasm-bindgen crate pin in crates/wasm
+            wasm-bindgen-cli  # must match the wasm-bindgen crate pin in crates/wasm and crates/replay-wasm
             binaryen          # wasm-opt
             just
             nodejs_24         # Quint CLI (npm) and the web client

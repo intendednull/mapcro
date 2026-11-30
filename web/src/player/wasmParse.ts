@@ -18,6 +18,7 @@ export class BrowserParseError extends Error {
 
 export interface WorkerLike {
   onmessage: ((ev: MessageEvent<WorkerResponse>) => void) | null;
+  onmessageerror?: ((ev: MessageEvent) => void) | null | undefined;
   onerror: ((ev: ErrorEvent) => void) | null;
   postMessage(message: WorkerRequest): void;
   terminate(): void;
@@ -79,10 +80,17 @@ export function parseDemoInBrowser(
         finish(() => reject(new BrowserParseError(msg.code || "parse_failed")));
       }
     };
+    worker.onmessageerror = () => {
+      finish(() => reject(new BrowserParseError("parse_failed")));
+    };
     worker.onerror = () => {
       finish(() => reject(new BrowserParseError("parse_failed")));
     };
-    worker.postMessage({ file, matchId: id });
+    try {
+      worker.postMessage({ file, matchId: id });
+    } catch {
+      finish(() => reject(new BrowserParseError("parse_failed")));
+    }
   }).finally(() => {
     worker.terminate();
   });

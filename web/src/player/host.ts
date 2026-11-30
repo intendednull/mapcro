@@ -602,16 +602,37 @@ export function createPlayerHost(
     setStatus("");
     setProblem(undefined);
     setSent({ id, loaded: 0, total: f.size });
-    const turnPromise = turn(id, f.size, ctl.signal, me);
+    const turnPromise = (async () => {
+      const r = await turn(id, f.size, ctl.signal, me);
+      if ((me.superseded || ctl.signal.aborted) && r === "ready") {
+        const p = api.release(id);
+        me.releasing = me.releasing ? me.releasing.then(() => p) : p;
+      }
+      return r;
+    })();
     me.done = turnPromise.then(() => undefined);
     const got = await turnPromise;
+    if (me.superseded || ctl.signal.aborted) {
+      if (inflight === me) {
+        inflight = undefined;
+        setSent(undefined);
+      }
+      await me.releasing;
+      if (gone || me.superseded || matchId() !== id) return;
+      setJob(undefined);
+      setProblem({ code: "aborted", step: "upload" });
+      return void (await watch(id));
+    }
     if (got !== "ready") {
-      if (inflight === me) inflight = undefined;
-      setSent(undefined);
+      if (inflight === me) {
+        inflight = undefined;
+        setSent(undefined);
+      }
       if (gone || me.superseded || matchId() !== id) return;
       if (got === "done") {
         // The match's replay came from Valve meanwhile: the board shows it, nothing to send.
         if (opts.attach && (await api.attach(id).catch(() => false))) {
+          if (gone || matchId() !== id) return;
           setMatches([Number(id), ...matches().filter((m) => m !== Number(id))]);
           opts.opened?.();
         }
@@ -642,7 +663,7 @@ export function createPlayerHost(
       id,
       f,
       (loaded, total) => {
-        setSent({ id, loaded, total });
+        if (inflight === me) setSent({ id, loaded, total });
         // Past the first MiB the server has seen the file's header (a non-replay is refused
         // there), so a match isn't attached for a file that was never a replay.
         if (opts.attach && loaded >= Math.min(total, 1 << 20) && loaded < total) void attach();
@@ -651,8 +672,10 @@ export function createPlayerHost(
     );
     ended = true;
     failed = !!e;
-    if (inflight === me) inflight = undefined;
-    setSent(undefined);
+    if (inflight === me) {
+      inflight = undefined;
+      setSent(undefined);
+    }
     if (opts.attach && !e) await attach();
     else await attaching;
     if (gone || me.superseded || matchId() !== id) return;
@@ -671,7 +694,7 @@ export function createPlayerHost(
     const named = idFromName(f.name);
     if (named && named !== id) return setStatus(`That file is match ${named}, not ${id}`);
     setStatus("");
-    const ok = await looksLikeDemo(f);
+    const ok = await looksLikeDemo(f).catch(() => false);
     if (gone || matchId() !== id) return;
     if (!ok) return refuse("not_a_replay");
     setLocalFile({ id, file: f });
@@ -690,39 +713,64 @@ export function createPlayerHost(
     if (!isDem(candidate.name)) return setStatus(NOT_DEM);
     const named = idFromName(candidate.name);
     if (named && named !== id) return setStatus(`That file is match ${named}, not ${id}`);
+    let prev: Inflight | undefined;
     let inherited: { attach?: boolean; opened?: () => void } | undefined;
     if (inflight?.id === id && inflight.kind === "upload" && job()?.state === "waiting") {
-      const prev = inflight;
+      prev = inflight;
       inherited = prev.opts;
       prev.superseded = true;
       prev.ctl.abort();
-      inflight = undefined;
-      setSent(undefined);
-      await prev.done;
-      await prev.releasing;
-      if (gone || matchId() !== id) return;
     } else if (inflight) {
       return;
     }
-    setStatus("");
-    const ok = await looksLikeDemo(candidate);
-    if (gone || matchId() !== id || inflight) return;
-    if (!ok) return refuse("not_a_replay");
-    setLocalFile({ id, file: candidate });
     const ctl = new AbortController();
-    const me: Inflight = { id, ctl, kind: "browser" };
+    const me: Inflight = { id, ctl, kind: "browser", ...(inherited ? { opts: inherited } : {}) };
     inflight = me;
+    setSent(undefined);
+    setStatus("");
     setProblem(undefined);
     setJob({ state: "parsing", source: "upload" });
     setParsePct({ id, pct: 0 });
     const end = (code?: string) => {
-      if (inflight === me) inflight = undefined;
-      setParsePct(undefined);
+      if (inflight === me) {
+        inflight = undefined;
+        setParsePct(undefined);
+      }
+      if (code === "aborted" && localFile()?.id === id) {
+        setLocalFile(undefined);
+      }
       if (matchId() !== id) return;
       setJob(undefined);
       if (code === "outdated_parser") markOutdated();
       if (code && code !== "aborted") setProblem({ code, step: "upload" });
     };
+    if (prev) {
+      await prev.done;
+      await prev.releasing;
+    }
+    if (gone) return end();
+    if (ctl.signal.aborted || matchId() !== id) {
+      end("aborted");
+      return void (matchId() !== id || (await watch(id)));
+    }
+    let ok = false;
+    let readFailed = false;
+    try {
+      ok = await looksLikeDemo(candidate);
+    } catch {
+      readFailed = true;
+    }
+    if (gone) return end();
+    if (ctl.signal.aborted || matchId() !== id) {
+      end("aborted");
+      return void (matchId() !== id || (await watch(id)));
+    }
+    if (readFailed || !ok) {
+      if (localFile()?.id === id) setLocalFile(undefined);
+      end(readFailed ? "file_gone" : "not_a_replay");
+      return void (await watch(id));
+    }
+    setLocalFile({ id, file: candidate });
     let res: BrowserParseResult;
     try {
       res = await parseRunner(candidate, id, {
@@ -732,22 +780,26 @@ export function createPlayerHost(
         },
       });
     } catch (err) {
-      const code = (err as { code?: string }).code ?? "parse_failed";
+      if (gone) return end();
+      const code = ctl.signal.aborted ? "aborted" : ((err as { code?: string }).code ?? "parse_failed");
       end(code);
-      return void (gone || matchId() !== id || (await watch(id)));
+      return void (matchId() !== id || (await watch(id)));
     }
-    if (gone || ctl.signal.aborted) {
+    if (gone) return end();
+    if (ctl.signal.aborted || matchId() !== id) {
       end("aborted");
-      return void (gone || matchId() !== id || (await watch(id)));
+      return void (matchId() !== id || (await watch(id)));
     }
     const e = await api.uploadTimeline(id, res.blob, ctl.signal, res.gzip);
     if (gone) return end();
+    if (!e && localFile()?.id === id) setLocalFile(undefined);
     end(e);
-    if (!e && inherited?.attach && (await api.attach(id).catch(() => false))) {
+    if (!e && inherited?.attach && matchId() === id && (await api.attach(id).catch(() => false))) {
+      if (gone || matchId() !== id) return;
       setMatches([Number(id), ...matches().filter((m) => m !== Number(id))]);
       inherited.opened?.();
     }
-    if (matchId() !== id) return;
+    if (gone || matchId() !== id) return;
     if (!e && problem()?.step === "load") setProblem(undefined);
     await watch(id);
   };
@@ -822,7 +874,10 @@ export function createPlayerHost(
     }
     await takeLocal(r.id, r.timeline, r.file);
   };
-  const cancelUpload = () => inflight?.ctl.abort();
+  const cancelUpload = () => {
+    if (inflight?.kind === "browser") setLocalFile(undefined);
+    inflight?.ctl.abort();
+  };
   /** An upload refused before it started (the file isn't a replay). */
   const refuse = (code: string) => setProblem({ code, step: "upload" });
   /** This tab is uploading the open match. */

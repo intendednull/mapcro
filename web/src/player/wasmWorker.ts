@@ -57,6 +57,8 @@ export async function compressTimeline(
     // Copy into an ArrayBuffer-backed view so BufferSource typing is strict across TS libs.
     const view = new Uint8Array(standaloneBuffer(raw));
     const writeDone = writer.write(view).then(() => writer.close());
+    // Prevent an unhandled rejection if the stream errors while `reader.read()` is awaiting.
+    writeDone.catch(() => {});
     const reader = cs.readable.getReader();
     const chunks: Uint8Array[] = [];
     let total = 0;
