@@ -415,6 +415,14 @@ export const idbCount = (p: Page): Promise<number> =>
 export const markWatch = (p: Page): Promise<void> =>
   p.evaluate(() => (window as unknown as { __mark: () => void }).__mark());
 
+/** Atomically reset `__since` and traverse history back by `steps` in one `evaluate` turn so live
+ * rAF/timers cannot fire in a CDP gap before navigation begins. */
+export const markAndGo = (p: Page, steps: number): Promise<void> =>
+  p.evaluate((n) => {
+    (window as unknown as { __mark: () => void }).__mark();
+    history.go(-n);
+  }, steps);
+
 /** The places in `now` that `base` never set from. */
 export const beyond = (now: string[], base: string[]) => [...new Set(now)].filter((at) => !base.includes(at));
 

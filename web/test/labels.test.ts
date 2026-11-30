@@ -94,9 +94,29 @@ function expandExpr(node: ts.Expression): Expanded {
 
 function hasAllowComment(sf: ts.SourceFile, node: ts.Node): boolean {
   const full = sf.getFullText();
+  const attrStart = node.getStart(sf);
+  const attrStartLine = sf.getLineAndCharacterOfPosition(attrStart).line;
+  const attrEndLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line;
+  // Comments on their own line(s) before the attribute (after any preceding token's newline).
   const leading = ts.getLeadingCommentRanges(full, node.getFullStart()) ?? [];
+  // Inline same-line comments immediately before `node` (TS attaches same-line trivia after a
+  // preceding token to `getTrailingCommentRanges(full, node.getFullStart())`).
+  const inlineBefore = (ts.getTrailingCommentRanges(full, node.getFullStart()) ?? []).filter((r) => r.end <= attrStart);
   const trailing = ts.getTrailingCommentRanges(full, node.getEnd()) ?? [];
-  return [...leading, ...trailing].some((r) => full.slice(r.pos, r.end).includes(ALLOW_MARKER));
+  const hasAdjacentLeading = leading.some((r) => {
+    if (!full.slice(r.pos, r.end).includes(ALLOW_MARKER)) return false;
+    const endLine = sf.getLineAndCharacterOfPosition(r.end).line;
+    return endLine === attrStartLine || endLine === attrStartLine - 1;
+  });
+  const hasInlineBefore = inlineBefore.some((r) => {
+    if (!full.slice(r.pos, r.end).includes(ALLOW_MARKER)) return false;
+    return sf.getLineAndCharacterOfPosition(r.end).line === attrStartLine;
+  });
+  const hasSameLineTrailing = trailing.some((r) => {
+    if (!full.slice(r.pos, r.end).includes(ALLOW_MARKER)) return false;
+    return sf.getLineAndCharacterOfPosition(r.pos).line === attrEndLine;
+  });
+  return hasAdjacentLeading || hasInlineBefore || hasSameLineTrailing;
 }
 
 function attrName(name: ts.JsxAttributeName): string {
@@ -119,7 +139,6 @@ function extractLabels(text: string, fileName = "input.tsx"): string[] {
           out.push(...expandExpr(init.expression).values);
         }
       }
-      return;
     }
     ts.forEachChild(node, visit);
   };
@@ -220,16 +239,53 @@ describe("labels AST linter (TD-23)", () => {
     expect(good.prose).toEqual([]);
   });
 
-  it("respects explicit labels-allow comments on intentional exceptions", () => {
+  it("respects line-adjacent labels-allow comments and rejects blank-line-separated orphans", () => {
     const allowed = checkSource(`
       const G = () => (
-        <span
-          /* labels-allow: intentional map timer hover */
-          title="Respawns in 1:23 at the northern mid camp."
-        />
+        <>
+          <span
+            /* labels-allow: intentional map timer hover */
+            title="Respawns in 1:23 at the northern mid camp."
+          />
+          <span /* labels-allow: inline */ aria-label="Respawns in 1:23 at the northern mid camp." />
+        </>
       );
     `);
     expect(allowed.found).toEqual([]);
+
+    const orphaned = checkSource(`
+      const H = () => (
+        <span
+          /* labels-allow: orphaned comment above a blank line */
+
+          title="This attribute below a blank line is still caught."
+        />
+      );
+    `);
+    expect(orphaned.long).toEqual(["This attribute below a blank line is still caught."]);
+    expect(orphaned.prose).toEqual(["This attribute below a blank line is still caught."]);
+  });
+
+  it("traverses nested JSX inside title/aria-label expression containers", () => {
+    const nestedJsx = checkSource(`
+      const I = () => (
+        <Panel
+          title={
+            <button title="Click this button to open the full hero build panel.">
+              <span aria-label="Also explains way too much inside nested JSX." />
+            </button>
+          }
+        />
+      );
+    `);
+    expect(nestedJsx.long).toEqual([
+      "Click this button to open the full hero build panel.",
+      "Also explains way too much inside nested JSX.",
+    ]);
+    expect(nestedJsx.prose).toEqual([
+      "Click this button to open the full hero build panel.",
+      "Also explains way too much inside nested JSX.",
+    ]);
   });
 });
 

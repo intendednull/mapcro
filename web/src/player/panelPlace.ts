@@ -157,7 +157,7 @@ export function movable(el: HTMLElement, o: Movable) {
     const pane = () => el.offsetParent as HTMLElement | null;
     const measure = () => {
       const p = pane();
-      return p && paneOf(p, paneControls(p));
+      return p && paneOf(p);
     };
     const layout = () => {
       const p = measure();

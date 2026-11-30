@@ -679,6 +679,10 @@ async function openBoard(browser: Browser, r: Row, url: string) {
     await Promise.all([
       expect(a.getByTestId("match-tier")).toHaveText("Full replay"),
       expect(b.getByTestId("match-tier")).toHaveText("Full replay"),
+      // Wait for any lagging peer teardown from the previous scenario on this shared board so
+      // `follow-Coach` always resolves to a single peer.
+      expect(a.locator('[data-person="Coach"]')).toHaveCount(0),
+      expect(b.locator('[data-person="Second"]')).toHaveCount(0),
     ]);
   } else {
     // First client on a fresh board creates and saves the initial live layer before `b` joins

@@ -23,7 +23,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Page, type Route, expect, test } from "./fixtures";
-import { type Fresh, beyond, editLink, freshLanding as freshLandingAt, gesture, joinNew, markWatch, revealControls, running, sinceOf, watch } from "./helpers";
+import { type Fresh, beyond, editLink, freshLanding as freshLandingAt, gesture, joinNew, markAndGo, revealControls, running, sinceOf, watch } from "./helpers";
 import { loadSyntheticMatch, stillTimeline } from "./match-helpers";
 import { Server, newBoardUrl } from "./server";
 
@@ -63,8 +63,7 @@ async function open(p: Page, url: string) {
 /** Leave the board by the browser's Back (`steps` entries back): to the landing, the page never
  * reloaded. Requests, timeouts and rAFs are counted from here. */
 async function back(p: Page, steps = 1) {
-  await markWatch(p);
-  await p.evaluate((n) => history.go(-n), steps);
+  await markAndGo(p, steps);
   await expect(p.getByTestId("open-match")).toBeVisible();
 }
 

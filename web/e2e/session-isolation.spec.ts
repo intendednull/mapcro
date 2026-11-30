@@ -52,7 +52,7 @@ interface Ctx {
   me: Page;
   a: string;
   b: string;
-  /** Count of `"Entry"` commit frames received on `me`'s WebSockets (to wait for strip undo/redo commits). */
+  /** Count of `"Entry"` commit frames received on `me`'s session room WebSocket (to wait for strip undo/redo commits). */
   commits: () => number;
   /** Open tab 0 (A) or 1 (B), waiting for its board. */
   go(i: 0 | 1, timeout?: number): Promise<void>;
@@ -67,11 +67,17 @@ async function twoTabs(browser: Browser): Promise<Ctx> {
   const s = (await r.json()) as { session: string; owner_token: string };
   let commitCount = 0;
   const me = await joinNew(browser, `${server.url}/s/${s.session}#${s.owner_token}`, "Coach", (p) => {
-    p.on("websocket", (ws) =>
+    p.on("websocket", (ws) => {
+      let isSessionWs = false;
+      ws.on("framesent", (f) => {
+        if (typeof f.payload === "string" && f.payload.includes('"t":"auth"') && f.payload.includes(`"board":"${s.session}"`)) {
+          isSessionWs = true;
+        }
+      });
       ws.on("framereceived", (f) => {
-        if (typeof f.payload === "string" && f.payload.includes('"Entry"')) commitCount += 1;
-      }),
-    );
+        if (isSessionWs && typeof f.payload === "string" && f.payload.includes('"Entry"')) commitCount += 1;
+      });
+    });
   });
   await me.getByTestId("add-game").click();
   await me.getByTestId("add-paste").fill(b);

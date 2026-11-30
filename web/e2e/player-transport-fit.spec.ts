@@ -284,11 +284,15 @@ test("TD-158: at 720 px desktop width .board-app .stage keeps overflow: clip and
         }
         return maxScroll;
       };
-      // First check whether natural DOM content already overflows `.stage` at 720 px; if TD-156's
-      // responsive wrapping fits everything inside `clientWidth`, attach a temporary edge button
-      // protruding past `.stage`'s right border to exercise the focus-scroll boundary directly.
+      // First check whether any existing focusable control already protrudes past `.stage`'s right
+      // border at 720 px; if TD-156 keeps every focusable inside `.stage`, attach a temporary edge
+      // button protruding past `.stage`'s right border to exercise the focus-scroll boundary directly.
+      const stageRect = el.getBoundingClientRect();
+      const hasOverflowingFocusable = [...el.querySelectorAll<HTMLElement>("button, select, input, summary, [tabindex]")]
+        .filter((c) => c.offsetWidth > 0 && c.offsetHeight > 0 && !(c as HTMLButtonElement).disabled)
+        .some((c) => c.getBoundingClientRect().right > stageRect.right + 1);
       let probe: HTMLButtonElement | undefined;
-      if (el.scrollWidth <= el.clientWidth) {
+      if (!hasOverflowingFocusable) {
         probe = document.createElement("button");
         probe.type = "button";
         probe.textContent = "Edge";
