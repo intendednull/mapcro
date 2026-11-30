@@ -365,12 +365,15 @@ impl ObjTracker {
 pub type Failure = &'static str;
 
 /// The demo's content build and server start tick, from its header alone (cheap: read before
-/// the full parse).
-#[cfg(feature = "mmap")]
+/// the full parse, streamed without mapping the file).
 pub fn header(path: &Path) -> Result<(u32, i32), Failure> {
-    let parser = boon::Parser::from_file(path).map_err(|_| reason::NOT_A_REPLAY)?;
-    parser.verify().map_err(|_| reason::NOT_A_REPLAY)?;
-    checked(parser.file_header().map_err(|_| reason::NOT_A_REPLAY)?)
+    let mut f = std::fs::File::open(path).map_err(|_| reason::NOT_A_REPLAY)?;
+    header_reader(&mut f)
+}
+
+/// [`header`] from any [`std::io::Read`], reading only the 16-byte header and `DEM_FileHeader`.
+pub fn header_reader(r: &mut impl std::io::Read) -> Result<(u32, i32), Failure> {
+    peek_header(r).map(|(h, _)| h)
 }
 
 /// A Deadlock demo's content build and server start tick from its `DEM_FileHeader`.
@@ -461,9 +464,14 @@ pub fn observe_stream<R: std::io::Read>(
 /// parsed, as [`header`] does for a file. Returns the bytes it read, to be read again.
 fn peek_header(r: &mut impl std::io::Read) -> Result<((u32, i32), Vec<u8>), Failure> {
     use crate::preview::{cmd, header};
-    // The file header (16 bytes) and the longest command header (three 5-byte varints).
-    let mut read = vec![0; 16 + 15];
-    r.read_exact(&mut read).map_err(|_| reason::NOT_A_REPLAY)?;
+    // The file header (16 bytes) and up to the longest command header (three 5-byte varints).
+    let mut read = Vec::with_capacity(16 + 15);
+    r.take(16 + 15)
+        .read_to_end(&mut read)
+        .map_err(|_| reason::NOT_A_REPLAY)?;
+    if read.len() < 16 {
+        return Err(reason::NOT_A_REPLAY);
+    }
     let h = header(&read[16..])
         .filter(|h| {
             read[..8] == *crate::DEM_MAGIC && h.cmd == cmd::FILE_HEADER && h.size <= 1 << 20
