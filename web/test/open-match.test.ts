@@ -16,7 +16,7 @@ import { loadGame } from "../src/session/AddGame";
 import { NOT_DEM } from "../src/player/ReplayHelp";
 import { noticeFor } from "../src/player/notice";
 
-const dem = (name: string) => new File([new Uint8Array([1, 2, 3])], name);
+const dem = (name: string) => new File([new Uint8Array([1, 2, 3])], name, { lastModified: 0 });
 
 function fakeDeps(over: Partial<OpenMatchDeps> = {}) {
   const remembered: unknown[] = [];
