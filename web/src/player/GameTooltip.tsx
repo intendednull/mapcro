@@ -378,6 +378,7 @@ export function Hover(p: { tip: () => JSX.Element | false | null | undefined; ch
 function TipFloat(p: { anchor: () => HTMLSpanElement | undefined; hide: () => void; children: JSX.Element }) {
   let float: HTMLDivElement | undefined;
   const [at, setAt] = createSignal<{ left: number; top: number } | null>(null);
+  const inPhoneScene = () => !!p.anchor()?.closest(".phone:not(.phone-player)");
   // Placed as soon as it's drawn (the effect runs after it renders), and again a frame later
   // for anything that changed its size since: right of the anchor if it fits, else left; kept
   // on screen.
@@ -385,10 +386,38 @@ function TipFloat(p: { anchor: () => HTMLSpanElement | undefined; hide: () => vo
     const anchor = p.anchor();
     const el = (anchor?.firstElementChild as HTMLElement | null) ?? anchor;
     if (!el || !float) return;
-    const a = el.getBoundingClientRect();
-    const f = float.getBoundingClientRect();
     const gap = 8;
     const vw = window.innerWidth, vh = window.innerHeight;
+    const phone = anchor?.closest<HTMLElement>(".phone:not(.phone-player)");
+    if (phone) {
+      const roster = phone.querySelector<HTMLElement>(".tb-host");
+      const bottomChrome = phone.querySelector<HTMLElement>(".pl-bar") ?? phone.querySelector<HTMLElement>(".p-nav");
+      const minTop = roster ? Math.max(gap, Math.round(roster.getBoundingClientRect().bottom) + 4) : gap;
+      const maxBottom = bottomChrome ? Math.min(vh - gap, Math.round(bottomChrome.getBoundingClientRect().top) - 4) : vh - gap;
+      const bandH = maxBottom - minTop;
+      const useBand = bandH >= 200;
+      const boundTop = useBand ? minTop : gap;
+      const boundBottom = useBand ? maxBottom : vh - gap;
+      float.style.setProperty("--gt-max-h", `${Math.max(120, boundBottom - boundTop)}px`);
+      const a = el.getBoundingClientRect();
+      const f = float.getBoundingClientRect();
+      let left: number;
+      let top: number;
+      if (useBand) {
+        left = Math.max(gap, Math.min(vw - f.width - gap, Math.round((vw - f.width) / 2)));
+        top = a.top - gap - f.height >= boundTop ? a.top - gap - f.height : boundTop;
+        top = Math.max(boundTop, Math.min(top, boundBottom - f.height));
+      } else {
+        left = a.right + gap;
+        if (left + f.width > vw - gap) left = a.left - gap - f.width;
+        if (left < gap) left = Math.max(gap, Math.min(vw - f.width - gap, Math.round((vw - f.width) / 2)));
+        top = Math.max(boundTop, Math.min(a.top, boundBottom - f.height));
+      }
+      setAt({ left: Math.round(left), top: Math.round(top) });
+      return;
+    }
+    const a = el.getBoundingClientRect();
+    const f = float.getBoundingClientRect();
     let left = a.right + gap;
     if (left + f.width > vw - gap) left = a.left - gap - f.width;
     if (left < gap) left = Math.max(gap, Math.min(vw - f.width - gap, a.left));
@@ -404,8 +433,11 @@ function TipFloat(p: { anchor: () => HTMLSpanElement | undefined; hide: () => vo
   });
   // Escape closes the tooltip first, not the panel it's in (captured before their listeners).
   const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.hide(); } };
-  const away = (e: PointerEvent) => { if (!p.anchor()?.contains(e.target as Node)) p.hide(); };
-  const hide = () => p.hide();
+  const away = (e: PointerEvent) => { if (!p.anchor()?.contains(e.target as Node) && !float?.contains(e.target as Node)) p.hide(); };
+  const hide = (e: Event) => {
+    if (float && (e.target === float || float.contains(e.target as Node))) return;
+    p.hide();
+  };
   onMount(() => {
     window.addEventListener("keydown", key, true);
     window.addEventListener("pointerdown", away, true);
@@ -418,7 +450,7 @@ function TipFloat(p: { anchor: () => HTMLSpanElement | undefined; hide: () => vo
   });
   return (
     <Portal>
-      <div ref={float} class="gt-float" role="tooltip" data-testid="game-tooltip-float" style={at() ? { left: `${at()!.left}px`, top: `${at()!.top}px` } : { left: "0px", top: "0px", visibility: "hidden" }}>
+      <div ref={float} class={cx("gt-float", inPhoneScene() && "gt-phone-scene")} role="tooltip" data-testid="game-tooltip-float" style={at() ? { left: `${at()!.left}px`, top: `${at()!.top}px` } : { left: "0px", top: "0px", visibility: "hidden" }}>
         {p.children}
       </div>
     </Portal>

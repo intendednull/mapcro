@@ -14,12 +14,17 @@ import type { PlayerHost } from "../player/host";
  * has builds to show (a scene without a snapshot doesn't: nothing is open there, and Tab stays
  * the browser's). Call inside the bar's component.
  */
-export function buildPanels(host: PlayerHost, bar: () => HTMLElement | undefined, enabled: () => boolean = () => true) {
+export function buildPanels(
+  host: PlayerHost,
+  bar: () => HTMLElement | undefined,
+  enabled: () => boolean = () => true,
+  canInspect: (key: string) => boolean = () => true,
+) {
   const { openBuild, setOpenBuild, allBuilds, setAllBuilds, tabHeld, setTabHeld } = host;
   const popover = { open: host.buildPopover, set: host.setBuildPopover };
   /** Every build open: the button, or Tab held. */
   const all = () => enabled() && (allBuilds() || tabHeld());
-  const expanded = (key: string) => enabled() && (tabHeld() || allBuilds() || openBuild() === key);
+  const expanded = (key: string) => enabled() && (tabHeld() || allBuilds() || (openBuild() === key && canInspect(key)));
   // A build opens with neither popover open, as a fresh one did when the popovers were the DOM's.
   const close = () => batch(() => { setOpenBuild(undefined); setAllBuilds(false); host.setBuildPopover("none"); });
   const toggleAll = () => batch(() => { setOpenBuild(undefined); setAllBuilds(v => !v); host.setBuildPopover("none"); });
@@ -36,13 +41,21 @@ export function buildPanels(host: PlayerHost, bar: () => HTMLElement | undefined
   onMount(() => {
     const outside = (event: PointerEvent) => {
       if (!enabled()) return;
+      const target = event.target as Element | null;
       const el = bar();
-      if (el && !el.contains(event.target as Node) && !(event.target as Element).closest(".pl-bar")) close();
+      if (
+        el &&
+        !el.contains(event.target as Node) &&
+        !target?.closest?.(".pl-bar, .phone-build-sheet, .gt-float, .p-dock-tabs, [data-testid=phone-all-builds]")
+      ) {
+        close();
+      }
     };
     const key = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (!enabled() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], dialog')) return;
-      if (event.key === "Escape" && (allBuilds() || openBuild())) {
+      const open = openBuild();
+      if (event.key === "Escape" && (allBuilds() || (!!open && canInspect(open)))) {
         close();
         event.preventDefault();
       }
@@ -59,14 +72,14 @@ export function buildPanels(host: PlayerHost, bar: () => HTMLElement | undefined
     };
     const release = (event: KeyboardEvent) => { if (event.key === "Tab") setTabHeld(false); };
     const blur = () => setTabHeld(false);
-    document.addEventListener("pointerdown", outside);
+    document.addEventListener("pointerdown", outside, true);
     window.addEventListener("keyup", release);
     window.addEventListener("blur", blur);
     window.addEventListener("keydown", key);
     window.addEventListener("keydown", tabDown, true);
     onCleanup(() => {
       window.removeEventListener("keydown", tabDown, true);
-      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", blur);

@@ -1482,3 +1482,88 @@ html.phone-shell :is(input:not([type=range], [type=checkbox], [type=radio]), tex
   .phone-build-row > .phone-row-items { grid-column: 2 / -1; grid-row: 2; }
   .phone-build-row > .phone-row-items:empty { display: none; }
 }
+
+/* ---- Scene builds on the phone (TopBar compact + PhoneBuildSheet) ---- */
+.phone .p-title-text { min-width: 0; }
+.phone .p-title:has(.p-scene-all-builds) {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 0 12px;
+}
+.phone .p-title:has(.p-scene-all-builds) .p-title-text { flex: 1 1 0; min-width: 0; }
+.phone .p-title:has(.p-scene-all-builds) h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .p-scene-all-builds {
+  flex: none; height: 44px; padding: 0 10px; font-size: 13px; white-space: nowrap;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text);
+}
+.phone .p-scene-all-builds[aria-expanded="true"] {
+  border-color: var(--brass); background: color-mix(in srgb, var(--brass) 16%, var(--raised)); color: var(--text);
+}
+/* Tightens the compact bar's top inset by the 7 px `.p-title` gains from the 44 px All builds
+   target (`44 + 2 + 101 = 147 px`, matching `37 + 2 + 108 = 147 px`), keeping FM-130 at 0 px. */
+.phone:not(.phone-player):has(.p-scene-all-builds) > .tb-host { height: 101px; margin-top: 2px; }
+.phone:not(.phone-player):has(.p-scene-all-builds) > .tb-host .tb-team { top: 8px; }
+.phone:not(.phone-player):has(.p-scene-all-builds) > .tb-host .tb-team.enemy { top: 56px; }
+.phone .tb-host .tb-player.card-art :is(.tb-focus, .tb-pick) { top: 0; left: 0; }
+
+.phone .tb-host .tb-player.build-open .tb-disc { box-shadow: 0 0 0 2px var(--brass); }
+.phone .tb-host .tb-player.build-open .tb-focus[aria-expanded="true"] {
+  outline: 2px solid var(--brass); outline-offset: -2px; border-radius: 8px;
+}
+
+.phone:not(.phone-player) .phone-build-sheet {
+  left: 0; right: 0; bottom: var(--scene-sheet-bottom, 53px); z-index: 56;
+  max-height: min(50dvh, calc(100dvh - var(--scene-sheet-bottom, 53px) - var(--scene-sheet-top, 192px)));
+  padding: 0 8px 8px; box-sizing: border-box;
+  background: var(--panel); border: 0; border-top: 1px solid var(--line);
+  border-radius: 16px 16px 0 0; box-shadow: 0 -8px 32px #0008;
+}
+.phone:not(.phone-player) .phone-build-sheet:focus { outline: none; }
+.phone:not(.phone-player) .phone-build-sheet .phone-build-content {
+  overscroll-behavior: contain; touch-action: pan-y;
+}
+@media (orientation: landscape) {
+  .phone:not(.phone-player) .phone-build-sheet {
+    max-height: calc(100dvh - var(--scene-sheet-bottom, 0px) - var(--scene-sheet-top, 192px));
+  }
+}
+@media (orientation: landscape) and (max-height: 400px) {
+  .phone:not(.phone-player) .phone-build-sheet .p-sheet-head { height: 44px; }
+}
+
+.phone:not(.phone-player) .phone-build-sheet .tb-order > summary { line-height: 44px; font-size: 13px; }
+.phone:not(.phone-player) .phone-build-sheet .tb-order .tb-effects-body { max-height: none; padding: 4px; }
+.phone:not(.phone-player) .phone-build-sheet .tb-order .tb-order-row { gap: 8px; padding: 4px 6px; font-size: 13px; }
+.phone:not(.phone-player) .phone-build-sheet .tb-order .tb-order-name { display: inline; }
+.phone:not(.phone-player) .phone-build-sheet .tb-order .tb-order-row > span {
+  flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.phone:not(.phone-player) .phone-build-sheet .tb-order .tb-order-row b { flex: none; }
+
+.phone:not(.phone-player) .phone-build-sheet .phone-build-list {
+  --u: .6px; --t1: #D4860B; --t1fg: #201500; --t2: #4D75C3; --t2fg: #FFFFFF;
+}
+.phone:not(.phone-player) .phone-build-sheet .phone-build-list .tb-disc {
+  top: 0; left: 50%; transform: translateX(-50%); font-size: 12px;
+}
+.phone:not(.phone-player) .phone-build-sheet .phone-build-list .tb-img {
+  top: -20px; left: 50%; transform: translateX(-50%);
+}
+.phone:not(.phone-player) .phone-build-sheet .phone-build-list .tb-badge.card-badge .tb-disc {
+  top: 9px; place-items: start center; line-height: 20px;
+}
+.phone:not(.phone-player) .phone-build-sheet .phone-build-list .tb-img.hero-card { top: -6px; }
+.phone:not(.phone-player) .phone-build-sheet .phone-build-list .tb-player.dead .tb-badge {
+  filter: grayscale(1) brightness(.45);
+}
+.phone:not(.phone-player) .phone-build-sheet .phone-build-list .tb-player.dead .tb-badge :is(.tb-img, .tb-disc) {
+  filter: none;
+}
+.phone:not(.phone-player) .phone-build-sheet.pack-art .tb-badge.has-card .tb-disc { color: transparent; }
+.phone:not(.phone-player) .phone-build-sheet .phone-build-row:disabled { opacity: 0.45; cursor: default; }
+
+.gt-float.gt-phone-scene {
+  max-width: calc(100vw - 16px); max-height: var(--gt-max-h, calc(100dvh - 16px));
+  box-sizing: border-box; overflow-x: hidden; overflow-y: auto;
+  overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto;
+}
+.gt-float.gt-phone-scene :is(.gt, .gt-ability, .sp, .sp-stats) { max-width: 100%; box-sizing: border-box; }
+.gt-float.gt-phone-scene .sp { flex-wrap: wrap; }
