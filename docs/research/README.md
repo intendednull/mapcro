@@ -431,9 +431,14 @@ design; `pack.rs` is the manifest (`SCHEMA` = 4).
 - **A full packet at tick T follows tick T's packet** (`7@3841 13@3841`): a splice cut at a full
   packet's offset splits that tick (parser-memory §2).
 - **Measuring Player's frame cost:** headless Chromium doesn't cap frames at 1x, so compare
-  per-frame phase costs there and fps only at 4x CPU. The trooper dots are cheap. A canvas for them
-  costs more Layerize than it saves. The map's waste was icons rebuilt every frame
-  ([player-render-cost](player-render-cost.md)).
+  per-frame phase costs there and fps only at 4x CPU (`just perf-player`). The trooper dots are
+  cheap, and a canvas for them costs more Layerize than it saves. Never put `:has()` on `html`/`body`
+  or unbounded ancestor wrappers of animated subtrees, never set inherited custom properties like
+  `--p` on a container with many children, use `createSelector` for active-row highlights in long
+  `content-visibility: auto` lists, and wrap dynamic `class={cx(...)}` / static SVG attributes in
+  `createMemo` so Solid doesn't rewrite unchanged attributes every frame (`TD-53`; fixing these cut
+  3 s `UpdateLayoutTree` `1,164 → 101 ms`, raised 4× playing fps `20.0 → 47.7`, and cut 4× playing
+  hover `453 → 104 ms`; see [player-render-cost](player-render-cost.md)).
 - **Heavy probes** (`timer_audit` took 754 s) run alone under the load gate: the box is shared.
 - **Which timeline series move on whole seconds, which on tenths.** On 134623152 and 129738985
   (format 10), every time in `souls`, `level`, `kills`, `assists`, `max_health`, `pickups`,
