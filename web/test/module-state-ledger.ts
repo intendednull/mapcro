@@ -70,6 +70,7 @@ export const MODULE_STATE: Record<string, Entries> = {
   "player/layer.ts": { entered: ["keyed-by-board", "the matches whose Player this visit entered and decided the ink of, by board id: once a visit for each, not once a mount. Cleared with madeBy (board/reset.ts resetVisit)"] },
   "board/fade.ts": { fades: ["owner-cleared", "a WeakMap keyed by element: goes with it"] },
   "core/session.ts": { ending: ["keyed-by-board", "an ended session's last writes by board id, which that board's next load waits for; each entry is removed as it settles"] },
+  "core/device.ts": { boardListeners: ["owner-cleared", "each createKnownBoards owner unsubscribes on cleanup (TD-152)"] },
   "map/MapView.tsx": {
     styleEl: ["page", "the art's CSS in <head>: the art is the page's (App loads it once), and each map sets it again"],
     stencils: ["page", "an id counter: only ever moves on, so every map's clip ids are its own"],

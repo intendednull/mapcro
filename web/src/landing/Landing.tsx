@@ -7,10 +7,9 @@ import { Api, sessionUrl, shareUrl } from "../core/api";
 import { type KnownBoard, askRename, forgetBoard, knownBoards, markOpened, rememberBoard, restoreBoard } from "../core/device";
 import { Wordmark } from "../ui/Wordmark";
 import { FRESH_BOARD } from "../board/roster";
-import { MODE_CODES, lookup } from "../player/api";
-import { type Notice, idFromName, isDem, looksLikeDemo, noticeFor } from "../player/notice";
-import { DropOverlay, NOT_DEM, ReplayHelp, createDemDrop } from "../player/ReplayHelp";
-import { handOff } from "../player/handoff";
+import { openMatchBoard, validateMatchInput } from "../match/openMatch";
+import type { Notice } from "../player/notice";
+import { DropOverlay, ReplayHelp, createDemDrop } from "../player/ReplayHelp";
 import { navigate } from "../core/nav";
 import { LIMITS } from "../gen/limits";
 import { feedbackEnabled } from "../core/feedback";
@@ -90,56 +89,30 @@ export function Landing() {
   const openMatch = async (e?: Event, picked?: Picked) => {
     e?.preventDefault();
     if (opening()) return;
-    const f = picked ? undefined : file();
-    if (f && !isDem(f.name)) return fail(NOT_DEM);
-    const fromFile = picked?.id ?? (f ? idFromName(f.name) : undefined);
-    const typed = picked ? "" : matchId().trim().replace(/^0+/, "");
-    if (typed && fromFile && typed !== fromFile) return fail(`That file is match ${fromFile}, not ${typed}`);
-    const id = typed || fromFile || "";
-    if (!f && !/^[1-9]\d{0,11}$/.test(id)) return fail("Invalid id");
+    const sync = validateMatchInput({ id: matchId(), file: file(), picked });
+    if ("error" in sync) return fail(sync.error);
     setMatchError("");
     setNotice(undefined);
     setOpening("Opening");
-    try {
-      if (f && !(await looksLikeDemo(f))) return fail(noticeFor("not_a_replay", "upload")!.text);
-      if (left) return;
-      if (!/^[1-9]\d{0,11}$/.test(id)) return fail("Invalid id");
-      // A Brawl (or other non-standard) match gets no board (2026-11-08).
-      const code = await lookup(id);
-      if (left) return;
-      if (code && MODE_CODES.has(code)) return fail(noticeFor(code, "load")!.text);
-      // Without its replay, a match needs deadlock-api's metadata to open: say why it can't. A
-      // replay stands alone (spec §6a).
-      if (code && !f && !picked) {
-        setOpening("");
-        return setNotice(noticeFor(code, "load"));
-      }
-      if (made?.id !== id) {
-        const t = `Match ${id}`;
-        const { board, owner_token } = await new Api("").createBoard(t);
-        if (left) return;
-        made = { board, token: owner_token, id };
-      }
-      const m = made;
-      // Only a match that opened goes in "Your boards" (QA, item 8).
-      const remember = () => rememberBoard({ board: m.board, token: m.token, title: `Match ${id}`, match: id, edit: true });
-      if (f || picked) {
-        // The board uploads it, with progress, while you use the board (player/handoff.ts); it
-        // attaches the match once the upload is under way, so no fetch from Valve starts. A pick
-        // in the app is parsed there and only its timeline sent.
-        handOff({ board: m.board, id, file: f, local: picked, opened: remember });
-        return navigate(shareUrl(location.origin, m.board, m.token));
-      }
-      const r = await fetch(`/api/boards/${m.board}/matches/${id}`, { method: "PUT", headers: { authorization: `Bearer ${m.token}` } });
-      if (left) return;
-      if (!r.ok) throw new Error("attach");
-      remember();
-      // This tab opened it: if the full replay can't come, the board asks it (spec §6b).
-      markOpened(m.board, id);
-      location.assign(shareUrl(location.origin, m.board, m.token));
-    } catch {
-      fail("Failed. Try again.");
+    const res = await openMatchBoard({
+      id: matchId(),
+      file: file(),
+      picked,
+      reuse: made,
+      onMade: (m) => (made = m),
+      rememberOnHandoff: false,
+      cancelled: () => left,
+      fallbackError: "Failed. Try again.",
+    });
+    if (res.kind === "cancelled") return;
+    if (res.kind === "error") return fail(res.error);
+    if (res.kind === "notice") {
+      setOpening("");
+      return setNotice(res.notice);
     }
+    const url = shareUrl(location.origin, res.board, res.token);
+    if (res.handoff) return navigate(url);
+    location.assign(url);
   };
   const dropped = (f: File) => {
     setFile(f);

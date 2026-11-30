@@ -280,3 +280,48 @@ test("touch Games sheet focuses on open, closes on Escape, and auto-closes acros
 
   await ctx.close();
 });
+
+test("opening or forgetting a tab's own owner link in another tab reactively updates data-key and open board role (TD-152)", async ({ browser }) => {
+  const { page: owner, b } = await threeTabs(browser);
+  // Add board B a second time with Can view so the grant is view-only.
+  await owner.getByTestId("add-game").click();
+  await owner.getByTestId("add-view").check();
+  await owner.getByTestId("add-paste").fill(b);
+  await owner.getByTestId("add-paste-go").click();
+  await expect(tabs(owner)).toHaveCount(4);
+
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const sess = await ctx.newPage();
+  await sess.goto(owner.url());
+  await sess.locator("#join-name").fill("Peer");
+  await sess.keyboard.press("Enter");
+  await expect(sess.getByTestId("join-card")).toBeHidden();
+  await expect(tabs(sess)).toHaveCount(4);
+
+  // Open the 4th tab (view-only grant for board B): data-key has the grant, board is view-only.
+  const viewTab = tabs(sess).nth(3);
+  await viewTab.click();
+  await expect.poll(() => activeBoard(sess)).toBe(boardOf(b));
+  await expect(sess.getByTestId("save-status")).toHaveAttribute("data-can-edit", "false");
+  const grantKey = (await viewTab.getAttribute("data-key"))!;
+  expect(grantKey).toMatch(new RegExp(`^${boardOf(b)} [A-Za-z0-9_-]{22}$`));
+
+  // Open board B's own owner link in another tab of the same browser context: storage event
+  // reactively updates data-key and upgrades the already-open tab to edit access without reload.
+  const other = await ctx.newPage();
+  await other.goto(b);
+  await other.locator("#join-name").press("Enter");
+  await expect(other.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+
+  await expect(viewTab).toHaveAttribute("data-key", `${boardOf(b)} `);
+  await expect(sess.getByTestId("save-status")).toHaveAttribute("data-can-edit", "true", { timeout: 15_000 });
+  await expect(sess.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+
+  // Forgetting board B from Your boards in the other tab reactively reverts data-key and role.
+  await other.goto(server.url);
+  await other.locator(`[data-testid="known-board"][data-board="${boardOf(b)}"]`).getByTestId("known-remove").click();
+  await expect(viewTab).toHaveAttribute("data-key", grantKey);
+  await expect(sess.getByTestId("save-status")).toHaveAttribute("data-can-edit", "false", { timeout: 15_000 });
+
+  await ctx.close();
+});

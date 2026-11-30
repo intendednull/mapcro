@@ -116,8 +116,17 @@ export function moveOps(tabs: TabRow[], id: RecordId, to: number): Op[] {
 export const removeOps = (id: RecordId): Op[] => [{ Delete: { id } }];
 
 /** How a tab's board is opened (§3.4): this device's own link for it when that can edit (never
- * less than the session gives), else the session's token through the tab's grant. */
-export function credentialFor(tab: TabRow, session: string, token: string, known: KnownBoard[]): { token: string; via?: Via } {
+ * less than the session gives), else the session's token through the tab's grant. When
+ * `preferGrant` is true (TD-109: following a session presenter whose role on this tab is
+ * session-stamped only), opens through the session's grant so the server stamps session roles. */
+export function credentialFor(
+  tab: TabRow,
+  session: string,
+  token: string,
+  known: KnownBoard[],
+  preferGrant = false,
+): { token: string; via?: Via } {
+  if (preferGrant) return { token, via: { session, grant: tab.grant } };
   const own = known.find((k) => k.kind !== "session" && k.board === tab.board && k.edit === true);
   return own ? { token: own.token } : { token, via: { session, grant: tab.grant } };
 }

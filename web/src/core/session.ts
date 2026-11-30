@@ -102,6 +102,12 @@ const FINAL: CloseReason[] = ["unauthorized", "revoked"];
 const FLUSH_MS = 2000;
 /** How long a reopening board waits for its previous session's final saves before moving on (TD-64). */
 export const ENDING_WAIT_MS = 5000;
+/** Default reconnect backoff bounds and jitter upper multiplier (`0.5 + Math.random()` -> up to `1.5×`). */
+export const DEFAULT_MIN_RECONNECT_DELAY_MS = 250;
+export const MAX_RECONNECT_DELAY_MS = 10_000;
+export const RECONNECT_JITTER_MAX = 1.5;
+/** Longest single reconnect delay a client can draw at the default backoff cap (TD-36). */
+export const MAX_RECONNECT_WAIT_MS = Math.ceil(MAX_RECONNECT_DELAY_MS * RECONNECT_JITTER_MAX);
 
 /**
  * Presence send cadence. The server coalesces presence in 50 ms batches, the latest state per
@@ -941,10 +947,10 @@ export class BoardSession {
     this.dropSocket();
     this.markOffline();
     if (this.stopped) return;
-    const min = this.o.minDelayMs ?? 250;
-    const max = this.o.maxDelayMs ?? 10_000;
+    const min = this.o.minDelayMs ?? DEFAULT_MIN_RECONNECT_DELAY_MS;
+    const max = this.o.maxDelayMs ?? MAX_RECONNECT_DELAY_MS;
     const base = Math.min(max, min * 2 ** this.attempt);
-    const delay = Math.round(base * (0.5 + Math.random()));
+    const delay = Math.round(base * (0.5 + Math.random() * (RECONNECT_JITTER_MAX - 0.5)));
     this.attempt += 1;
     this.connection = { kind: "waiting", retryInMs: delay };
     this.o.onChange?.(this);

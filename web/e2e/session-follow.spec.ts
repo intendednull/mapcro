@@ -901,3 +901,92 @@ test("the strip marks a tab left with changes not sent, until that board is open
   await on(a, m, 1);
   await expect(unsent(a)).toHaveCount(0);
 });
+
+test("own-edit-link follower on a view-only tab falls back to the session grant while following and restores own edit access on stop (TD-109)", async ({ browser }) => {
+  const first = await newBoardUrl(server, "Board A");
+  const second = await newBoardUrl(server, "Board V");
+  const [, boardA, tokenA] = /\/b\/([^#]+)#(.+)$/.exec(first)!;
+  const r = await fetch(`${server.url}/api/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "OwnLinkViewTab", board: boardA, board_token: tokenA }) });
+  const s = (await r.json()) as { session: string; owner_token: string };
+  const url = `${server.url}/s/${s.session}#${s.owner_token}`;
+  // Coach opens the session with no board link for Board V, adding Board V through a view link.
+  const a = await joinNew(browser, url, "Coach");
+  await a.getByTestId("add-game").click();
+  await a.getByTestId("add-paste").fill(await viewLink(server.url, second));
+  await a.getByTestId("add-paste-go").click();
+  await expect(tabs(a)).toHaveCount(2);
+  await expect.poll(() => mounted(a)).toBe(boardOf(second));
+  const m: Made = { url, session: s.session, owner: s.owner_token, boards: [boardOf(first), boardOf(second)], links: [first, second], a };
+  await go(a, m, 0);
+
+  // Student's device holds Board V's OWN owner/edit link in Your boards, then opens the session.
+  const b = await joinNew(browser, second, "Student");
+  await b.goto(url);
+  await b.locator("#join-name").fill("Student");
+  await b.keyboard.press("Enter");
+  await expect(b.getByTestId("join-card")).toBeHidden();
+  await expect(tabs(b)).toHaveCount(2);
+  // When NOT following, Student opens Tab V with their own edit link.
+  await go(b, m, 1);
+  await expect(b.getByTestId("save-status")).toHaveAttribute("data-can-edit", "true");
+  await go(b, m, 0);
+
+  // Student follows Coach on Tab A; Coach moves to view-only Tab V and zooms in.
+  await follow(b);
+  await tabs(a).nth(1).click();
+  await on(a, m, 1);
+  await expect(a.getByTestId("save-status")).toHaveAttribute("data-connection", "live");
+  await on(b, m, 1);
+  // Student falls back to the session grant while following so the server stamps Coach's session role.
+  await expect(b.getByTestId("save-status")).toHaveAttribute("data-can-edit", "false", { timeout: 15_000 });
+  await expect(following(b)).toHaveCount(1);
+  await expect(chip(b)).toContainText("Following Coach");
+  await zoomIn(a);
+  await sameView(b, a);
+  await expect(a.getByTestId("presenting")).toContainText("1 following");
+
+  // Override on a grantFallback mount (flipping side): remounts back to own edit link cleanly,
+  // preserves the flipped viewpoint via TabView, and keeps the "Stopped following" toast + Follow again (m2).
+  await expect(b.locator(".mm-host")).toHaveAttribute("data-viewpoint", "amber");
+  await b.getByTestId("viewpoint-flip").click();
+  await expect(following(b)).toHaveCount(0);
+  await expect(b.getByTestId("save-status")).toHaveAttribute("data-can-edit", "true", { timeout: 15_000 });
+  await expect(b.locator(".mm-host")).toHaveAttribute("data-viewpoint", "sapphire");
+  await expect(b.getByTestId("session-toast")).toContainText("Stopped following Coach");
+  await b.getByTestId("session-follow-again").click();
+  await expect(b.getByTestId("save-status")).toHaveAttribute("data-can-edit", "false", { timeout: 15_000 });
+  await expect(following(b)).toHaveCount(1);
+  await expect(b.locator(".mm-host")).toHaveAttribute("data-viewpoint", "amber");
+
+  // Stopping follow restores Student's own edit link on Tab V without remount loops.
+  await following(b).click();
+  await expect(following(b)).toHaveCount(0);
+  await expect(b.getByTestId("save-status")).toHaveAttribute("data-can-edit", "true", { timeout: 15_000 });
+  await saved(b);
+});
+
+test("canOpen fails closed on 503 and retries with backoff until the tab answers 200 (TD-104, TD-112)", async ({ browser }) => {
+  const m = await session(browser);
+  const { a } = m;
+  const b = await member(browser, m, "Student");
+  await follow(b);
+  let failures = 0;
+  await b.route(`**/api/boards/${m.boards[1]}/matches`, (route) => {
+    failures += 1;
+    return route.fulfill({ status: 503, body: "unavailable" });
+  });
+  // Presenter switches to B while B's /matches returns 503: follower stays on A, still following,
+  // never fails open onto B, and does not show No access.
+  await go(a, m, 1);
+  await expect.poll(() => failures, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  expect(await mounted(b)).toBe(m.boards[0]);
+  await expect(following(b)).toHaveCount(1);
+  await expect(where(b)).not.toHaveText("No access");
+  await expect(b.getByTestId("no-access")).toHaveCount(0);
+  // Once the 503 clears, the retry moves the follower onto B and mirrors Coach.
+  await b.unroute(`**/api/boards/${m.boards[1]}/matches`);
+  await on(b, m, 1);
+  await expect(following(b)).toHaveCount(1);
+  await addScene(a, 2);
+  await expect.poll(() => sceneOn(b)).toBe(1);
+});

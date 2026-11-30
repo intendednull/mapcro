@@ -7,14 +7,11 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Api, ApiError, createSession, sessionUrl } from "../core/api";
 import { parseBoardLink } from "../core/applink";
-import { type KnownBoard, hasJoined, knownBoards, markJoined, markOpened, rememberBoard } from "../core/device";
+import { type KnownBoard, hasJoined, knownBoards, markJoined, rememberBoard } from "../core/device";
 import { navigate } from "../core/nav";
 import { LIMITS } from "../gen/limits";
 import { FRESH_BOARD } from "../board/roster";
-import { MODE_CODES, lookup } from "../player/api";
-import { handOff } from "../player/handoff";
-import { idFromName, isDem, looksLikeDemo, noticeFor } from "../player/notice";
-import { NOT_DEM } from "../player/ReplayHelp";
+import { type OpenMatchDeps, openMatchBoard } from "../match/openMatch";
 import { type Picked, ReplayPicker, pickerSource } from "../player/ReplayPicker";
 import { ModalScrim } from "../ui/ModalScrim";
 import { dialogKeys } from "../ui/modal";
@@ -102,45 +99,15 @@ export interface Made {
  * id, the match is attached; with a replay, the board uploads it once it opens (`handOff`), as
  * the landing's board does. Answers the board, or why not (the landing's words).
  */
-export async function loadGame(o: { id: string; file?: File | undefined; picked?: Picked | undefined }): Promise<Made | { error: string; upload?: boolean }> {
-  const f = o.picked ? undefined : o.file;
-  if (f && !isDem(f.name)) return { error: NOT_DEM };
-  const fromFile = o.picked?.id ?? (f ? idFromName(f.name) : undefined);
-  const typed = o.picked ? "" : o.id.trim().replace(/^0+/, "");
-  if (typed && fromFile && typed !== fromFile) return { error: `That file is match ${fromFile}, not ${typed}` };
-  const id = typed || fromFile || "";
-  if (!f && !/^[1-9]\d{0,11}$/.test(id)) return { error: "Invalid id" };
-  try {
-    if (f && !(await looksLikeDemo(f))) return { error: noticeFor("not_a_replay", "upload")!.text };
-    if (!/^[1-9]\d{0,11}$/.test(id)) return { error: "Invalid id" };
-    // A Brawl (or other non-standard) match gets no board (2026-11-08).
-    const code = await lookup(id);
-    if (code && MODE_CODES.has(code)) return { error: noticeFor(code, "load")!.text };
-    // Without its replay, a match needs deadlock-api's metadata to open; a replay stands alone.
-    if (code && !f && !o.picked) {
-      const n = noticeFor(code, "load");
-      return { error: n?.text ?? "Failed", upload: !!n?.actions.includes("upload") };
-    }
-    const title = `Match ${id}`;
-    const { board, owner_token: token } = await new Api("").createBoard(title);
-    const remember = () => rememberBoard({ board, token, title, match: id, edit: true });
-    if (f || o.picked) {
-      // The board uploads it as it opens, with progress; it attaches the match once the upload
-      // is under way, so no fetch from Valve starts.
-      handOff({ board, id, file: f, local: o.picked, opened: remember });
-      // The adder holds the board's owner link from now on, whether or not the upload goes.
-      remember();
-    } else {
-      const r = await fetch(`/api/boards/${board}/matches/${id}`, { method: "PUT", headers: { authorization: `Bearer ${token}` } });
-      if (!r.ok) return { error: "Failed" };
-      remember();
-      // This page opened it: if the full replay can't come, the board asks it (spec §6b).
-      markOpened(board, id);
-    }
-    return { board, token, title };
-  } catch {
-    return { error: "Failed" };
-  }
+export async function loadGame(
+  o: { id: string; file?: File | undefined; picked?: Picked | undefined; cancelled?: () => boolean },
+  deps?: OpenMatchDeps,
+): Promise<Made | { error: string; upload?: boolean } | { cancelled: true }> {
+  const res = await openMatchBoard({ ...o, rememberOnHandoff: true, fallbackError: "Failed" }, deps);
+  if (res.kind === "opened") return { board: res.board, token: res.token, title: res.title };
+  if (res.kind === "cancelled") return { cancelled: true };
+  if (res.kind === "notice") return { error: res.notice.text, upload: res.notice.actions.includes("upload") };
+  return { error: res.error };
 }
 
 /** New board (§7.2): an empty board, as the landing's New board makes one (its first load rolls
@@ -188,8 +155,8 @@ export function AddMenu(p: { onAdd: (c: AddChoice) => Promise<string | undefined
     if (why) setError(why);
     else p.onClose();
   };
-  const made = async (m: Made | { error: string; upload?: boolean }, onError: (e: { error: string; upload?: boolean }) => void) => {
-    if (gone) return;
+  const made = async (m: Made | { error: string; upload?: boolean } | { cancelled: true }, onError: (e: { error: string; upload?: boolean }) => void) => {
+    if (gone || "cancelled" in m) return;
     if ("error" in m) return onError(m);
     await add(m.board, m.token, m.title, false);
   };
@@ -198,7 +165,8 @@ export function AddMenu(p: { onAdd: (c: AddChoice) => Promise<string | undefined
     if (loading() || busy()) return;
     setLoading(true);
     setLoadError(undefined);
-    const m = await loadGame({ id: matchId(), file: file(), picked });
+    const m = await loadGame({ id: matchId(), file: file(), picked, cancelled: () => gone });
+    if (gone) return;
     setLoading(false);
     await made(m, setLoadError);
   };

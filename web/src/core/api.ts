@@ -127,16 +127,21 @@ export async function withdrawGrant(session: string, token: string, grant: strin
   if (r.status !== 204) throw new ApiError(r.status, "");
 }
 
+/** Tri-state answer from `canOpen` (TD-104, TD-112): `"yes"` (2xx), `"no"` (401/403/404), or
+ * `"unknown"` (network error, 5xx, 429, or any other non-refusal error). */
+export type CanOpenResult = "yes" | "no" | "unknown";
+
 /**
  * Whether a board opens with this credential (its own link, or a session's tab through its
  * grant): asked before a follow moves this page to a tab (sessions.md §6.3), on a route every
- * role may read. False when the server refuses it; `undefined` when it gave no answer (offline,
- * a server error): not known.
+ * role may read. `"yes"` on 2xx, `"no"` when the server refuses it (401/403/404), `"unknown"`
+ * when it gave no usable answer (network error, 5xx, 429) so callers fail closed and retry
+ * rather than moving onto a potentially dead tab (TD-112).
  */
-export async function canOpen(board: string, token: string, via?: Via): Promise<boolean | undefined> {
+export async function canOpen(board: string, token: string, via?: Via): Promise<CanOpenResult> {
   const r = await fetch(`/api/boards/${board}/matches`, { headers: { authorization: authHeader(token, via) } }).catch(() => undefined);
-  if (r?.ok) return true;
-  return r && (r.status === 401 || r.status === 403 || r.status === 404) ? false : undefined;
+  if (r?.ok) return "yes";
+  return r && (r.status === 401 || r.status === 403 || r.status === 404) ? "no" : "unknown";
 }
 
 /** Session links: `https://host/s/<session>?tab=<tab>#<token>` (§3.1, §7.1). */

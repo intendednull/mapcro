@@ -176,6 +176,9 @@ describe("the tab list", () => {
     expect(credentialFor(t, "S", "st", [k({})])).toEqual({ token: "st", via: { session: "S", grant: G1 } });
     // A session entry with the same id is a session's link, never a board's.
     expect(credentialFor(t, "S", "st", [k({ edit: true, kind: "session" })])).toEqual({ token: "st", via: { session: "S", grant: G1 } });
+    // TD-109: preferGrant forces the session's grant even when this device holds an own edit link.
+    expect(credentialFor(t, "S", "st", [k({ edit: true })], true)).toEqual({ token: "st", via: { session: "S", grant: G1 } });
+    expect(credentialFor(t, "S", "st", [k({ edit: true })], false)).toEqual({ token: "own" });
     expect(authHeader("tok")).toBe("Bearer tok");
     expect(authHeader("tok", { session: "S", grant: "G" })).toBe("Grant S.G.tok");
   });

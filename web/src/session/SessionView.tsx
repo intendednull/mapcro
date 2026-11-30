@@ -23,7 +23,7 @@ import { ShareDialog } from "../board/ShareDialog";
 import { addGrant, canOpen, parseSessionUrl, sessionUrl, withdrawGrant } from "../core/api";
 import { openSessionInAppHref } from "../core/applink";
 import { authHeader } from "../core/cred";
-import { type Me, colorOf, hasJoined, knownBoards, loadMe, rememberBoard } from "../core/device";
+import { type Me, colorOf, createKnownBoards, hasJoined, loadMe, rememberBoard } from "../core/device";
 import { href, replace } from "../core/nav";
 import { IdbPersist } from "../core/persist";
 import { LIMITS } from "../gen/limits";
@@ -39,7 +39,7 @@ import { Toast, type ToastAction, createToast } from "../ui/Toast";
 import { Wordmark } from "../ui/Wordmark";
 import { type AddChoice, AddMenu, refusal, takeAddOnOpen } from "./AddGame";
 import { createTabDetails, subLine, tierChip } from "./details";
-import { createSessionFollow, dropAllowed, onTabs, stripHeard } from "./follow";
+import { createGrantFallbackGate, createSessionFollow, createTabAsk, dropAllowed, onTabs, stripHeard } from "./follow";
 import { UndoHistory } from "./history";
 import { SESSION_SIDE, createSessionState } from "./state";
 import { type TabRow, commitGrantedTab, credentialFor, linkDead, moveOps, neighbourOf, pickTab, removeOps, renameOps } from "./tabs";
@@ -55,37 +55,55 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   // The session is left: its boards' visits are over (a tab switch alone keeps them).
   onCleanup(() => resetVisit());
   const loaded = () => s.settled();
+  // Reactive device board links (TD-152): updates on same-tab writes and cross-tab `storage` events.
+  const known = createKnownBoards();
+  // TD-109: when a device holds its own edit link for a view-only tab, following a session-only
+  // presenter there temporarily mounts through the tab's session grant so the server stamps
+  // `session_role`. Cleared once unfollowed or switched away so own edit access returns.
+  const [grantFallback, setGrantFallback] = createSignal<{ tab: RecordId; board: string; grant: string }>();
+  const useGrantFor = (t: TabRow) => {
+    const fb = grantFallback();
+    return fb !== undefined && fb.tab === t.id && fb.board === t.board && fb.grant === t.grant;
+  };
   // ---- what this page may open (§6.3), as far as it knows: refusals are kept until cleared
   // (so the strip dims dead tabs and a follow says No access at once); a yes is never cached
   // past the follow move it authorised (TD-153), so a follow always checks `canOpen` before
   // switching to another tab. ----
   const [openable, setOpenable] = createSignal<ReadonlyMap<string, boolean>>(new Map());
-  const credential = (t: TabRow) => credentialFor(t, p.session, p.token, knownBoards());
+  const credential = (t: TabRow, preferGrant = false) => credentialFor(t, p.session, p.token, known(), preferGrant);
   const openKey = (board: string, grant: string | undefined) => `${board} ${grant ?? ""}`;
   const noteOpen = (key: string, ok: boolean) => setOpenable((m) => (m.get(key) === ok ? m : new Map(m).set(key, ok)));
-  const asking = new Set<string>();
+  const tabAsk = createTabAsk({
+    keyOf: (t) => openKey(t.board, credential(t).via?.grant),
+    check: (t) => {
+      const c = credential(t);
+      return canOpen(t.board, c.token, c.via);
+    },
+    wantedTab: () =>
+      untrack(() => {
+        const want = follow.presenter()?.state?.tab;
+        return want && want !== active() ? want : undefined;
+      }),
+    findTab: (id) => untrack(s.tabs).find((x) => x.id === id),
+    onResult: (key, res, stillWanted) => {
+      if (res === "no") return noteOpen(key, false);
+      // Only grant a one-shot move if the presenter is still asking for this live tab; `went`
+      // clears it in the same batch as the switch (TD-153).
+      if (stillWanted) noteOpen(key, true);
+      else setOpenable((m) => stripHeard(m, key, true));
+    },
+  });
   const follow = createSessionFollow({
     first: p.tab,
     peers: s.peers,
     myPeer: s.myPeer,
     tabs: s.tabs,
     access: (t) => openable().get(openKey(t.board, credential(t).via?.grant)),
-    ask: (t) => {
-      const c = credential(t);
-      const key = openKey(t.board, c.via?.grant);
-      if (asking.has(key)) return;
-      asking.add(key);
-      // No answer (offline, a server error) is not a refusal: the board says when it opens.
-      void canOpen(t.board, c.token, c.via).then((ok) => {
-        asking.delete(key);
-        if (ok === false) return noteOpen(key, false);
-        // Only grant a one-shot move if the presenter is still asking for this live tab; `went`
-        // clears it in the same batch as the switch (TD-153).
-        if (untrack(() => follow.presenter()?.state?.tab === t.id && active() !== t.id && s.tabs().some((x) => x.id === t.id))) noteOpen(key, true);
-        else setOpenable((m) => stripHeard(m, key, true));
-      });
+    ask: tabAsk.ask,
+    went: () => {
+      tabAsk.reset();
+      setOpenable(dropAllowed);
     },
-    went: () => setOpenable(dropAllowed),
     onPicked: (was, seat) =>
       say(
         `Stopped following ${was?.state?.name || "them"}`,
@@ -93,6 +111,56 @@ export function SessionView(p: { session: string; token: string; tab: string | u
       ),
   });
   const active = follow.tab;
+  const grantGate = createGrantFallbackGate({
+    check: (row) => canOpen(row.board, p.token, { session: p.session, grant: row.grant }),
+    canApply: (row) =>
+      untrack(active) === row.id &&
+      untrack(follow.board.seat) !== undefined &&
+      untrack(follow.board.holds) &&
+      untrack(mount)?.via === undefined,
+    onAllow: (row) => {
+      setOpenable((m) => stripHeard(m, openKey(row.board, row.grant), true));
+      setGrantFallback({ tab: row.id, board: row.board, grant: row.grant });
+    },
+    onRefuse: (row) => {
+      setOpenable((m) => stripHeard(m, openKey(row.board, row.grant), false));
+    },
+  });
+  onCleanup(() => {
+    tabAsk.dispose();
+    grantGate.dispose();
+  });
+  createEffect(() => {
+    tabAsk.syncTarget(follow.presenter()?.state?.tab ?? undefined, active());
+  });
+  createEffect(() => {
+    const fb = grantFallback();
+    if (!fb) return;
+    if (follow.board.seat() === undefined || active() !== fb.tab) setGrantFallback(undefined);
+  });
+  // Scope TD-109 grant-fallback refusal memory to the current follow stay: ending/switching follow,
+  // changing tabs, or removing a tab (e.g. before Undo) resets it so a fresh stay re-probes once.
+  let prevStayTab: RecordId | undefined;
+  let prevStaySeat: number | undefined;
+  let prevTabIds = new Set<RecordId>();
+  createEffect(() => {
+    const seat = follow.board.seat();
+    const cur = active();
+    const ids = new Set(s.tabs().map((t) => t.id));
+    let tabRemoved = false;
+    for (const id of prevTabIds) {
+      if (!ids.has(id)) {
+        tabRemoved = true;
+        break;
+      }
+    }
+    prevTabIds = ids;
+    if (seat === undefined || tabRemoved || cur !== prevStayTab || seat !== prevStaySeat) {
+      prevStayTab = cur;
+      prevStaySeat = seat;
+      grantGate.resetStay();
+    }
+  });
   // ---- the strip's details (§8): asked for only for tabs in view, with the credential each
   // opens with; the open tab's from its board. ----
   const keyOf = (t: TabRow) => openKey(t.board, credential(t).via?.grant);
@@ -121,9 +189,13 @@ export function SessionView(p: { session: string; token: string; tab: string | u
     // A refusal the strip hears, a follow knows too (§6.3); a yes isn't trusted for a follow.
     opened: (key, ok) => setOpenable((m) => stripHeard(m, key, ok)),
   });
-  // The session's room is back, so the server is: the tabs that had no answer stop waiting.
+  // The session's room is back, so the server is: the tabs that had no answer stop waiting,
+  // and a follow held on a transient `canOpen` failure retries immediately (TD-112).
   createEffect(() => {
-    if (s.connection().kind === "live") details.wake();
+    if (s.connection().kind !== "live") return;
+    details.wake();
+    grantGate.resetStay();
+    tabAsk.wake();
   });
   /** Each watched tab's key as it is now (its credential can change: its owner link opened
    * elsewhere), and the tabs in view, as the strip and the Games sheet see them. */
@@ -153,6 +225,20 @@ export function SessionView(p: { session: string; token: string; tab: string | u
       keys.delete(el);
     });
   };
+  // When this device's known boards change (e.g. an owner link opened or forgotten in another
+  // tab, TD-152), ask for any newly keyed in-view tabs immediately rather than waiting for a tick.
+  createEffect(
+    on(
+      known,
+      () => {
+        for (const el of inView) {
+          const key = keys.get(el)?.();
+          if (key) details.seen(key);
+        }
+      },
+      { defer: true },
+    ),
+  );
   // A tab someone is on may change (they load a match there): asked again now and then.
   const occupied = () => new Set(s.tabs().filter((t) => people().has(t.id)).map(keyOf));
   // Not while the page is hidden: nobody sees the strip.
@@ -307,15 +393,20 @@ export function SessionView(p: { session: string; token: string; tab: string | u
 
   const tab = createMemo(() => s.tabs().find((t) => t.id === active()));
   // What the board mounts with. Another board or another credential is a new mount; a rename or
-  // reorder of the open tab is not.
+  // reorder of the open tab is not. Reads `known()` reactively (TD-152) and switches to the
+  // session grant when needed for following a session-only presenter on a view-only tab (TD-109).
   const mount = createMemo(
     () => {
       const t = tab();
-      return t ? { board: t.board, ...credentialFor(t, p.session, p.token, knownBoards()) } : undefined;
+      return t ? { board: t.board, ...credential(t, useGrantFor(t)) } : undefined;
     },
     undefined,
     { equals: (a, b) => a?.board === b?.board && a?.token === b?.token && a?.via?.grant === b?.via?.grant },
   );
+  const needSessionGrant = () => {
+    const row = untrack(tab);
+    if (row) grantGate.request(row);
+  };
 
   // ---- the toast (§7.2: "Removed <name>", Undo) ----
   // Its Undo is for the step it names: it keeps where the history was just after that step, and
@@ -872,6 +963,7 @@ export function SessionView(p: { session: string; token: string; tab: string | u
     me: setMe,
     // The session's own link in the app, on the open tab (§7.1).
     appHref: () => openSessionInAppHref({ session: p.session, token: p.token, ...(active() ? { tab: active()! } : {}) }),
+    needSessionGrant,
   });
   // A dead link, not an outdated build: that one reloads, or says Update available, as a board does.
   const closed = () => linkDead(s.connection());
@@ -908,10 +1000,14 @@ export function SessionView(p: { session: string; token: string; tab: string | u
       >
         {(m) => {
           // The strip reads a tab by the key it has now, which can move on from this mount's
-          // credential (its owner link opened elsewhere). Held here: by the time the board is
-          // left, the open tab is already the next one.
+          // credential (its owner link opened elsewhere, TD-152, or a TD-109 grant fallback).
+          // Track keys this mount wrote `own` details to so leaving releases every stale `own`
+          // without clobbering a replacement mount on the same tab.
           const row = untrack(tab);
-          const stripKey = () => (row ? keyOf(row) : openKey(m.board, m.via?.grant));
+          const mountKey = openKey(m.board, m.via?.grant);
+          const isGrantFallback = row !== undefined && untrack(() => useGrantFor(row));
+          const shownKeys = new Set<string>();
+          const stripKey = () => (row ? keyOf(row) : mountKey);
           return (
             <div class="session-board" data-testid="session" data-session={p.session}>
               <Board
@@ -921,15 +1017,43 @@ export function SessionView(p: { session: string; token: string; tab: string | u
                 session={{
                   ...inSession(),
                   ...(m.via ? { via: m.via } : {}),
+                  ...(isGrantFallback
+                    ? {
+                        onFallbackFollowToast: (text, seat, was) =>
+                          say(
+                            text,
+                            seat === undefined
+                              ? undefined
+                              : { label: "Follow again", testid: "session-follow-again", run: () => follow.again(seat, was) },
+                          ),
+                      }
+                    : {}),
                   // Whether this mount's own credential opens: records a refusal or clears a prior
-                  // one without caching a stale yes for future follow moves (TD-153).
-                  opened: (ok) => setOpenable((prev) => stripHeard(prev, openKey(m.board, m.via?.grant), ok)),
-                  // Left: the strip asks about it again (its match may have changed here).
+                  // one without caching a stale yes for future follow moves (TD-153). If a TD-109
+                  // grant fallback is refused, fall back to the own link without looping.
+                  opened: (ok) => {
+                    setOpenable((prev) => stripHeard(prev, mountKey, ok));
+                    if (!ok && m.via && row && untrack(grantFallback)?.tab === row.id) {
+                      grantGate.markFailed(row.id, m.via.grant);
+                      setGrantFallback(undefined);
+                    }
+                  },
+                  // Left: release stale `own` on any previous credential key (TD-152), and ask
+                  // about the tab again only when leaving the tab (not when remounting in place).
                   left: (board, n) => {
                     left(board, n);
-                    details.left(stripKey());
+                    const cur = untrack(stripKey);
+                    const stillOnTab = row !== undefined && untrack(active) === row.id;
+                    for (const k of new Set([...shownKeys, mountKey])) {
+                      if (k !== cur) details.left(k, false);
+                    }
+                    if (!stillOnTab) details.left(cur, true);
                   },
-                  shown: (x) => details.shown(stripKey(), x),
+                  shown: (x) => {
+                    const k = untrack(stripKey);
+                    shownKeys.add(k);
+                    details.shown(k, x);
+                  },
                 }}
               />
             </div>
