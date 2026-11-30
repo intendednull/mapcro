@@ -10,7 +10,7 @@ const SRC = join(__dirname, "../src");
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
-    return statSync(p).isDirectory() ? (f === "gen" || f === "wasm" ? [] : files(p)) : p.endsWith(".tsx") ? [p] : [];
+    return statSync(p).isDirectory() ? (f === "gen" || f === "wasm" || f === "wasm-replay" ? [] : files(p)) : p.endsWith(".tsx") ? [p] : [];
   });
 
 /** Every literal and template `title=` / `aria-label=` in a file, including inside `{...}` expressions. */

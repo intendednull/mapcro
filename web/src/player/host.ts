@@ -11,6 +11,7 @@ import { markOutdated } from "./reparse";
 import { freezeDeep, isFetched, timelines } from "./timelineCache";
 import { type Notice, type Step, type Unavailable, idFromName, isDem, looksLikeDemo, noticeFor, unavailableFor } from "./notice";
 import { NOT_DEM } from "./ReplayHelp";
+import { type BrowserParseResult, parseDemoInBrowser } from "./wasmParse";
 import { type Handoff, takeHandoff } from "./handoff";
 import { type Playback, SPEEDS, clampT, follow, rebase, tAt } from "./clock";
 import { type Pt, worldToMap } from "../map/transform";
@@ -70,7 +71,13 @@ export interface PlayerRemembered {
   lastSeen?: boolean;
 }
 
-export function createPlayerHost(board: string, token: string, via?: Via, remembered?: PlayerRemembered) {
+export function createPlayerHost(
+  board: string,
+  token: string,
+  via?: Via,
+  remembered?: PlayerRemembered,
+  parseRunner: typeof parseDemoInBrowser = parseDemoInBrowser,
+) {
   const api = new Api(board, token, via);
   const [matches, setMatches] = createSignal<number[]>([]);
   const [mode, setModeRaw] = createSignal<Mode>("sandbox");
@@ -281,7 +288,30 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
   const [problem, setProblem] = createSignal<{ code: string; step: Step }>();
   /** This tab's upload in flight: the match, the bytes sent and the total. */
   const [sent, setSent] = createSignal<{ id: string; loaded: number; total: number }>();
-  let inflight: { id: string; ctl: AbortController } | undefined;
+  /** The open match's `.dem` file picked in this tab, kept so browser parsing needs no re-pick. */
+  const [localFile, setLocalFile] = createSignal<{ id: string; file: File }>();
+  /** This tab's browser WASM parse progress (`0..=100`), while running. */
+  const [parsePct, setParsePct] = createSignal<{ id: string; pct: number }>();
+  type Inflight = {
+    id: string;
+    ctl: AbortController;
+    kind: "upload" | "local" | "browser";
+    superseded?: boolean;
+    opts?: { attach?: boolean; opened?: () => void };
+    releasing?: Promise<void>;
+    done?: Promise<void>;
+  };
+  let inflight: Inflight | undefined;
+  /** Whether this tab already holds the open match's `.dem` file. */
+  const hasLocalFile = () => {
+    const l = localFile();
+    return !!l && l.id === matchId();
+  };
+  /** The browser WASM parse's percent, for this match while running. */
+  const browserParsePct = () => {
+    const p = parsePct();
+    return p && p.id === matchId() ? p.pct : undefined;
+  };
   /** The upload's percent, for this match. */
   const progress = () => {
     const s = sent();
@@ -360,6 +390,8 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
   onCleanup(() => {
     gone = true;
     clearTimeout(poll);
+    setLocalFile(undefined);
+    setParsePct(undefined);
     inflight?.ctl.abort();
   });
   /** Follow the replay job until it settles; a finished one swaps the replay in. */
@@ -468,6 +500,8 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
   const open = async (id: string, opts: { attach: boolean; at?: number; back?: PlayerRemembered; auto?: boolean } = { attach: false }) => {
     if (gone) return;
     if (!/^[1-9]\d{0,11}$/.test(id)) return setStatus("Invalid id");
+    if (localFile()?.id !== id) setLocalFile(undefined);
+    if (inflight && inflight.id !== id && inflight.kind === "browser") inflight.ctl.abort();
     setMatchId(id);
     setTl(undefined);
     setJob(undefined);
@@ -517,22 +551,26 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
    * request that gets no answer is tried again a few times, further apart, before the wait
    * ends as `offline`: the place outlasts them (`REPLAY_RESERVE_TTL_S`).
    */
-  const turn = async (id: string, bytes: number, signal: AbortSignal): Promise<"ready" | "done" | { error: string }> => {
+  const turn = async (id: string, bytes: number, signal: AbortSignal, owner?: Inflight): Promise<"ready" | "done" | { error: string }> => {
     const pause = (ms: number) =>
       new Promise<void>((done) => {
         const t = setTimeout(done, ms);
         signal.addEventListener("abort", () => (clearTimeout(t), done()), { once: true });
       });
+    const giveUp = () => {
+      const p = api.release(id);
+      if (owner) owner.releasing = p;
+    };
     let misses = 0;
     for (;;) {
       if (signal.aborted) {
-        void api.release(id);
+        giveUp();
         return { error: "aborted" };
       }
       const r = await api.reserve(id, bytes);
       // Cancelled while it was asking: a turn it was just given goes back too.
       if (signal.aborted) {
-        void api.release(id);
+        giveUp();
         return { error: "aborted" };
       }
       if ("error" in r && r.error === "offline" && misses < OFFLINE_RETRIES.length) {
@@ -556,17 +594,21 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
   const upload = async (f: Blob, opts: { attach?: boolean; opened?: () => void } = {}) => {
     const id = matchId();
     if (gone || !id || inflight) return;
+    if (f instanceof File) setLocalFile({ id, file: f });
     const ctl = new AbortController();
-    inflight = { id, ctl };
+    const me: Inflight = { id, ctl, kind: "upload", opts };
+    inflight = me;
     setJob({ state: "waiting", source: "upload" });
     setStatus("");
     setProblem(undefined);
     setSent({ id, loaded: 0, total: f.size });
-    const got = await turn(id, f.size, ctl.signal);
+    const turnPromise = turn(id, f.size, ctl.signal, me);
+    me.done = turnPromise.then(() => undefined);
+    const got = await turnPromise;
     if (got !== "ready") {
-      inflight = undefined;
+      if (inflight === me) inflight = undefined;
       setSent(undefined);
-      if (gone || matchId() !== id) return;
+      if (gone || me.superseded || matchId() !== id) return;
       if (got === "done") {
         // The match's replay came from Valve meanwhile: the board shows it, nothing to send.
         if (opts.attach && (await api.attach(id).catch(() => false))) {
@@ -609,11 +651,11 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
     );
     ended = true;
     failed = !!e;
-    inflight = undefined;
+    if (inflight === me) inflight = undefined;
     setSent(undefined);
     if (opts.attach && !e) await attach();
     else await attaching;
-    if (gone || matchId() !== id) return;
+    if (gone || me.superseded || matchId() !== id) return;
     if (e) {
       setJob(undefined);
       setProblem({ code: e, step: "upload" });
@@ -632,7 +674,82 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
     const ok = await looksLikeDemo(f);
     if (gone || matchId() !== id) return;
     if (!ok) return refuse("not_a_replay");
+    setLocalFile({ id, file: f });
     void upload(f);
+  };
+  /**
+   * Browser-side WASM fallback: parse the match's `.dem` in a dedicated Web Worker (`wasmParse.ts`)
+   * and upload the compact timeline via `POST …/replays/{id}/timeline`. If an upload for this match
+   * is currently waiting in line, its queue reservation is aborted and released first.
+   */
+  const parseInBrowser = async (f?: File) => {
+    const id = matchId();
+    if (gone || !id) return;
+    const candidate = f ?? (localFile()?.id === id ? localFile()?.file : undefined);
+    if (!candidate) return;
+    if (!isDem(candidate.name)) return setStatus(NOT_DEM);
+    const named = idFromName(candidate.name);
+    if (named && named !== id) return setStatus(`That file is match ${named}, not ${id}`);
+    let inherited: { attach?: boolean; opened?: () => void } | undefined;
+    if (inflight?.id === id && inflight.kind === "upload" && job()?.state === "waiting") {
+      const prev = inflight;
+      inherited = prev.opts;
+      prev.superseded = true;
+      prev.ctl.abort();
+      inflight = undefined;
+      setSent(undefined);
+      await prev.done;
+      await prev.releasing;
+      if (gone || matchId() !== id) return;
+    } else if (inflight) {
+      return;
+    }
+    setStatus("");
+    const ok = await looksLikeDemo(candidate);
+    if (gone || matchId() !== id || inflight) return;
+    if (!ok) return refuse("not_a_replay");
+    setLocalFile({ id, file: candidate });
+    const ctl = new AbortController();
+    const me: Inflight = { id, ctl, kind: "browser" };
+    inflight = me;
+    setProblem(undefined);
+    setJob({ state: "parsing", source: "upload" });
+    setParsePct({ id, pct: 0 });
+    const end = (code?: string) => {
+      if (inflight === me) inflight = undefined;
+      setParsePct(undefined);
+      if (matchId() !== id) return;
+      setJob(undefined);
+      if (code === "outdated_parser") markOutdated();
+      if (code && code !== "aborted") setProblem({ code, step: "upload" });
+    };
+    let res: BrowserParseResult;
+    try {
+      res = await parseRunner(candidate, id, {
+        signal: ctl.signal,
+        onProgress: (pct) => {
+          if (!gone && inflight === me && matchId() === id) setParsePct({ id, pct });
+        },
+      });
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? "parse_failed";
+      end(code);
+      return void (gone || matchId() !== id || (await watch(id)));
+    }
+    if (gone || ctl.signal.aborted) {
+      end("aborted");
+      return void (gone || matchId() !== id || (await watch(id)));
+    }
+    const e = await api.uploadTimeline(id, res.blob, ctl.signal, res.gzip);
+    if (gone) return end();
+    end(e);
+    if (!e && inherited?.attach && (await api.attach(id).catch(() => false))) {
+      setMatches([Number(id), ...matches().filter((m) => m !== Number(id))]);
+      inherited.opened?.();
+    }
+    if (matchId() !== id) return;
+    if (!e && problem()?.step === "load") setProblem(undefined);
+    await watch(id);
   };
   /**
    * The open match's replay from the Windows app (`desktop.ts`): parsed on this machine, and
@@ -642,12 +759,13 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
   const takeLocal = async (id: string, timeline: () => Promise<Blob>, file: () => Promise<File>, opts: { attach?: boolean; opened?: () => void } = {}) => {
     if (gone || matchId() !== id || inflight) return;
     const ctl = new AbortController();
-    inflight = { id, ctl };
+    const me: Inflight = { id, ctl, kind: "local" };
+    inflight = me;
     setStatus("");
     setProblem(undefined);
     setJob({ state: "parsing", source: "upload" });
     const end = (code?: string) => {
-      inflight = undefined;
+      if (inflight === me) inflight = undefined;
       if (matchId() !== id) return;
       setJob(undefined);
       // This run's parser is older than the server's: Reparse can't help (`reparse.ts`).
@@ -745,8 +863,8 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
       setPrompted(true);
     }
   });
-  // An upload started (from the prompt or anywhere) answers it.
-  createEffect(() => uploading() && setPrompted(false));
+  // An upload or browser parse started (from the prompt or anywhere) answers it.
+  createEffect(() => (uploading() || browserParsePct() !== undefined) && setPrompted(false));
   const prompt = {
     shown: () => prompted() && canPrompt(),
     open: () => setPrompted(true),
@@ -800,6 +918,7 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
 
   /** A replay the landing page handed this board: upload it in Player, then attach the match. */
   const startHandoff = async (h: Handoff) => {
+    if (localFile()?.id !== h.id) setLocalFile(undefined);
     setMatchId(h.id);
     setTl(undefined);
     setJob(undefined);
@@ -1082,6 +1201,8 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
     setStatus,
     job,
     progress,
+    browserParsePct,
+    hasLocalFile,
     sent,
     uploading,
     cancelUpload,
@@ -1100,6 +1221,7 @@ export function createPlayerHost(board: string, token: string, via?: Via, rememb
     open,
     upload,
     take,
+    parseInBrowser,
     takeLocal,
     pick,
     fetchReplay,

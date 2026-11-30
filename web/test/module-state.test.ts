@@ -10,11 +10,11 @@ import { resetBoardModules } from "../src/board/reset";
 import { MODULE_STATE } from "./module-state-ledger";
 
 const src = new URL("../src/", import.meta.url);
-/** Every module under src, but the generated ones (gen/, wasm/). */
+/** Every module under src, but the generated ones (gen/, wasm/, wasm-replay/). */
 function modules(dir = ""): string[] {
   return readdirSync(new URL(dir || ".", src)).flatMap((f) => {
     const rel = `${dir}${f}`;
-    if (rel === "gen" || rel === "wasm") return [];
+    if (rel === "gen" || rel === "wasm" || rel === "wasm-replay") return [];
     if (statSync(new URL(rel, src)).isDirectory()) return modules(`${rel}/`);
     return /\.tsx?$/.test(f) ? [rel] : [];
   });

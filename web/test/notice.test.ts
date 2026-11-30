@@ -11,9 +11,14 @@ describe("noticeFor", () => {
       actions: ["retry", "upload"],
     });
   });
-  it("says busy for every backoff", () => {
+  it("says busy for every backoff, and offers browser parsing when our queue or rate limit is hit", () => {
     for (const c of ["upstream_limited", "rate_limited", "busy", "queue_full"]) expect(noticeFor(c, "load")?.text).toBe("Busy. Try again in a few minutes.");
-    expect(noticeFor("busy", "upload")?.actions).toEqual(["upload"]);
+    expect(noticeFor("upstream_limited", "load")?.actions).toEqual(["retry", "upload"]);
+    expect(noticeFor("upstream_limited", "upload")?.actions).toEqual(["upload"]);
+    for (const c of ["rate_limited", "busy", "queue_full"]) {
+      expect(noticeFor(c, "upload")?.actions, `${c} upload`).toEqual(["upload", "browser"]);
+      expect(noticeFor(c, "load")?.actions, `${c} load`).toEqual(["retry", "upload", "browser"]);
+    }
   });
   it("gives every parse failure an action after its outcome", () => {
     for (const c of ["not_a_replay", "too_large", "corrupt", "timeout", "parse_failed", "old_map", "brawl", "unsupported_mode"]) {
