@@ -1,0 +1,24 @@
+[package]
+name = "mapcro-replay-wasm"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Browser-side Deadlock .dem parser: a streamed wasm-bindgen wrapper over mapcro-replay"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mapcro-replay = { path = "../replay", default-features = false, features = ["parse"] }
+serde_json = "1"
+# Must match the wasm-bindgen CLI in the dev shell (nixpkgs wasm-bindgen-cli).
+wasm-bindgen = "=0.2.121"
+js-sys = "0.3"
+
+[dev-dependencies]
+boon-proto = "0.4"
+prost = "0.14"
+
+[lints]
+workspace = true

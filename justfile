@@ -127,8 +127,13 @@ rows-lock:
     git --no-pager diff --stat -- crates/schema/rows.lock
     echo "rows-lock: crates/schema/rows.lock lists $(grep -cv '^#' crates/schema/rows.lock) rows; commit it"
 
-# Build the browser replica (WASM) into web/src/wasm.
-wasm:
+# Build the browser replay parser (WASM) into web/src/wasm-replay.
+replay-wasm:
+    cargo build -q --release -p mapcro-replay-wasm --target wasm32-unknown-unknown
+    wasm-bindgen --target web --out-dir web/src/wasm-replay target/wasm32-unknown-unknown/release/mapcro_replay_wasm.wasm
+
+# Build the browser replica and replay parser (WASM) into web/src/wasm and web/src/wasm-replay.
+wasm: replay-wasm
     cargo build -q --release -p mapcro-wasm --target wasm32-unknown-unknown
     wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/mapcro_wasm.wasm
 

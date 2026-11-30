@@ -62,6 +62,26 @@
         '';
       });
 
+      # The browser replay parser: lazily loaded in a Web Worker when the server queue is busy.
+      replayWasmArgs = commonArgs // {
+        pname = "mapcro-replay-wasm";
+        cargoExtraArgs = "-p mapcro-replay-wasm";
+        CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
+      };
+      replay-wasm = craneLib.buildPackage (replayWasmArgs // {
+        nativeBuildInputs = [ pkgs.wasm-bindgen-cli pkgs.binaryen ];
+        buildPhaseCargoCommand = "cargo build --release -p mapcro-replay-wasm --target wasm32-unknown-unknown";
+        doInstallCargoArtifacts = false;
+        doNotPostBuildInstallCargoBinaries = true;
+        installPhaseCommand = ''
+          pin=$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' crates/replay-wasm/Cargo.toml)
+          have=$(wasm-bindgen --version | cut -d' ' -f2)
+          [ "$pin" = "$have" ] || { echo "wasm-bindgen-cli $have != crate pin $pin" >&2; exit 1; }
+          wasm-bindgen --target web --out-dir "$out" target/wasm32-unknown-unknown/release/mapcro_replay_wasm.wasm
+          wasm-opt -O2 "$out/mapcro_replay_wasm_bg.wasm" -o "$out/mapcro_replay_wasm_bg.wasm"
+        '';
+      });
+
       # The web client (Vite). Only what `vite build` reads: no tests, no game art (packs are
       # served from PACKS_DIR at runtime, never built in). public/ carries the fonts.
       webSrc = pkgs.lib.fileset.toSource {
@@ -73,7 +93,10 @@
           ./web/tsconfig.json
           ./web/vite.config.ts
           ./web/public
-          (pkgs.lib.fileset.difference ./web/src (pkgs.lib.fileset.maybeMissing ./web/src/wasm))
+          (pkgs.lib.fileset.difference ./web/src (pkgs.lib.fileset.unions [
+            (pkgs.lib.fileset.maybeMissing ./web/src/wasm)
+            (pkgs.lib.fileset.maybeMissing ./web/src/wasm-replay)
+          ]))
         ];
       };
       web = pkgs.buildNpmPackage {
@@ -83,8 +106,9 @@
         nodejs = pkgs.nodejs_24;
         npmDepsHash = "sha256-BVEnhx7TWc8HS/pEmj2s7F2eRF1vhlSslED1jJgCE+g=";
         preBuild = ''
-          mkdir -p src/wasm
+          mkdir -p src/wasm src/wasm-replay
           cp ${wasm}/mapcro_wasm.js ${wasm}/mapcro_wasm_bg.wasm src/wasm/
+          cp ${replay-wasm}/mapcro_replay_wasm.js ${replay-wasm}/mapcro_replay_wasm_bg.wasm src/wasm-replay/
         '';
         # `vite build` alone, as `just e2e` does: the type check runs in CI, not in the deploy build.
         buildPhase = ''
@@ -148,7 +172,7 @@
     {
       packages.${system} = {
         default = server;
-        inherit server replay wasm web tauri-driver;
+        inherit server replay wasm replay-wasm web tauri-driver;
         mapcro-desktop = desktop;
         oci = pkgs.dockerTools.streamLayeredImage {
           name = "mapcro";

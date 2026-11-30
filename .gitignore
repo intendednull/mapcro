@@ -9,6 +9,7 @@ extracted/
 node_modules/
 dist/
 target/
+/web/src/wasm-replay/
 # `just vendor-test` resolves the vendored crates on their own.
 /crates/vendor/*/Cargo.lock
 result
