@@ -4,6 +4,14 @@ Ideas the operator wants kept but not built yet. Newest first. Each entry record
 what it is, and what it depends on.
 
 
+## Exploratory QA Pass 009 findings (2026-11-30)
+
+Found during [QA Pass 009](qa/passes/2026-11-30-pass-009-post-deploys-1-3-verify.md) live on production (`8f8c6959` + pack `6864-upgrades`, replays `129738985` & `142815246`) — **all Pass 1 Deploys #1–#3 features verified live** (Wave 1/2B, Wave 2A browser WASM parser, Wave 3A playback perf, Wave 3B scene panels follow-matrix, Wave 4A Phone Scene Builds, Wave 4B Neon UX polish; 80 feature-map rows: 77 `deep`, 1 `smoke`, 2 `auto-only`, 0 `unmapped`) and **both live visual findings fixed & deployed (`c1fe9b3d` → `a9712f3e`)**:
+
+- ~~**Phone `.phone-build-sheet` hero portraits rendered invisible/broken when pack art is loaded** (`bug-major`, `FM-147`).~~ **Fixed (`c1fe9b3d`, 2026-11-30):** extended `web/src/map/pack.ts` portrait mask CSS selector to `:is(.tb-host, .phone-roster, .phone-build-sheet).pack-art` with unit + E2E regressions.
+- ~~**`.banner.no-access` overlay overflowed/clipped on narrow viewports** (`bug-minor`, `FM-112`).~~ **Fixed (`c1fe9b3d`, 2026-11-30):** constrained `.banner.no-access` max-width/wrapping in `web/src/styles/app.css` with E2E containment regression.
+
+
 ## Exploratory QA Pass 008 findings (2026-11-27)
 
 Found during [QA Pass 008](qa/passes/2026-11-27-pass-008-cycle3-waves12-v17.md) live on production (`f868e17` + pack `6864-upgrades`, replays `129738985` & `142815246`, exercising `tools/qa-browser/` v1.7) — **all Wave 1 + Wave 2 features verified live on prod** (`FM-130` `0 px` overflow across `390×844`/`360×800`/`768×1024`, all 3 Pass 007 touch edge-viewport & dialog `Escape` fixes, `#55` objective health editing + `.mapcro` round-trip, `#16` hero minimap camera tracking + Vision FOW anti-leak, `#61` Player pause edit behavior + D1 Play/scrub discard + `Reset`/`Ctrl+Z` + multi-user isolation + view-only lock) plus **both expanded stress charters clean** (view-only Doorman doorways permissions and `offline on|off` durable queue reconnect; added `FM-142`, `FM-143`, `FM-144` → **74/74 web-testable rows = 100% `deep`**):
@@ -115,8 +123,8 @@ Found during [QA Pass 001](qa/passes/2026-11-21-pass-001-player-narrow-tablet.md
   2026-11-29, `TD-116`): the people list's "Session" group on desktop and the "In this session"
   section inside the phone's `Games` sheet (who is on another tab, which, Follow) plus the tabs'
   avatar dots (sessions.md §8).
-- **The people list says "following <name>" for you while your presenter is on a tab you
-  can't open**, and the chip says "No access"; the list has no "No access" of its own.
+- ~~**The people list says "following <name>" for you while your presenter is on a tab you
+  can't open**, and the chip says "No access"; the list has no "No access" of its own.~~ **Done (`1dd5e446`, 2026-11-30, `ux-trial-carbon-2`):** desktop `PeopleList`, `SessionPeople`, and phone `Games` sheet now show `"No access"` when following a presenter on an inaccessible tab (`ux-trial-carbon-2.spec.ts`).
 - **A follower is told nothing when its own pick lands on a dead tab** beyond that board's
   "No access" banner: as before phase 4.
 - **The strip's mark for a tab left with changes not sent is a dot with the hover "Not sent"**
@@ -172,9 +180,7 @@ needed for #49 on the desktop.
 - **A board with a match reopens in Player after a reload**, not on the scene that was shown
   (seen in phase 2's QA; as before this work). A coach who saved a scene and reloads has to pick
   it again. Decide whether the last view should be kept per device.
-- **Health, level badge and ult tiers behind the build interface.** `PlayerTopBar` still reads the
-  level badge and the ult tooltip's tiers from the timeline, and the phone's all-builds list its
-  K/D/A and items. They move with phase 4's one bar.
+- ~~**Health, level badge and ult tiers behind the build interface.**~~ **Done (`bb34c13a`, 2026-11-30, `topbar-clock-unify`, `TD-141`):** `MapState` carries lazy per-second hero `level` and unified `HeroTopBar`/`PhonePlayerRoster`/`PhoneAllBuildsList` read the shared bar interface with `0` redundant playback writes.
 - **Retake when the roster's hero differs.** Retake stores the match's hero for a slot; a slot
   whose hero was changed since shows no build, with nothing saying why. Phase 6's per-scene hero
   is the fix.
@@ -548,13 +554,13 @@ of claims only the game (or its client) can settle. Add to it; strike items once
 
 ## Client-parsed timelines: follow-ups (2026-11-10, from client-timeline)
 
-`POST …/timeline` (spec §6a, "Timelines parsed on the user's machine") is server-only so far.
-- Player's source line says "Replay: uploaded" for a client timeline; the status carries
-  `client: true` (and the timeline `source: "client"`) for a "parsed on your machine" label.
-- `matches_opened{path}` counts a client timeline as `uploaded`, and `just stats funnel --path`
-  has no `client`; `replay_jobs{source=client}` is the only place it shows apart.
-- A board's stale client timeline is marked `stale` like an upload's, so Player offers "Upload
-  replay file"; for a desktop user, re-parsing locally would be the better offer.
+`POST …/timeline` (spec §6a, "Timelines parsed on the user's machine"):
+- ~~Player's source line says "Replay: uploaded" for a client timeline; the status carries
+  `client: true` (and the timeline `source: "client"`) for a "parsed on your machine" label.~~ **Done (`1dd5e446`, 2026-11-30, `ux-trial-carbon-2`):** Player now renders `"Replay: parsed on your machine"` when `status.client` / `timeline.source === "client"`.
+- ~~`matches_opened{path}` counts a client timeline as `uploaded`, and `just stats funnel --path`
+  has no `client`; `replay_jobs{source=client}` is the only place it shows apart.~~ **Done (`f36bfabf`, 2026-11-30, Wave 5A):** `matches_opened{path="client"}` and `just stats funnel --path client` now track client-parsed opens distinctly.
+- ~~A board's stale client timeline is marked `stale` like an upload's, so Player offers "Upload
+  replay file"; for a desktop user, re-parsing locally would be the better offer.~~ **Done (`desktop-reparse` + `1dd5e446`, 2026-11-30, `ux-trial-carbon-2`):** desktop users get local re-parse (with pre-parse format check, `TD-48`), and browser users get 1-click WASM re-parse (`match-client-stale`) directly in Player.
 - zstd bodies aren't accepted (gzip only); add one if the wasm parse prefers it.
 
 ## Label sweep (2026-11-10, from stat-calc-prod; spec §4b): resolved
@@ -1345,14 +1351,12 @@ because it moves the clip from `.mapbox` to `.mapfit`, and the clamps `clampToBo
 a follower whose centre area has a different shape. The dashed edge of the margin is gone already
 (2026-11-09), so the canvas reads as one.
 
-## "Resume a scene" (2026-11-08)
+## "Resume a scene" (2026-11-08): in-app playback shipped
 
 - **Playback is in progress**, as Player (spec §6b): it plays an imported match on the map, with
   annotation over it kept only by saving a scene (operator, decided).
-- **Resume a scene:** start playback from a saved scene's moment, to show "here's what you should have
-  done" (the scene, edited) next to "here's what you actually did" (the match playing on from that point).
-  Enabled by Player's saved scenes storing their source (match id, t, tier); the action itself isn't
-  built.
+- ~~**Resume a scene:** start playback from a saved scene's moment, to show "here's what you should have
+  done" (the scene, edited) next to "here's what you actually did" (the match playing on from that point).~~ **Shipped** as `"▶ Play with scene plan"` (`data-testid="play-from-here"`, `web/src/player/Player.tsx`), starting playback from a saved scene's moment with its drawings intact.
 - **Open question:** resuming inside the game client itself, rather than in mapcro's playback, would
   need a way to load game state into Deadlock. No public mechanism for that is known.
 
