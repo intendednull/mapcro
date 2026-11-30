@@ -1,10 +1,12 @@
 // Spec §4b: hover text and aria-labels are tags (1–3 words naming the thing), not sentences. A
-// TypeScript Compiler AST walk over every JSX `title` and `aria-label` in web/src: string literals
-// (including multiline), parenthesized/typed expressions, every branch of conditional expressions
-// and logical fallbacks, and template literals (treating dynamic interpolations as one placeholder
-// word so sentences in static text are caught without false positives on dynamic values).
-// A key hint in parentheses ("Play / Pause (Space)") doesn't count, and a value tag after a comma
-// is allowed.
+// TypeScript Compiler AST walk over every JSX `data-tip`, `title` and `aria-label` in web/src:
+// string literals (including multiline), parenthesized/typed expressions, every branch of
+// conditional expressions and logical fallbacks, and template literals (treating dynamic
+// interpolations as one placeholder word so sentences in static text are caught without false
+// positives on dynamic values). A key hint in parentheses ("Play / Pause (Space)") doesn't count,
+// and a value tag after a comma is allowed.
+// TD-46 also guards that no intrinsic HTML element (or `<Dynamic>`) uses native `title=`: chrome
+// hover tips go through `data-tip` + `<ChromeTip />`.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -23,8 +25,9 @@ const sourceFiles = (dir: string): string[] =>
 
 const MAX_BRANCHES = 64;
 const STRING_TRANSFORMS = new Set(["trim", "trimStart", "trimEnd", "replace", "replaceAll", "toLowerCase", "toUpperCase", "slice"]);
-const LABEL_ATTRS = new Set(["title", "aria-label"]);
+const LABEL_ATTRS = new Set(["title", "data-tip", "aria-label"]);
 const ALLOW_MARKER = "labels-allow";
+const ALLOW_TITLE_MARKER = "labels-allow-title";
 
 type Expanded = { values: string[]; hasDynamic: boolean };
 
@@ -92,7 +95,7 @@ function expandExpr(node: ts.Expression): Expanded {
   return { values: [], hasDynamic: true };
 }
 
-function hasAllowComment(sf: ts.SourceFile, node: ts.Node): boolean {
+function hasAllowComment(sf: ts.SourceFile, node: ts.Node, marker = ALLOW_MARKER): boolean {
   const full = sf.getFullText();
   const attrStart = node.getStart(sf);
   const attrStartLine = sf.getLineAndCharacterOfPosition(attrStart).line;
@@ -104,16 +107,16 @@ function hasAllowComment(sf: ts.SourceFile, node: ts.Node): boolean {
   const inlineBefore = (ts.getTrailingCommentRanges(full, node.getFullStart()) ?? []).filter((r) => r.end <= attrStart);
   const trailing = ts.getTrailingCommentRanges(full, node.getEnd()) ?? [];
   const hasAdjacentLeading = leading.some((r) => {
-    if (!full.slice(r.pos, r.end).includes(ALLOW_MARKER)) return false;
+    if (!full.slice(r.pos, r.end).includes(marker)) return false;
     const endLine = sf.getLineAndCharacterOfPosition(r.end).line;
     return endLine === attrStartLine || endLine === attrStartLine - 1;
   });
   const hasInlineBefore = inlineBefore.some((r) => {
-    if (!full.slice(r.pos, r.end).includes(ALLOW_MARKER)) return false;
+    if (!full.slice(r.pos, r.end).includes(marker)) return false;
     return sf.getLineAndCharacterOfPosition(r.end).line === attrStartLine;
   });
   const hasSameLineTrailing = trailing.some((r) => {
-    if (!full.slice(r.pos, r.end).includes(ALLOW_MARKER)) return false;
+    if (!full.slice(r.pos, r.end).includes(marker)) return false;
     return sf.getLineAndCharacterOfPosition(r.pos).line === attrEndLine;
   });
   return hasAdjacentLeading || hasInlineBefore || hasSameLineTrailing;
@@ -121,6 +124,35 @@ function hasAllowComment(sf: ts.SourceFile, node: ts.Node): boolean {
 
 function attrName(name: ts.JsxAttributeName): string {
   return ts.isIdentifier(name) ? name.text : `${name.namespace.text}:${name.name.text}`;
+}
+
+function tagNameOf(node: ts.JsxOpeningLikeElement): string {
+  return node.tagName.getText();
+}
+
+/** Find native HTML `title=` attributes on intrinsic lowercase tags or `<Dynamic>`. */
+function findHtmlTitleAttrs(text: string, fileName = "input.tsx"): string[] {
+  const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind);
+  const out: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = tagNameOf(node);
+      const isHtml = /^[a-z]/.test(tag) || tag === "Dynamic";
+      if (isHtml) {
+        for (const prop of node.attributes.properties) {
+          if (ts.isJsxAttribute(prop) && attrName(prop.name) === "title" && !hasAllowComment(sf, prop, ALLOW_TITLE_MARKER)) {
+            const line = sf.getLineAndCharacterOfPosition(prop.getStart(sf)).line + 1;
+            out.push(`<${tag} title=...> (line ${line})`);
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
 }
 
 /** Walk the TypeScript AST and extract every static/template `title` and `aria-label` string. */
@@ -287,10 +319,37 @@ describe("labels AST linter (TD-23)", () => {
       "Also explains way too much inside nested JSX.",
     ]);
   });
+  it("checks data-tip with the same spec §4b rules and flags native HTML title= attributes (TD-46)", () => {
+    const tipCheck = checkSource(`
+      const J = (playing: boolean) => (
+        <>
+          <button data-tip={playing ? "Pause (Space)" : "Click here to start playing the replay."} />
+          <span data-tip="Short tag [V]" />
+        </>
+      );
+    `);
+    expect(tipCheck.long).toEqual(["Click here to start playing the replay."]);
+    expect(tipCheck.prose).toEqual(["Click here to start playing the replay."]);
+
+    const htmlTitles = findHtmlTitleAttrs(`
+      const K = () => (
+        <>
+          <Dialog title="Allowed component prop" />
+          <button title="Disallowed native title" />
+          <Dynamic component="span" title="Disallowed dynamic title" />
+          <iframe /* labels-allow-title: intentional */ title="Embedded frame" />
+        </>
+      );
+    `);
+    expect(htmlTitles).toEqual([
+      "<button title=...> (line 5)",
+      "<Dynamic title=...> (line 6)",
+    ]);
+  });
 });
 
 describe("labels are tags (spec §4b)", () => {
-  it("no literal title or aria-label in web/src runs past four words", () => {
+  it("no literal data-tip, title or aria-label in web/src runs past four words", () => {
     const long = sourceFiles(SRC).flatMap((f) =>
       extractLabels(readFileSync(f, "utf8"), f)
         .filter(isLong)
@@ -305,6 +364,12 @@ describe("labels are tags (spec §4b)", () => {
         .map((l) => `${f.slice(SRC.length + 1)}: ${l}`),
     );
     expect(prose).toEqual([]);
+  });
+  it("no intrinsic HTML element in web/src uses native title= (TD-46)", () => {
+    const found = sourceFiles(SRC).flatMap((f) =>
+      findHtmlTitleAttrs(readFileSync(f, "utf8"), f).map((hit) => `${f.slice(SRC.length + 1)}: ${hit}`),
+    );
+    expect(found).toEqual([]);
   });
   it("match-tier hover text carries no provenance prose (spec §4b)", () => {
     const player = readFileSync(join(SRC, "player/Player.tsx"), "utf8");

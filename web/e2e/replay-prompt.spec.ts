@@ -205,7 +205,7 @@ test("Use API summary closes it for good in this browser; the chip brings it bac
   await a.waitForTimeout(1500);
   await expect(prompt(a)).toHaveCount(0);
   // The chip reopens it, and says so.
-  await expect(chip).toHaveAttribute("title", "Full replay unavailable: upload or try again");
+  await expect(chip).toHaveAttribute("data-tip", "Full replay unavailable: upload or try again");
   await chip.click();
   await expectPrompt(a, "Valve doesn't have the replay yet.", true);
   // Esc closes it; the arrows inside it don't seek the match.
@@ -240,7 +240,7 @@ test("a reload of the tab that opened it asks again; a second person on the boar
   await expect(chip).toHaveAttribute("data-why", "Replay not found yet");
   await b.waitForTimeout(1500);
   await expect(prompt(b)).toHaveCount(0);
-  await expect(chip).not.toHaveAttribute("title", "Full replay unavailable: upload or try again");
+  await expect(chip).not.toHaveAttribute("data-tip", "Full replay unavailable: upload or try again");
   await chip.click();
   await expect(prompt(b)).toHaveCount(0);
   await expect(b.getByTestId("tier-reason")).toHaveText("Replay not found yet");

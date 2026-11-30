@@ -61,7 +61,7 @@ test("names show by their heroes: top bar, roster, events", async ({ browser }) 
   // Slot order: the server sorts each team by player slot (1–6 Amber, 7–12 Sapphire).
   await expect(a.locator('.tb-player[data-slot="Amber-0"] [data-testid=tb-name]')).toHaveText("Coach");
   await expect(a.locator('.tb-player[data-slot="Sapphire-5"] [data-testid=tb-name]')).toHaveText("Moss");
-  await expect(a.locator('.tb-player[data-slot="Amber-0"]')).toHaveAttribute("title", /^Coach(, |$)/);
+  await expect(a.locator('.tb-player[data-slot="Amber-0"]')).toHaveAttribute("data-tip", /^Coach(, |$)/);
   // As in game, never under the bar (operator, 2026-11-10), so never under the map either (QA
   // 2026-11-08: the map's disc covered them).
   await expect(a.locator('.tb-player[data-slot="Amber-0"] [data-testid=tb-name]')).toBeHidden();
@@ -92,7 +92,7 @@ async function openCard(p: import("@playwright/test").Page, slot: string) {
 const namesOnPage = (p: import("@playwright/test").Page) =>
   p.evaluate((names) => {
     const svgTitles = [...document.querySelectorAll("title")].map((t) => t.textContent ?? "");
-    const attrs = [...document.querySelectorAll("[title], [aria-label]")].flatMap((el) => [el.getAttribute("title") ?? "", el.getAttribute("aria-label") ?? ""]);
+    const attrs = [...document.querySelectorAll("[title], [data-tip], [aria-label]")].flatMap((el) => [el.getAttribute("title") ?? "", el.getAttribute("data-tip") ?? "", el.getAttribute("aria-label") ?? ""]);
     const all = [document.body.innerText, ...svgTitles, ...attrs].join("\n");
     return names.filter((n) => new RegExp(`\\b${n}\\b`).test(all));
   }, NAMES);
@@ -198,7 +198,7 @@ test("Scenes show the match's names; a typed name wins; no side roster", async (
   await expect(col(a, "Amber-0").getByTestId("tb-name")).toHaveText("Coach");
   await expect(col(a, "Amber-0").getByTestId("tb-name")).toBeHidden();
   await expect(col(a, "Sapphire-5").getByTestId("tb-name")).toHaveText("Moss");
-  await expect(col(a, "Amber-0")).toHaveAttribute("title", /^Coach(, |$)/);
+  await expect(col(a, "Amber-0")).toHaveAttribute("data-tip", /^Coach(, |$)/);
   await expect(tok(a, "Amber-0")).toHaveAttribute("aria-label", /^Coach(, |$)/);
   const tb = (await tok(a, "Sapphire-5").locator("circle.body").boundingBox())!;
   await a.mouse.move(tb.x + tb.width / 2, tb.y + 2);
@@ -235,7 +235,7 @@ test("Scenes show the match's names; a typed name wins; no side roster", async (
   for (const p of [a, b]) {
     await expect(col(p, "Amber-0").getByTestId("tb-name")).toHaveText("Captain");
     await expect(col(p, "Amber-0").getByTestId("tb-name")).toBeHidden();
-    await expect(col(p, "Amber-0")).toHaveAttribute("title", /^Captain(, |$)/);
+    await expect(col(p, "Amber-0")).toHaveAttribute("data-tip", /^Captain(, |$)/);
     await expect(tok(p, "Amber-0")).toHaveAttribute("aria-label", /^Captain(, |$)/);
   }
   await a.screenshot({ path: "shots/scene-names-renamed.png" });

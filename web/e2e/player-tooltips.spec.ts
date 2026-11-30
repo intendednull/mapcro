@@ -72,8 +72,9 @@ test("hovering items, abilities and investment shows the game's tooltips with th
   await a.locator(".tb-all-builds").click();
   const c = column(a);
   const item = c.locator(`[data-item-id="${INFUSER}"]`);
-  // With tooltips, the plain title gives way to the game's tooltip.
+  // With tooltips, the plain tip gives way to the game's tooltip.
   await expect(item).not.toHaveAttribute("title");
+  await expect(item).not.toHaveAttribute("data-tip");
   await item.hover();
   const tip = float(a).getByTestId("game-tooltip");
   await expect(tip).toHaveAttribute("data-kind", "item");
@@ -186,6 +187,7 @@ test("hovering a hero's ult indicator shows its ultimate's tooltip", async ({ br
   await scrubTo(a, 20);
   const ult = a.locator('.tb-player[data-slot="Sapphire-2"] [data-testid=ult]');
   await expect(ult).not.toHaveAttribute("title");
+  await expect(ult).not.toHaveAttribute("data-tip");
   await ult.hover();
   const tip = float(a).getByTestId("game-tooltip");
   await expect(tip).toHaveAttribute("data-tip-id", String(ULT));

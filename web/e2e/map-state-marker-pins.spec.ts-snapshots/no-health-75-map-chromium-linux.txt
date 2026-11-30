@@ -1,4 +1,4 @@
-<div class="mapbox" data-testid="map" style="">
+<div class="mapbox" data-testid="map">
   <div class="mm-host vp-amber free" data-pack="none" data-viewpoint="amber" style="--mm-stencil-box: url(#mm-stencil-1-box); --mm-stencil-view: url(#mm-stencil-1-view); --u: 1.3px; --mk-scale: 0.9;">
     <svg aria-hidden="true" class="mm-defs" height="0" width="0">
       <clippath clipPathUnits="objectBoundingBox" id="mm-stencil-1-box">
@@ -56,7 +56,7 @@
               <i class="w st1 hp-fill" data-img="boss-health-final-fill" data-span="0.1 0.5" style="--wash: #DC4C2F;">
               <i class="w" data-img="boss-health-final-stage2" style="--wash: #DC4C2F;">
               <i class="w hp-core" data-img="boss-health-final-stage2-fill" data-span="0.4 0.6" style="--wash: #DC4C2F;">
-            <div aria-label="Patron (Hidden King)" class="mk t3" data-key="patron:amber:lane0:1" data-status="Active" role="img" style="left: 44%; top: 87.4%; width: 22.2%; height: 22.2%; z-index: 15;">
+            <div aria-label="Patron (Hidden King)" class="mk t3 stage2" data-key="patron:amber:lane0:1" data-status="Stage2" role="img" style="left: 44%; top: 87.4%; width: 22.2%; height: 22.2%; z-index: 15;">
               <b class="fb arch-down st1" style="--c: #FFEFD7; --k: 0.6;">
               <b class="fb diamond st2 hp-core-fb" style="--c: #FFEFD7; --k: 0.3;">
               <i class="w st1" data-img="boss-health-final" style="--wash: #FFEFD7; transform: rotate(180deg);">
@@ -344,6 +344,14 @@
         <svg class="mm-overlay map" data-tool="select" viewBox="0 0 1000 1000">
           <rect class="notes-area" height="1500" width="1500" x="-250" y="-250">
           <g class="pl-troopers" data-testid="troopers">
+          <g class="pl-doors" data-testid="doorman-doors">
+          <g class="pl-rift-rings" data-amber="59" data-captured="" data-key="rift:neutral:lane1:1" data-sapphire="95" data-testid="rift-rings" transform="translate(144.3 500)">
+            <g class="pl-rift-ring amber" data-team="amber">
+              <circle class="pl-rift-track" r="38.8" stroke-width="5.8">
+              <circle class="pl-rift-fill" r="38.8" stroke="#D4860B" stroke-dasharray="143.3 243.6" stroke-width="5.8" transform="rotate(-90)">
+            <g class="pl-rift-ring sapphire" data-team="sapphire">
+              <circle class="pl-rift-track" r="32.2" stroke-width="5.8">
+              <circle class="pl-rift-fill" r="32.2" stroke="#4D75C3" stroke-dasharray="192.6 202.1" stroke-width="5.8" transform="rotate(-90)">
           <g class="arrows">
           <g class="inks">
           <g class="tokens">
@@ -392,13 +400,6 @@
           <g class="lasers">
           <g class="pings">
           <g class="cursors">
-          <g class="pl-rift-rings" data-amber="59" data-captured="" data-key="rift:neutral:lane1:1" data-sapphire="95" data-testid="rift-rings" transform="translate(144.3 500)">
-            <g class="pl-rift-ring amber" data-team="amber">
-              <circle class="pl-rift-track" r="38.8" stroke-width="5.8">
-              <circle class="pl-rift-fill" r="38.8" stroke="#D4860B" stroke-dasharray="143.3 243.6" stroke-width="5.8" transform="rotate(-90)">
-            <g class="pl-rift-ring sapphire" data-team="sapphire">
-              <circle class="pl-rift-track" r="32.2" stroke-width="5.8">
-              <circle class="pl-rift-fill" r="32.2" stroke="#4D75C3" stroke-dasharray="192.6 202.1" stroke-width="5.8" transform="rotate(-90)">
           <g class="pl-urn urn-ground" data-state="ground" data-team="sapphire" data-testid="urn" data-x="2000" data-y="500" transform="translate(593 476.7)">
             <image class="pl-urn-art" height="82.5" href="data:(288)" width="82.5" x="-41.2" y="-41.2">
           <g class="pl-skulls" data-testid="death-skulls">

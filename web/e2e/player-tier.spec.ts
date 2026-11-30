@@ -76,7 +76,7 @@ test("the chip names the tier; an upload upgrades it in place, keeping the time,
   await useSummary(a);
   await expect(a.getByTestId("match-upload")).toHaveText("Upload replay file");
   // For the coach who opened it, the chip brings the full-replay prompt back (spec §6b).
-  await expect(chip(a)).toHaveAttribute("title", "Full replay unavailable: upload or try again");
+  await expect(chip(a)).toHaveAttribute("data-tip", "Full replay unavailable: upload or try again");
   await scrubTo(a, 300);
   const b = await joinNew(browser, url, "Marrow");
   await b.getByTestId("follow-Coach").click();
@@ -108,6 +108,7 @@ test("the chip names the tier; an upload upgrades it in place, keeping the time,
   const tag = await chip(a).evaluate((el) => ({ tag: el.tagName, role: el.getAttribute("role"), tabIndex: el.tabIndex, cursor: getComputedStyle(el).cursor }));
   expect(tag).toEqual({ tag: "SPAN", role: null, tabIndex: -1, cursor: "default" });
   await expect(chip(a)).not.toHaveAttribute("title");
+  await expect(chip(a)).not.toHaveAttribute("data-tip");
   await chip(a).click();
   await expect(a.getByTestId("tier-why")).toHaveCount(0);
   await expect(a.getByTestId("replay-prompt")).toHaveCount(0);

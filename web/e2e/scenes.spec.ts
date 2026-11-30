@@ -42,7 +42,7 @@ test("add, flip, edit the clock and name, reorder", async ({ browser }) => {
   await b.keyboard.press("ArrowLeft");
   await expect.poll(() => tokenAt(b, "Amber-0")).toEqual(first);
   // Presence: B's avatar sits on the card of the scene B is looking at.
-  await expect(cards(a).nth(0).locator(".here .av")).toHaveAttribute("title", "Marrow");
+  await expect(cards(a).nth(0).locator(".here .av")).toHaveAttribute("data-tip", "Marrow");
 
   // Clock and name, edited where they're shown. A clock that isn't one stays open, unsent.
   await a.getByTestId("scene-clock").click();

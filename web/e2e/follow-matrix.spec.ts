@@ -1087,7 +1087,7 @@ test("a follower with Names off sees a blank search, but the presenter's list", 
   try {
     await expect.poll(() => listed(b)).toBe("20");
     await expect.poll(() => searchShown(b)).toBe("[Filtered] ×");
-    await expect(searchClear(b)).toHaveAttribute("title", "Clear");
+    await expect(searchClear(b)).toHaveAttribute("data-tip", "Clear");
     // Stopping keeps the presenter's search, still unseen; Clear clears it.
     await following(b).click();
     await expect.poll(() => listed(b)).toBe("20");

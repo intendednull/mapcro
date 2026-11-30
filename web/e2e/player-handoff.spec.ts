@@ -161,7 +161,7 @@ test("the tree chip and the scrubber marker each do their job; the arrows follow
   await expect(a.getByTestId("match-clock")).toHaveText("5:00 / 21:40");
   // A marker on the scrubber views its scene.
   await expect(a.getByTestId("scene-mark")).toHaveCount(1);
-  await expect(a.getByTestId("scene-mark")).toHaveAttribute("title", "Match moment");
+  await expect(a.getByTestId("scene-mark")).toHaveAttribute("data-tip", "Match moment");
   await a.getByTestId("scene-mark").click();
   await expect(bar(a)).toHaveAttribute("data-state", "scene");
   await expect(a.locator('[data-testid="scene-card"][aria-current="true"]')).toHaveAttribute("aria-label", /^Scene 2: 5:00 Match moment$/);

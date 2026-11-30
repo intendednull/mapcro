@@ -172,7 +172,7 @@ test("the landing's Select replay opens the picker; a card shows the match; a pi
   await expect(fresh.getByTestId("picker-none")).toHaveText("Not recorded");
   await expect(fresh.getByTestId("picker-length")).toHaveText("—");
   await expect(fresh.getByTestId("picker-when")).toHaveText("30 min ago");
-  await expect(fresh.getByTestId("picker-when")).toHaveAttribute("title", "Downloaded");
+  await expect(fresh.getByTestId("picker-when")).toHaveAttribute("data-tip", "Downloaded");
   await expect(picker.locator(`[data-testid=picker-card][data-match="${BRAWL}"] [data-testid=picker-mode]`)).toHaveText("Street Brawl");
   if (process.env.MAPCRO_SHOT_PACKS) await expect(other.locator("[data-testid=picker-hero] img").first()).toBeVisible();
   await picker.screenshot({ path: `${shots}/landing-picker.png` });

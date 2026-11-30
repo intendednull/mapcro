@@ -137,7 +137,7 @@ test("each tab says its board's newest match, winner, length and tier; Load a ga
   await expect(line(b, 2)).toHaveText("Sandbox");
   // Hover text is the name alone.
   const nameB = await tab(b, 1).getByTestId("tab-name").innerText();
-  await expect(tab(b, 1)).toHaveAttribute("title", nameB);
+  await expect(tab(b, 1)).toHaveAttribute("data-tip", nameB);
   // Switching a tab mounts its board: the one room more is that board's, the strip's none.
   await tab(b, 1).click();
   await expect.poll(() => mounted(b)).toBe(boardOf(m.links[1]!));
@@ -239,15 +239,15 @@ test("each tab says its board's newest match, winner, length and tier; Load a ga
   await expect(c.getByTestId("no-access")).toBeVisible();
   const nameA = await tab(c, 0).getByTestId("tab-name").innerText();
   await expect(tab(c, 0)).toHaveClass(/unavailable/);
-  await expect(tab(c, 0)).toHaveAttribute("title", `${nameA} · No access`);
+  await expect(tab(c, 0)).toHaveAttribute("data-tip", `${nameA} · No access`);
   await expect(tab(c, 1)).not.toHaveClass(/unavailable/);
-  await expect(tab(c, 1)).toHaveAttribute("title", nameB);
+  await expect(tab(c, 1)).toHaveAttribute("data-tip", nameB);
   // The tab that admits them has their name, and doesn't ask again.
   await tab(c, 1).click();
   await expect.poll(() => mounted(c)).toBe(boardOf(m.links[1]!));
   await expect(c.getByTestId("no-access")).toHaveCount(0);
   await expect(c.getByTestId("join-card")).toHaveCount(0);
-  await expect(tab(b, 1).locator(`.game-dot[title="Late"]`)).toHaveCount(1);
+  await expect(tab(b, 1).locator(`.game-dot[data-tip="Late"]`)).toHaveCount(1);
   await tab(b, 1).click();
   await expect.poll(() => mounted(b)).toBe(boardOf(m.links[1]!));
   await expect(b.getByTestId("people")).toContainText("Late");

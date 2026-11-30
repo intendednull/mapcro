@@ -16,8 +16,8 @@ test.afterAll(() => server.stop());
 test("teams are named for their patrons: the top bar and the tokens", async ({ browser }) => {
   const a = await joinNew(browser, await newBoardUrl(server, "team names"), "Coach");
   // An unnamed slot's placeholder: the short form, in the top bar and on its token.
-  await expect(a.locator('.tb-player[data-slot="Amber-1"]')).toHaveAttribute("title", "King 2");
-  await expect(a.locator('.tb-player[data-slot="Sapphire-1"]')).toHaveAttribute("title", "Archmother 2");
+  await expect(a.locator('.tb-player[data-slot="Amber-1"]')).toHaveAttribute("data-tip", "King 2");
+  await expect(a.locator('.tb-player[data-slot="Sapphire-1"]')).toHaveAttribute("data-tip", "Archmother 2");
   await expect(a.locator('.tok[data-slot="Sapphire-2"]')).toHaveAttribute("aria-label", /^Archmother 3(, |$)/);
   // And no old name anywhere a user reads.
   const text = await a.locator("body").innerText();

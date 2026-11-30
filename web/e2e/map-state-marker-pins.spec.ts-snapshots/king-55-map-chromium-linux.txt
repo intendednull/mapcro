@@ -1,4 +1,4 @@
-<div class="mapbox" data-testid="map" style="">
+<div class="mapbox" data-testid="map">
   <div class="mm-host vp-amber free" data-pack="none" data-viewpoint="amber" style="--mm-stencil-box: url(#mm-stencil-1-box); --mm-stencil-view: url(#mm-stencil-1-view); --u: 1.3px; --mk-scale: 0.9;">
     <svg aria-hidden="true" class="mm-defs" height="0" width="0">
       <clippath clipPathUnits="objectBoundingBox" id="mm-stencil-1-box">
@@ -344,6 +344,14 @@
         <svg class="mm-overlay map" data-tool="select" viewBox="0 0 1000 1000">
           <rect class="notes-area" height="1500" width="1500" x="-250" y="-250">
           <g class="pl-troopers" data-testid="troopers">
+          <g class="pl-doors" data-testid="doorman-doors">
+          <g class="pl-rift-rings" data-amber="50" data-captured="" data-key="rift:neutral:lane1:1" data-sapphire="40" data-testid="rift-rings" transform="translate(144.3 500)">
+            <g class="pl-rift-ring amber" data-team="amber">
+              <circle class="pl-rift-track" r="38.8" stroke-width="5.8">
+              <circle class="pl-rift-fill" r="38.8" stroke="#D4860B" stroke-dasharray="121.8 243.6" stroke-width="5.8" transform="rotate(-90)">
+            <g class="pl-rift-ring sapphire" data-team="sapphire">
+              <circle class="pl-rift-track" r="32.2" stroke-width="5.8">
+              <circle class="pl-rift-fill" r="32.2" stroke="#4D75C3" stroke-dasharray="80.8 202.1" stroke-width="5.8" transform="rotate(-90)">
           <g class="arrows">
           <g class="inks">
           <g class="tokens">
@@ -416,13 +424,6 @@
           <g class="lasers">
           <g class="pings">
           <g class="cursors">
-          <g class="pl-rift-rings" data-amber="50" data-captured="" data-key="rift:neutral:lane1:1" data-sapphire="40" data-testid="rift-rings" transform="translate(144.3 500)">
-            <g class="pl-rift-ring amber" data-team="amber">
-              <circle class="pl-rift-track" r="38.8" stroke-width="5.8">
-              <circle class="pl-rift-fill" r="38.8" stroke="#D4860B" stroke-dasharray="121.8 243.6" stroke-width="5.8" transform="rotate(-90)">
-            <g class="pl-rift-ring sapphire" data-team="sapphire">
-              <circle class="pl-rift-track" r="32.2" stroke-width="5.8">
-              <circle class="pl-rift-fill" r="32.2" stroke="#4D75C3" stroke-dasharray="80.8 202.1" stroke-width="5.8" transform="rotate(-90)">
           <g class="pl-skulls" data-testid="death-skulls">
           <g class="marker-tips">
           <g class="pl-pings" data-testid="event-pings">
