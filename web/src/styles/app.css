@@ -332,7 +332,7 @@ input.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix
 .pl-head .spacer { flex: 1; }
 .pl-head .pl-id { width: 130px; height: 28px; }
 .pl-match { font: 600 12px var(--ui); color: var(--faint); }
-.pl-vision { width: auto; height: 28px; padding: 0 4px; }
+.pl-vision { width: auto; min-width: 0; max-width: 100%; height: 28px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
 .pl-side { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; height: 62vh; overflow: hidden; border-bottom: 1px solid var(--line-soft); }
 .pl-hidden { display: none !important; }
 .pl-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11.5px; }
@@ -490,11 +490,11 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 .board-app .stage > .mapfit { position: relative; }
 /* Raise the map pane above the TopBar (z-index 25) while Map layers is open so the popover is never occluded. */
 .board-app .stage > .mapfit:has(.map-layers[open]) { z-index: 30; }
-.rp-scrim { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, #030a09 38%, transparent); }
-.rp-dialog { width: min(480px, 100%); }
-.rp-dialog header { padding: 18px 22px 12px; }
+.rp-scrim { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: hidden; background: color-mix(in srgb, #030a09 38%, transparent); }
+.dialog.rp-dialog { width: min(480px, 100%); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.rp-dialog header { padding: 16px 20px 10px; }
 .rp-dialog h2 { font-size: 22px; }
-.rp-dialog .body { padding: 14px 22px 18px; }
+.rp-dialog .body { padding: 12px 20px 16px; }
 .rp-why { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text); }
 .rp-lacks { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .rp-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -649,9 +649,10 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 /* Replay workspace: existing board surfaces, with display, drawing and playback separated. */
 /* At the map pane's bottom left, just above the dock's tools and timeline (#33): the top bar's
    builds (Tab) drop over the map's top and never reach them. Map layers opens upward. */
-.map-controls { position: absolute; bottom: 4px; left: 4px; right: 4px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
-.map-controls > * { pointer-events: auto; }
-.map-controls > .vision-mark { margin-left: auto; }
+.map-controls { position: absolute; bottom: 4px; left: 4px; right: 4px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 8px); pointer-events: none; }
+.map-controls > * { pointer-events: auto; min-width: 0; max-width: 100%; }
+.map-controls > .pl-vision { flex: 0 1 auto; }
+.map-controls > .vision-mark { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .map-controls .btn, .map-controls .input { background: var(--panel); }
 .map-flip { display: inline-flex; align-items: center; gap: 5px; }
 .map-flip svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
