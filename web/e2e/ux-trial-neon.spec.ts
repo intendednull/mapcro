@@ -52,6 +52,8 @@ test.afterAll(() => {
   upstream.close();
 });
 
+test.beforeEach(({ browserName }) => test.slow(browserName === "firefox"));
+
 const boardOf = (url: string) => /\/b\/([^#]+)#/.exec(url)![1]!;
 const mounted = (p: Page) => p.locator('[data-testid="board"]').getAttribute("data-board");
 const saved = (p: Page) => expect(p.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
@@ -86,7 +88,7 @@ async function uploadVisionReplay(page: Page, id: string) {
 }
 
 async function joinDesktop(browser: Browser, url: string, name: string): Promise<Page> {
-  const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 768 } });
   const page = await ctx.newPage();
   await page.goto(url);
   await page.locator("#join-name").fill(name);
@@ -250,16 +252,28 @@ test("TD-156: Vision select shrinks cleanly inside map-controls with 0 px clippi
     { width: 740, height: 800 },
   ]) {
     await page.setViewportSize(vp);
-    for (const mode of ["all", "sapphire"] as const) {
+    for (const [mode, lastSeen] of [
+      ["all", false],
+      ["sapphire", false],
+      ["sapphire", true],
+    ] as const) {
       await page.getByTestId("vision-select").selectOption(mode);
+      if (mode !== "all") {
+        const ls = page.getByTestId("last-seen-toggle");
+        const cur = (await ls.getAttribute("aria-pressed")) === "true";
+        if (cur !== lastSeen) await ls.click();
+        await expect(ls).toHaveAttribute("aria-pressed", String(lastSeen));
+      }
       await page.getByTestId("vision-select").focus();
       const metrics = await page.evaluate(() => {
         const stage = document.querySelector<HTMLElement>(".stage")!;
         const controls = document.querySelector<HTMLElement>(".map-controls")!;
         const vision = document.querySelector<HTMLElement>('[data-testid="vision-select"]')!;
+        const dot = document.querySelector<HTMLElement>('[data-testid="vision-mark"] > i');
         const stageR = stage.getBoundingClientRect();
         const ctrlR = controls.getBoundingClientRect();
         const visR = vision.getBoundingClientRect();
+        const dotR = dot?.getBoundingClientRect();
         const childOverflow = [...controls.children]
           .filter((el) => el.getBoundingClientRect().width > 0)
           .map((el) => {
@@ -279,21 +293,28 @@ test("TD-156: Vision select shrinks cleanly inside map-controls with 0 px clippi
           visLeftClip: Math.max(0, ctrlR.left - visR.left),
           visRightClip: Math.max(0, visR.right - ctrlR.right),
           visStageRightClip: Math.max(0, visR.right - stageR.right),
+          dotWidth: dotR?.width ?? null,
+          dotHeight: dotR?.height ?? null,
           childOverflow,
         };
       });
 
-      expect(metrics.docOverflow, `${vp.width}×${vp.height} (${mode}) doc overflow`).toBeLessThanOrEqual(0);
-      expect(metrics.stageScrollLeft, `${vp.width}×${vp.height} (${mode}) stage scrollLeft`).toBe(0);
-      expect(metrics.visWidth, `${vp.width}×${vp.height} (${mode}) vision legible width`).toBeGreaterThanOrEqual(80);
-      expect(metrics.visHeight, `${vp.width}×${vp.height} (${mode}) vision legible height`).toBeGreaterThanOrEqual(24);
-      expect(metrics.visLeftClip, `${vp.width}×${vp.height} (${mode}) vision left clip`).toBeLessThanOrEqual(0.5);
-      expect(metrics.visRightClip, `${vp.width}×${vp.height} (${mode}) vision right clip inside map-controls`).toBeLessThanOrEqual(0.5);
-      expect(metrics.visStageRightClip, `${vp.width}×${vp.height} (${mode}) vision right clip inside stage`).toBeLessThanOrEqual(0.5);
+      const tag = `${vp.width}×${vp.height} (${mode}${lastSeen ? "+last-seen" : ""})`;
+      expect(metrics.docOverflow, `${tag} doc overflow`).toBeLessThanOrEqual(0);
+      expect(metrics.stageScrollLeft, `${tag} stage scrollLeft`).toBe(0);
+      expect(metrics.visWidth, `${tag} vision legible width`).toBeGreaterThanOrEqual(80);
+      expect(metrics.visHeight, `${tag} vision legible height`).toBeGreaterThanOrEqual(24);
+      expect(metrics.visLeftClip, `${tag} vision left clip`).toBeLessThanOrEqual(0.5);
+      expect(metrics.visRightClip, `${tag} vision right clip inside map-controls`).toBeLessThanOrEqual(0.5);
+      expect(metrics.visStageRightClip, `${tag} vision right clip inside stage`).toBeLessThanOrEqual(0.5);
+      if (mode !== "all") {
+        expect(metrics.dotWidth, `${tag} vision-mark dot width un-squashed`).toBeGreaterThanOrEqual(7.5);
+        expect(metrics.dotHeight, `${tag} vision-mark dot height un-squashed`).toBeGreaterThanOrEqual(7.5);
+      }
       for (const c of metrics.childOverflow) {
-        expect(c.leftClip, `${vp.width}×${vp.height} ${c.tag} left clip`).toBeLessThanOrEqual(0.5);
-        expect(c.rightClip, `${vp.width}×${vp.height} ${c.tag} stage right clip`).toBeLessThanOrEqual(0.5);
-        expect(c.ctrlRightClip, `${vp.width}×${vp.height} ${c.tag} controls right clip`).toBeLessThanOrEqual(0.5);
+        expect(c.leftClip, `${tag} ${c.tag} left clip`).toBeLessThanOrEqual(0.5);
+        expect(c.rightClip, `${tag} ${c.tag} stage right clip`).toBeLessThanOrEqual(0.5);
+        expect(c.ctrlRightClip, `${tag} ${c.tag} controls right clip`).toBeLessThanOrEqual(0.5);
       }
     }
   }
@@ -437,6 +458,7 @@ test("TD-116: phone Games sheet follows peers on other tabs across edge viewport
     const followBtn = coachRow.getByTestId("games-follow-Coach");
     await expect(followBtn).toHaveText("Follow");
     await expect(followBtn).toHaveAttribute("aria-pressed", "false");
+    await expect(followBtn).toHaveAttribute("aria-label", "Follow Coach");
     await expect(guestRow).toBeVisible();
     await expect(guestRow.getByText("View only")).toBeVisible();
     await expect(guestRow.locator("button")).toHaveCount(0);
@@ -471,6 +493,7 @@ test("TD-116: phone Games sheet follows peers on other tabs across edge viewport
     await expect(sheet).toHaveCount(0);
     expect(await phone.evaluate(() => document.activeElement?.getAttribute("data-testid")), `${vp.width}×${vp.height} focus restore`).toBe("games-open");
   }
+  await viewer.context().close();
 
   // Initiate follow on Coach from Games sheet -> sheet closes, Phone lands on Game 2 following Coach.
   await phone.setViewportSize({ width: 390, height: 844 });
@@ -487,7 +510,7 @@ test("TD-116: phone Games sheet follows peers on other tabs across edge viewport
   await expect.poll(() => mounted(phone)).toBe(sess.boards[2]);
   await expect(phone.getByTestId("follow-chip")).toContainText("Following Coach");
 
-  // Revoke Game 1's grant from Board 0's side so Coach on Game 1 triggers No access on Phone.
+  // Revoke Game 1's grant from Board 0's side so Game 1 triggers No access on Phone.
   const [, b0, tok0] = /\/b\/([^#]+)#(.+)$/.exec(sess.links[0]!)!;
   const auth = { authorization: `Bearer ${tok0}` };
   const boardLinks = (await (await fetch(`${server.url}/api/boards/${b0}/links`, { headers: auth })).json()) as Array<{ link_id: string; label: string }>;
@@ -502,20 +525,71 @@ test("TD-116: phone Games sheet follows peers on other tabs across edge viewport
   await expect(phone.getByTestId("follow-where")).toHaveText("No access");
   await expect.poll(() => mounted(phone)).toBe(sess.boards[2]);
 
+  // Stopping follow inside Games sheet keeps the exact button DOM node mounted and preserves keyboard focus (m2).
   await phone.getByTestId("games-open").tap();
   await expect(sheet).toBeVisible();
   const stopBtn = sheet.getByTestId("games-follow-Coach");
   await expect(stopBtn).toHaveText("Following");
   await expect(stopBtn).toHaveAttribute("aria-pressed", "true");
-  await stopBtn.tap();
+  await expect(stopBtn).toHaveAttribute("aria-label", "Follow Coach");
+  await stopBtn.focus();
+  await stopBtn.evaluate((el) => {
+    (window as unknown as { __gamesFollowBtn?: Element }).__gamesFollowBtn = el;
+  });
+  await phone.keyboard.press("Enter");
   await expect(stopBtn).toHaveText("Follow");
   await expect(stopBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(stopBtn).toHaveAttribute("aria-label", "Follow Coach");
+  const focusPreserved = await stopBtn.evaluate((el) => {
+    const saved = (window as unknown as { __gamesFollowBtn?: Element }).__gamesFollowBtn;
+    return { sameNode: saved === el, focused: document.activeElement === el };
+  });
+  expect(focusPreserved, "Games follow button stays mounted and focused on toggle").toEqual({ sameNode: true, focused: true });
   await phone.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(phone.getByTestId("follow-chip")).toHaveCount(0);
   await expect(phone.getByTestId("toast")).toHaveCount(0);
 
-  await ctx.close();
-  await viewer.context().close();
+  // Direct S_A -> S_B presenter switch without unmounting Board (M1):
+  // Phone follows Coach (S_A) on Game 2, then switches directly to Marrow (S_B) on revoked Game 1 ("No access").
+  const game2Tab = (await sess.coach.getByTestId("game-tab").nth(1).getAttribute("data-tab"))!;
+  await sess.coach.getByTestId("game-tab").nth(1).click();
+  await expect.poll(() => mounted(sess.coach)).toBe(sess.boards[1]);
+  await phone.getByTestId("games-open").tap();
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId("games-follow-Coach").tap();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => mounted(phone)).toBe(sess.boards[1]);
+  await expect(phone.getByTestId("follow-chip")).toContainText("Following Coach");
+
+  const marrow = await joinDesktop(browser, `${server.url}/s/${sess.session}?tab=${game2Tab}#${sess.ownerToken}`, "Marrow");
+  await marrow.getByTestId("game-tab").nth(0).click();
+
+  await phone.getByTestId("games-open").tap();
+  await expect(sheet).toBeVisible();
+  const marrowBtn = sheet.getByTestId("games-follow-Marrow");
+  await expect(marrowBtn).toHaveText("Follow");
+  await marrowBtn.tap();
+  await expect(sheet).toHaveCount(0);
+
+  // Board did not unmount (still on Game 2), yet follow-chip immediately switches to Marrow · No access.
+  await expect.poll(() => mounted(phone)).toBe(sess.boards[1]);
+  await expect(phone.getByTestId("follow-chip")).toContainText("Following Marrow");
+  await expect(phone.getByTestId("follow-where")).toHaveText("No access");
+
+  // Presenter A (Coach) leaving must NOT kill Presenter B's (Marrow's) follow or toast "Presenter left".
   await sess.coach.context().close();
+  await expect(phone.getByTestId("follow-chip")).toContainText("Following Marrow");
+  await expect(phone.getByTestId("follow-where")).toHaveText("No access");
+  await expect(phone.getByTestId("toast")).toHaveCount(0);
+
+  // When Marrow moves to accessible Game 3, Phone follows Marrow onto Game 3 cleanly.
+  await marrow.getByTestId("game-tab").nth(2).click();
+  await expect.poll(() => mounted(marrow)).toBe(sess.boards[2]);
+  await expect.poll(() => mounted(phone)).toBe(sess.boards[2]);
+  await expect(phone.getByTestId("follow-chip")).toContainText("Following Marrow");
+  await expect(phone.getByTestId("follow-where")).not.toHaveText("No access");
+
+  await ctx.close();
+  await marrow.context().close();
 });

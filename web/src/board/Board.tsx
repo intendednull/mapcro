@@ -427,19 +427,22 @@ export function Board(p: { board: string; token: string; art: Art; session?: InS
   // seat. A follow on someone who isn't in the session ends with the board's mount, as it
   // always did.
   if (across) {
-    createEffect(() => {
-      const seat = across.seat();
-      if (seat !== undefined && across.holds() && untrack(following) === undefined) untrack(() => follow(FAR_PEER, seat, across.was()));
-    });
     let heldSeat = untrack(() => across.seat());
     createEffect(() => {
       const seat = across.seat();
-      if (seat === undefined && heldSeat !== undefined && untrack(following) !== undefined) untrack(() => stopFollowing());
+      const holds = across.holds();
+      const prev = heldSeat;
       heldSeat = seat;
+      if (seat !== undefined && holds && (untrack(following) === undefined || target?.seat !== seat)) {
+        untrack(() => follow(FAR_PEER, seat, across.was()));
+      } else if (seat === undefined && prev !== undefined && untrack(following) !== undefined && target?.seat === prev) {
+        untrack(() => stopFollowing());
+      }
     });
   }
   createEffect(() => {
     recheck();
+    across?.seat();
     const f = following();
     if (f === undefined || !target) return;
     const now = Date.now();

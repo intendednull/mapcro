@@ -661,7 +661,7 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 .vision-mark { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 3px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--team-c); font-size: 12px; white-space: nowrap; pointer-events: none !important; }
 .vision-mark.amber { --team-c: #D4860B; }
 .vision-mark.sapphire { --team-c: #4D75C3; }
-.vision-mark > i { width: 8px; height: 8px; border-radius: 50%; background: var(--team-c); }
+.vision-mark > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--team-c); }
 .vision-mark small { color: var(--muted); font-size: 11px; }
 .vision-mark small::before { content: "· "; }
 /* Dismissible camera-tracking pill (spec #16): floats inside .map-controls on desktop and over .p-map on phone. */

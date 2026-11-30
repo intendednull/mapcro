@@ -167,6 +167,14 @@ export function SessionView(p: { session: string; token: string; tab: string | u
   const unavailable = (t: TabRow) => details.get(keyOf(t))?.kind === "refused" || openable().get(keyOf(t)) === false;
   /** Who is on each tab, by the session's presence (§8: the tabs' dots). */
   const people = createMemo(() => onTabs(s.peers(), s.myPeer()));
+  // Stable peer-id list and lookup for the phone Games sheet's Session people rows so presence
+  // ticks or Follow/Following toggles update in place without remounting buttons or dropping focus.
+  const elsewhereIds = createMemo(
+    () => follow.board.elsewhere().map((x) => x.peer.peer),
+    undefined,
+    { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) },
+  );
+  const elsewhereById = createMemo(() => new Map(follow.board.elsewhere().map((x) => [x.peer.peer, x] as const)));
   // Who this person is, for the session's room (§6.1): the name and colour the boards show,
   // once given (the join card asks once per session).
   const [me, setMe] = createSignal<Me | undefined>(hasJoined(p.session) ? loadMe() : undefined);
@@ -779,48 +787,54 @@ export function SessionView(p: { session: string; token: string; tab: string | u
           <Show when={!s.tabs().length}>
             <div class="session-empty muted">No games</div>
           </Show>
-          <Show when={follow.board.elsewhere().length > 0}>
+          <Show when={elsewhereIds().length > 0}>
             <div class="games-people" data-testid="games-people">
               <h3 class="games-people-head">
-                Session <small>{follow.board.elsewhere().length}</small>
+                Session <small>{elsewhereIds().length}</small>
               </h3>
               <div class="games-people-list">
-                <For each={follow.board.elsewhere()}>
-                  {(x) => {
-                    const name = () => x.peer.state?.name || "Joining";
-                    const seat = () => x.peer.state?.seat ?? undefined;
+                <For each={elsewhereIds()}>
+                  {(peerId) => {
+                    const x = () => elsewhereById().get(peerId);
+                    const name = () => x()?.peer.state?.name || "Joining";
+                    const color = () => x()?.peer.state?.color ?? 0;
+                    const seat = () => x()?.peer.state?.seat ?? undefined;
                     const on = () => seat() !== undefined && follow.board.seat() === seat();
                     return (
-                      <div class="games-person" data-testid="games-person" data-person={name()} data-tab={x.tab.id}>
-                        <Avatar name={name()} color={x.peer.state!.color} />
-                        <span class="games-person-meta">
-                          <b class="games-person-name">{name()}</b>
-                          <span class="games-person-tab" classList={{ presenting: x.followers > 0 }} data-testid="games-person-tab">
-                            {x.tab.name}
-                            {x.followers > 0 ? " · presenting" : ""}
+                      <Show when={Boolean(x())}>
+                        <div class="games-person" data-testid="games-person" data-person={name()} data-tab={x()?.tab.id}>
+                          <Avatar name={name()} color={color()} />
+                          <span class="games-person-meta">
+                            <b class="games-person-name">{name()}</b>
+                            <span class="games-person-tab" classList={{ presenting: (x()?.followers ?? 0) > 0 }} data-testid="games-person-tab">
+                              {x()?.tab.name}
+                              {(x()?.followers ?? 0) > 0 ? " · presenting" : ""}
+                            </span>
                           </span>
-                        </span>
-                        <Show when={x.canFollow} fallback={<span class="nofollow">View only</span>}>
-                          <button
-                            type="button"
-                            class="pf-btn games-follow"
-                            classList={{ on: on() }}
-                            data-testid={`games-follow-${name()}`}
-                            aria-pressed={on()}
-                            aria-label={on() ? `Stop following ${name()}` : `Follow ${name()}`}
-                            onClick={() => {
-                              if (on()) {
-                                follow.board.end();
-                              } else if (seat() !== undefined) {
-                                closeGames(false);
-                                follow.board.begin(seat(), x.peer);
-                              }
-                            }}
-                          >
-                            {on() ? "Following" : "Follow"}
-                          </button>
-                        </Show>
-                      </div>
+                          <Show when={x()?.canFollow} fallback={<span class="nofollow">View only</span>}>
+                            <button
+                              type="button"
+                              class="pf-btn games-follow"
+                              classList={{ on: on() }}
+                              data-testid={`games-follow-${name()}`}
+                              aria-pressed={on()}
+                              aria-label={`Follow ${name()}`}
+                              onClick={() => {
+                                const cur = x();
+                                const sId = seat();
+                                if (on()) {
+                                  follow.board.end();
+                                } else if (cur && sId !== undefined) {
+                                  closeGames(false);
+                                  follow.board.begin(sId, cur.peer);
+                                }
+                              }}
+                            >
+                              {on() ? "Following" : "Follow"}
+                            </button>
+                          </Show>
+                        </div>
+                      </Show>
                     );
                   }}
                 </For>
