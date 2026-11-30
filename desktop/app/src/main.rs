@@ -1,7 +1,7 @@
 //! mapcro for Windows (desktop/README.md): one window on the live site, and the replay picker's
 //! native side: the replays folder, looked up when the picker asks (no watch), each card's preview
 //! read from its demo, and the parse of the one replay the user picks. A board's Download saves it
-//! where the user says, through the system's Save as dialog. The site reaches it through eight
+//! where the user says, through the system's Save as dialog. The site reaches it through ten
 //! commands only (capabilities/site.json); it never passes a path, only a match id (and, for
 //! Install, the version the app itself offered).
 //!
@@ -11,6 +11,7 @@
 
 use mapcro_desktop_core::mode::{self, Mode, Offer, Package};
 use mapcro_desktop_core::{folder, parse, preview, replays, steam};
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,12 +28,14 @@ mod routes;
 const SITE: &str = "https://mapcro.dmgdeadlock.com";
 const WINDOW: &str = "main";
 /// The app's own commands: the only IPC the site gets.
-const COMMANDS: [&str; 8] = [
+const COMMANDS: [&str; 10] = [
     "allow-replays-list",
     "allow-replay-read",
     "allow-replay-timeline",
+    "allow-replay-cancel",
     "allow-replay-preview",
     "allow-replays-choose-folder",
+    "allow-parser-info",
     "allow-app-update",
     "allow-app-update-install",
     "allow-board-file-save",
@@ -44,6 +47,8 @@ const CACHED: usize = 8;
 /// The largest board file saved (`boardfile::MAX_BYTES` in `crates/server`, and the web's
 /// `MAX_FILE_BYTES`).
 const MAX_BOARD_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PARSE_ID_LEN: usize = 64;
+const MAX_ACTIVE_CANCELS: usize = 32;
 
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();
@@ -73,6 +78,84 @@ struct Parsed {
     result: Result<Arc<Vec<u8>>, &'static str>,
 }
 
+fn valid_parse_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_PARSE_ID_LEN
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+/// Active cancellation handles keyed by caller-supplied `parse_id`, plus a bounded FIFO of IDs
+/// cancelled before their `replay_timeline` IPC registered.
+#[derive(Default)]
+struct ParseRegistry {
+    active: HashMap<String, Arc<parse::CancelHandle>>,
+    pre_cancelled: VecDeque<String>,
+}
+
+impl ParseRegistry {
+    fn register(&mut self, parse_id: &str) -> Result<Arc<parse::CancelHandle>, &'static str> {
+        if !valid_parse_id(parse_id) {
+            return Err("bad_id");
+        }
+        let handle = Arc::new(parse::CancelHandle::new());
+        if let Some(pos) = self.pre_cancelled.iter().position(|p| p == parse_id) {
+            self.pre_cancelled.remove(pos);
+            handle.cancel();
+            return Ok(handle);
+        }
+        if self.active.len() >= MAX_ACTIVE_CANCELS && !self.active.contains_key(parse_id) {
+            return Err("busy");
+        }
+        if let Some(prev) = self.active.insert(parse_id.to_owned(), Arc::clone(&handle)) {
+            prev.cancel();
+        }
+        Ok(handle)
+    }
+
+    fn cancel(&mut self, parse_id: &str) -> Result<bool, &'static str> {
+        if !valid_parse_id(parse_id) {
+            return Err("bad_id");
+        }
+        if let Some(handle) = self.active.get(parse_id) {
+            handle.cancel();
+            return Ok(true);
+        }
+        if !self.pre_cancelled.iter().any(|p| p == parse_id) {
+            if self.pre_cancelled.len() >= MAX_ACTIVE_CANCELS {
+                self.pre_cancelled.pop_front();
+            }
+            self.pre_cancelled.push_back(parse_id.to_owned());
+        }
+        Ok(false)
+    }
+
+    fn finish(&mut self, parse_id: &str, handle: &Arc<parse::CancelHandle>) {
+        if self
+            .active
+            .get(parse_id)
+            .is_some_and(|cur| Arc::ptr_eq(cur, handle))
+        {
+            self.active.remove(parse_id);
+        }
+    }
+}
+
+struct CancelGuard<'a> {
+    cancels: &'a Mutex<ParseRegistry>,
+    parse_id: String,
+    handle: Arc<parse::CancelHandle>,
+}
+
+impl Drop for CancelGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut reg) = self.cancels.lock() {
+            reg.finish(&self.parse_id, &self.handle);
+        }
+    }
+}
+
 #[derive(Default)]
 struct Shared {
     /// The folder the user chose (Change folder), kept in the app's config folder.
@@ -81,6 +164,8 @@ struct Shared {
     parsed: Mutex<Vec<(String, Parsed)>>,
     /// One parse at a time.
     parsing: Mutex<()>,
+    /// In-flight cancellation handles by `parse_id`.
+    cancels: Mutex<ParseRegistry>,
     /// The previews read so far, by file size and time (`None` until first asked: loaded from the
     /// app's cache folder then).
     previews: Mutex<Option<preview::Cache>>,
@@ -104,11 +189,38 @@ impl Shared {
     }
 
     /// Match `id`'s timeline, gzipped: from the cache while the file is unchanged, else parsed
-    /// now, in a child.
-    fn timeline(&self, app: &AppHandle, id: &str) -> Result<Arc<Vec<u8>>, &'static str> {
+    /// now, in a child. An optional `parse_id` lets `replay_cancel` kill the child immediately.
+    fn timeline(
+        &self,
+        app: &AppHandle,
+        id: &str,
+        parse_id: Option<&str>,
+    ) -> Result<Arc<Vec<u8>>, &'static str> {
+        let guard = match parse_id {
+            Some(pid) => {
+                let handle = self
+                    .cancels
+                    .lock()
+                    .map_err(|_| "parse_failed")?
+                    .register(pid)?;
+                Some(CancelGuard {
+                    cancels: &self.cancels,
+                    parse_id: pid.to_owned(),
+                    handle,
+                })
+            }
+            None => None,
+        };
+        let cancel = guard.as_ref().map(|g| g.handle.as_ref());
+        if cancel.is_some_and(parse::CancelHandle::is_cancelled) {
+            return Err(parse::CANCELLED);
+        }
         let dir = self.dir().map_err(|_| "not_found")?;
         let demo = replays::demo_path(&dir, id).ok_or("bad_id")?;
         let _one = self.parsing.lock().map_err(|_| "parse_failed")?;
+        if cancel.is_some_and(parse::CancelHandle::is_cancelled) {
+            return Err(parse::CANCELLED);
+        }
         let meta = std::fs::metadata(&demo).map_err(|_| "not_found")?;
         let modified = meta
             .modified()
@@ -136,7 +248,11 @@ impl Shared {
             .map_err(|_| "parse_failed")?
             .join("parse");
         let n: u64 = id.parse().map_err(|_| "bad_id")?;
-        let result = parse::parse(&exe, &demo, n, &scratch, parse::TIMEOUT).map(Arc::new);
+        let result = parse::parse_cancellable(&exe, &demo, n, &scratch, parse::TIMEOUT, cancel)
+            .map(Arc::new);
+        if result == Err(parse::CANCELLED) {
+            return result;
+        }
         if let Err(why) = &result {
             eprintln!("mapcro: replay {id} not parsed: {why}");
         }
@@ -244,18 +360,43 @@ async fn replay_read(state: tauri::State<'_, Arc<Shared>>, id: String) -> Result
     Ok(Response::new(bytes))
 }
 
-/// One replay parsed here: its timeline JSON, gzipped, or a reason code (`old_map`, `brawl`, …).
-#[tauri::command]
+/// One replay parsed here: its timeline JSON, gzipped, or a reason code (`old_map`, `brawl`,
+/// `cancelled`, …). An optional `parse_id` (or `parseId`) lets `replay_cancel` stop the child.
+#[tauri::command(rename_all = "snake_case")]
 async fn replay_timeline(
     app: AppHandle,
     state: tauri::State<'_, Arc<Shared>>,
     id: String,
+    parse_id: Option<String>,
+    #[allow(non_snake_case)] parseId: Option<String>,
 ) -> Result<Response, String> {
     let shared = Arc::clone(&state);
-    let gz = tauri::async_runtime::spawn_blocking(move || shared.timeline(&app, &id))
-        .await
-        .map_err(|_| "failed".to_string())??;
+    let pid = parse_id.or(parseId);
+    let gz =
+        tauri::async_runtime::spawn_blocking(move || shared.timeline(&app, &id, pid.as_deref()))
+            .await
+            .map_err(|_| "failed".to_string())??;
     Ok(Response::new(gz.as_ref().clone()))
+}
+
+/// Cancel an in-flight `replay_timeline` by its `parse_id` (or `parseId`), killing the child
+/// parser immediately. Returns `true` when an active parse matched, `false` when it had not
+/// started yet (pre-cancelled) or had already finished.
+#[tauri::command(rename_all = "snake_case")]
+async fn replay_cancel(
+    state: tauri::State<'_, Arc<Shared>>,
+    parse_id: Option<String>,
+    #[allow(non_snake_case)] parseId: Option<String>,
+) -> Result<bool, String> {
+    let Some(pid) = parse_id.or(parseId) else {
+        return Err("bad_id".into());
+    };
+    state
+        .cancels
+        .lock()
+        .map_err(|_| "failed".to_string())?
+        .cancel(&pid)
+        .map_err(str::to_owned)
 }
 
 /// Change folder: the system's folder chooser (never a file chooser), opened at the folder listed
@@ -408,12 +549,27 @@ async fn board_file_save(
     .map_err(|_| "failed".to_string())?
 }
 
-/// A newer version the feed offers, as the page gets it: `{version, kind}`, `kind` being
-/// `install` (the page shows Install) or `link` (portable: a link to the new zip).
+#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+struct ParserInfo {
+    parser_format: u32,
+}
+
+/// The embedded parser's timeline format (`mapcro_replay::timeline::FORMAT`), so the page can
+/// compare against the server's `timeline_format` before starting a local parse.
+#[tauri::command]
+fn parser_info() -> ParserInfo {
+    ParserInfo {
+        parser_format: parse::PARSER_FORMAT,
+    }
+}
+
+/// A newer version the feed offers, as the page gets it: `{version, kind, parser_format}`, `kind`
+/// being `install` (the page shows Install) or `link` (portable: a link to the new zip).
 #[derive(serde::Serialize)]
 struct Offered {
     version: String,
     kind: Offer,
+    parser_format: u32,
 }
 
 /// What this copy offers for a newer version (core/src/mode.rs `Mode::offer`).
@@ -485,6 +641,7 @@ async fn app_update(
     Ok(found.map(|u| Offered {
         version: u.version,
         kind,
+        parser_format: parse::PARSER_FORMAT,
     }))
 }
 
@@ -553,8 +710,10 @@ fn run() {
             replays_list,
             replay_read,
             replay_timeline,
+            replay_cancel,
             replay_preview,
             replays_choose_folder,
+            parser_info,
             app_update,
             app_update_install,
             board_file_save
@@ -581,7 +740,7 @@ fn run() {
         .expect("mapcro failed to start");
 }
 
-/// A debug build pointed at a dev server: the same eight commands for its origin.
+/// A debug build pointed at a dev server: the same ten commands for its origin.
 fn dev_capability(app: &AppHandle, site: &Url) -> tauri::Result<()> {
     let mut origin = site.clone();
     origin.set_path("/*");
@@ -737,6 +896,72 @@ mod tests {
         assert!(!too_large(0));
         assert!(!too_large(MAX_BOARD_BYTES));
         assert!(too_large(MAX_BOARD_BYTES + 1));
+    }
+
+    #[test]
+    fn parse_registry_cancels_active_and_pre_cancelled_parses_and_cleans_up() {
+        use super::{CancelGuard, MAX_ACTIVE_CANCELS, MAX_PARSE_ID_LEN, ParseRegistry};
+        use std::sync::Mutex;
+
+        let cancels = Mutex::new(ParseRegistry::default());
+
+        // Invalid IDs are refused.
+        for bad in ["", "../1", "a b", &"x".repeat(MAX_PARSE_ID_LEN + 1)] {
+            assert!(cancels.lock().expect("lock").register(bad).is_err());
+            assert_eq!(cancels.lock().expect("lock").cancel(bad), Err("bad_id"));
+        }
+
+        // Active parse cancelled, then cleaned up on guard drop.
+        {
+            let h = cancels.lock().expect("lock").register("p-1").expect("reg");
+            let _guard = CancelGuard {
+                cancels: &cancels,
+                parse_id: "p-1".into(),
+                handle: h.clone(),
+            };
+            assert!(!h.is_cancelled());
+            assert_eq!(cancels.lock().expect("lock").cancel("p-1"), Ok(true));
+            assert!(h.is_cancelled());
+        }
+        assert!(cancels.lock().expect("lock").active.is_empty());
+
+        // Pre-cancel before `replay_timeline` registers: immediately cancelled once, then cleared.
+        assert_eq!(cancels.lock().expect("lock").cancel("p-early"), Ok(false));
+        let early = cancels
+            .lock()
+            .expect("lock")
+            .register("p-early")
+            .expect("early");
+        assert!(early.is_cancelled());
+        assert!(cancels.lock().expect("lock").pre_cancelled.is_empty());
+
+        // Active map is bounded.
+        let mut guards = Vec::new();
+        for i in 0..MAX_ACTIVE_CANCELS {
+            let pid = format!("slot_{i}");
+            let h = cancels.lock().expect("lock").register(&pid).expect("slot");
+            guards.push(CancelGuard {
+                cancels: &cancels,
+                parse_id: pid,
+                handle: h,
+            });
+        }
+        assert!(cancels.lock().expect("lock").register("overflow").is_err());
+        drop(guards);
+        assert!(cancels.lock().expect("lock").active.is_empty());
+    }
+
+    #[test]
+    fn parser_info_reports_embedded_timeline_format() {
+        let info = super::parser_info();
+        assert_eq!(
+            info.parser_format,
+            mapcro_desktop_core::parse::PARSER_FORMAT
+        );
+        assert_eq!(
+            serde_json::to_value(info).expect("json"),
+            serde_json::json!({ "parser_format": mapcro_desktop_core::parse::PARSER_FORMAT })
+        );
     }
 }
 

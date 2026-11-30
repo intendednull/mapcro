@@ -516,7 +516,12 @@ fn uploads_need_an_editor_link_a_demo_and_room() {
     );
     assert_eq!(
         server.status(&board, &view, id),
-        serde_json::json!({ "state": "queued", "source": "upload", "ahead": 0 }),
+        serde_json::json!({
+            "state": "queued",
+            "source": "upload",
+            "ahead": 0,
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        }),
         "view links read the state"
     );
     assert_eq!(
@@ -525,8 +530,11 @@ fn uploads_need_an_editor_link_a_demo_and_room() {
         "one job per board and match at a time"
     );
     assert_eq!(
-        server.status(&other, &other_owner, id)["state"],
-        "none",
+        server.status(&other, &other_owner, id),
+        serde_json::json!({
+            "state": "none",
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        }),
         "another board doesn't see it"
     );
 
@@ -1404,7 +1412,12 @@ fn the_status_says_when_a_fetch_cant_come_expired_or_skipped_for_caps() {
     server.open(&a, &a_owner, 44);
     assert_eq!(
         server.status(&a, &a_owner, "44"),
-        serde_json::json!({ "state": "failed", "reason": "busy", "source": "cdn" })
+        serde_json::json!({
+            "state": "failed",
+            "reason": "busy",
+            "source": "cdn",
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        })
     );
     assert_eq!(
         server.status(&b, &b_owner, "44")["state"],
@@ -1894,7 +1907,12 @@ fn uploads_wait_for_room_in_line_and_a_lapsed_reservation_frees_its_place() {
     assert_eq!(ready("44", "10.0.2.4").1["ahead"], 1);
     assert_eq!(
         server.status(&board, &owner, "44"),
-        serde_json::json!({ "state": "waiting", "source": "upload", "ahead": 1 })
+        serde_json::json!({
+            "state": "waiting",
+            "source": "upload",
+            "ahead": 1,
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        })
     );
     // Out of turn, an upload is refused, and nothing reaches the disk.
     let (code, body) = server.upload_as(&board, &owner, "44", &fake_demo(100_000), "10.0.2.4");
@@ -2332,7 +2350,11 @@ fn a_stale_fetched_timeline_past_the_three_weeks_is_kept() {
     assert_eq!(up.hits("/v1/matches/26/salts"), 0);
     assert_eq!(
         server.status(&a, &a_owner, "26"),
-        serde_json::json!({ "state": "done", "source": "cdn" })
+        serde_json::json!({
+            "state": "done",
+            "source": "cdn",
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        })
     );
     assert_eq!(
         server
@@ -2358,7 +2380,12 @@ fn a_stale_upload_is_served_and_offered_for_upload_not_fetched() {
     assert_eq!(up.hits("/v1/matches/27/salts"), 0, "not fetched");
     assert_eq!(
         server.status(&a, &a_view, "27"),
-        serde_json::json!({ "state": "done", "source": "upload", "stale": true })
+        serde_json::json!({
+            "state": "done",
+            "source": "upload",
+            "stale": true,
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        })
     );
     assert_eq!(
         server
@@ -2384,7 +2411,11 @@ fn a_stale_upload_is_served_and_offered_for_upload_not_fetched() {
     );
     assert_eq!(
         server.until_state(&a, &a_owner, "27", "done"),
-        serde_json::json!({ "state": "done", "source": "upload" })
+        serde_json::json!({
+            "state": "done",
+            "source": "upload",
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        })
     );
 }
 
@@ -2460,7 +2491,11 @@ fn a_clone_keeps_the_matches_and_the_uploaded_replay() {
     );
     assert_eq!(
         server.status(&copy, &copy_owner, uploaded),
-        serde_json::json!({ "state": "done", "source": "upload" })
+        serde_json::json!({
+            "state": "done",
+            "source": "upload",
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        })
     );
     assert_eq!(
         server
@@ -2837,7 +2872,12 @@ fn a_client_parsed_timeline_is_checked_and_cached_for_its_board_alone() {
     );
     assert_eq!(
         server.status(&board, &view, id),
-        serde_json::json!({ "state": "done", "source": "upload", "client": true }),
+        serde_json::json!({
+            "state": "done",
+            "source": "upload",
+            "client": true,
+            "timeline_format": mapcro_replay::timeline::FORMAT,
+        }),
         "the status says who parsed it"
     );
     let (code, served) = server.call("GET", &format!("/api/boards/{board}/matches/{id}"), &view);
