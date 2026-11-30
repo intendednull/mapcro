@@ -47,7 +47,7 @@ function scene(init: { heroes?: Array<{ state: HeroRecord }>; state?: More; obje
   });
 }
 
-const EMPTY_HERO = { present: false, hero: null, name: null, alive: false, pos: null, last: null, respawn: null, souls: null, ult: null, health: null, inSight: true, lastSeen: null, cc: undefined, height: undefined, zipline: false };
+const EMPTY_HERO = { present: false, hero: null, name: null, alive: false, pos: null, last: null, respawn: null, souls: null, ult: null, health: null, level: undefined, inSight: true, lastSeen: null, cc: undefined, height: undefined, zipline: false };
 
 describe("a scene's MapState", () => {
   it("a hero is its record: place, alive, souls, ult, sight, respawn; what a scene doesn't hold is empty", () => {
@@ -140,6 +140,28 @@ describe("a scene's MapState", () => {
     }
     s.setTier("replay");
     expect(s.ms.hero("amber-0").health()).toBe(37);
+    s.dispose();
+  });
+
+  it("level is the snapshot's: read when builds are captured for the current hero, absent otherwise (TD-141)", () => {
+    const heroes = [rec(0, { more: { hero: 10, level: 9 } }), rec(1, { more: { hero: 99, level: 7 } }), rec(2, { more: { hero: 12 } })];
+    const s = scene({ heroes, state: { ...OWN, rows: WRITTEN } });
+    // Under `has_heroes`, slot 1's own hero is 99 and holds its level 7; slot 2 has no level stored.
+    expect(["amber-0", "amber-1", "amber-2", "amber-3"].map((k) => s.ms.hero(k).level())).toEqual([9, 7, undefined, undefined]);
+    // Pre-`has_heroes` (`STATE`): slot 1 draws roster hero 11 != `more.hero` 99, so `holdsBuild` drops stale level 7.
+    s.setState(STATE);
+    expect(["amber-0", "amber-1", "amber-2", "amber-3"].map((k) => s.ms.hero(k).level())).toEqual([9, undefined, undefined, undefined]);
+    // Without `has_builds` or below `ROWS.level`: undefined.
+    for (const st of [undefined, {}, { rows: WRITTEN, has_builds: false, has_heroes: true }, { rows: ROWS.level.index, has_builds: true }]) {
+      s.setState(st);
+      expect(s.ms.hero("amber-0").level()).toBeUndefined();
+    }
+    s.setState({ rows: ROWS.level.index + 1, has_builds: true });
+    expect(s.ms.hero("amber-0").level()).toBe(9);
+    const swapped = roster();
+    swapped[0]!.slot.hero = 77;
+    s.setRoster(swapped);
+    expect(s.ms.hero("amber-0").level()).toBeUndefined();
     s.dispose();
   });
 
@@ -335,6 +357,9 @@ describe("Save as scene, read back", () => {
 
   it("both Group A and Group B match Player in R3, and the state says so", () => {
     const tl = replay();
+    tl.players.forEach((p, i) => {
+      p.level = [[0, 1], [3, 2 + i], [8, 5 + i]];
+    });
     createRoot((dispose) => {
       const player = fromTimeline({ tl: () => tl, t: () => 4, markers: () => markers });
       const scene = fromScene(saved(tl, 4));
@@ -344,6 +369,8 @@ describe("Save as scene, read back", () => {
       // R3 stores both Group A (sight, cc, movement, lanes, skulls) and Group B (camps, powerups, obj_health, rifts, urn, rejuv).
       expect(SLOTS.some((k) => !player.hero(k).inSight())).toBe(true);
       expect(SLOTS.every((k) => scene.hero(k).inSight() === player.hero(k).inSight())).toBe(true);
+      expect(SLOTS.map((k) => scene.hero(k).level())).toEqual(SLOTS.map((k) => player.hero(k).level()));
+      expect(scene.hero("amber-0").level()).toBe(2);
       expect(scene.scene().rejuv()).toEqual(player.scene().rejuv());
       expect(scene.scene().urn()).toEqual(player.scene().urn());
       dispose();

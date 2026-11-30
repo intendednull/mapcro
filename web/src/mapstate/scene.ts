@@ -16,6 +16,7 @@ import { ROWS } from "../gen/rows";
 import { shiftEdges } from "../map/lanes";
 import { type CampAt, type PowerupAt, shopsClosed, slotKey } from "../match/timeline";
 import { type CapturedSnapshot, captured, holdsHealth, sceneHero } from "./build";
+import { holdsBuild } from "./buildView";
 import {
   decodeCC, decodeCamps, decodeDoors, decodeEdges, decodeObjHealth, decodePowerups, decodeRejuv, decodeRift, decodeSkulls, decodeUrn,
   isCampKind, isHealthKind,
@@ -101,7 +102,8 @@ export function fromScene(src: SceneRecords): MapState {
     kept(heroes, key, () => {
       const rec = () => bySlot().get(key)?.rec.state;
       const slot = () => bySlot().get(key)?.slot;
-      const more = (k: "hero" | "name" | "health" | "unseen" | "cc" | "height" | "zipline") => rec()?.more?.[k];
+      const more = (k: "hero" | "name" | "level" | "health" | "unseen" | "cc" | "height" | "zipline") => rec()?.more?.[k];
+      const heroId = memo(() => sceneHero(snap().heroes, rec()?.more, slot()?.hero));
       const alive = memo(() => rec()?.alive ?? false);
       /** Where its token stands; none until it is placed. */
       const place = memo(() => {
@@ -111,7 +113,7 @@ export function fromScene(src: SceneRecords): MapState {
       return {
         present: memo(() => !!rec()),
         // The scene's own hero when it holds its heroes (D2), else the roster's.
-        hero: memo(() => sceneHero(snap().heroes, rec()?.more, slot()?.hero)),
+        hero: heroId,
         // Its own name first; then the name typed on the board, then the source match's (D1).
         name: memo(() => {
           if (!rec()) return null;
@@ -131,6 +133,12 @@ export function fromScene(src: SceneRecords): MapState {
           if (!rec() || !CAPTURED.health(snap())) return null;
           const stored = more("health");
           return alive() ? (typeof stored === "number" ? stored : 100) : 0;
+        }),
+        level: memo(() => {
+          const r = rec(), s = snap();
+          if (!r || !s.builds || ROWS.level.index >= s.rows || !holdsBuild(r.more, s.rows, heroId(), s.heroes)) return undefined;
+          const stored = more("level");
+          return typeof stored === "number" && Number.isInteger(stored) ? stored : undefined;
         }),
         // Under `has_sight`, `unseen` (plus any pre-Retake manual `visible: false`) governs sight;
         // without `has_sight`, legacy D5 (`visible: false` faded for every viewer).

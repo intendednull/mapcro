@@ -219,6 +219,7 @@ export function fromPausedPlayer(
           if (r.more?.health === 100) return 100;
           return b.health();
         }),
+        level: b.level,
         inSight: memo(() => {
           const r = rec();
           if (typeof r?.more?.unseen === "boolean") return !r.more.unseen;
