@@ -159,18 +159,14 @@ From the adversarial review of e878c30 (scene builds, #49); none blocked the dep
   ~179) gives 100 where Player's `statBuild` gives `null` (skipping life-threshold items); stored
   health is rounded and clamped. Not expected in replay data.
 - ~~**Fuzz the wasm `changed` diff.**~~ **Resolved (`09b9c79`, 2026-11-25):** adopted `mod rv_fuzz` (500 seeds = 60,000 steps) and `mod rv_chunk` in `crates/wasm/src/lib.rs`.
-- **Scene builds on the phone** and the follow matrix's scene column (from the implementer).
+- ~~**Scene builds on the phone** and the follow matrix's scene column (from the implementer).~~ **Resolved** (both shipped 2026-11-29: `fidelity-and-matrix` + `ux-trial-carbon`).
 
 ## Map state phase 2, left over (2026-11-13, fourth implementer)
 
 Found while building the scene's builds (`docs/journal/2026-11-13-map-state-build.md`); none is
 needed for #49 on the desktop.
 
-- **Scene builds on the phone.** The scene's compact bar shows no builds (`TopBar.tsx`
-  `hasBuilds` is off when `compact`): Player's phone layout is a sheet of its own
-  (`PlayerTopBar` `phone-build-sheet`). `mobile-qa` is merged now; build it on that sheet.
-  #49 doesn't say which layout it was reported on; it is fixed on the desktop layout, and on a
-  phone a scene still shows no builds.
+- ~~**Scene builds on the phone.**~~ **Resolved (`ux-trial-carbon`, 2026-11-29):** `<TopBar compact>` enables builds on match-saved and `.mapcro`-imported scenes via `web/src/board/PhoneBuildSheet.tsx`, with an inline `44×44` `"All builds"` trigger in `.p-title` (`0 px` `FM-130` growth), 12-row `all-builds-list` + single-hero `BuildColumn`, bounded `.gt-phone-scene` tooltips, dynamic `ResizeObserver`+`MutationObserver` bounds clamping, sheet mutual exclusion, single-layer `Escape`/focus restoration, follow sync, and Chromium + Firefox Android E2E (`web/e2e/ux-trial-carbon.spec.ts`).
 - ~~**The follow matrix's scene column.**~~ **Resolved (`fidelity-and-matrix`, 2026-11-29):** `web/e2e/follow-matrix.spec.ts` `scene panels` now pins all 4 scene-active panel keys (`inspect`, `builds.all`, `builds.tab`, `builds.popover`, 11 tests) across mirroring, follower's own change, Stop following, late joiner, presenter leaves, and server restart mid-follow.
 - ~~**A scene's build after its slot's hero changes shows nothing, in a browser.**~~ **Resolved (`09b9c79`, 2026-11-25):** browser e2e added in `web/e2e/scene-builds.spec.ts` pinning that changing a slot's hero removes its open build column.
 - **A board with a match reopens in Player after a reload**, not on the scene that was shown
