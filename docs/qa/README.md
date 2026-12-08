@@ -6,26 +6,44 @@ via `tools/qa-browser/` — clicking, hovering, dragging, resizing viewports, op
 users at once, visually inspecting screenshots, and checking console/network logs.
 
 Each pass:
-1. Deepens the living feature map ([`feature-map.md`](feature-map.md)).
-2. Feeds real bugs and gaps back into automated tests, [`../backlog.md`](../backlog.md), and
+1. Starts by charting from the ranked blind spots in [`gap-report.md`](gap-report.md) and [`feature-map.md`](feature-map.md).
+2. Records an automatic walk trace + Chromium V8 JS coverage (`tools/qa-browser/` v1.8), then regenerates [`ui-inventory.json`](ui-inventory.json) and [`gap-report.md`](gap-report.md).
+3. Deepens the living feature map ([`feature-map.md`](feature-map.md)), adding `FM-xxx` rows for any new/unmapped UI surfaced by inventory or coverage.
+4. Feeds real bugs and gaps back into automated tests, [`../backlog.md`](../backlog.md), and
    [`../tech-debt.md`](../tech-debt.md).
-3. Improves the QA process and driver itself via [`process-log.md`](process-log.md).
+5. Improves the QA process and driver itself via [`process-log.md`](process-log.md).
 
 ---
 
 ## The 5-Step Loop
 
-1. **Charter:** Pick a focused, time-boxed charter (1–2 domains or cross-cutting flows from
-   [`feature-map.md`](feature-map.md), prioritizing `unmapped` or `auto-only` rows, recent changes,
-   or high-risk viewports/multi-user interactions).
-2. **Interactive Exploration:** Drive the live app with `tools/qa-browser/qa-browser.mjs` inside
-   `nix develop` (wrapping heavy steps in `/storage/projects/mapcro/tools/heavy.sh`). Follow your
-   curiosity: try unexpected sequences, edge viewports, rapid clicks, two-user races, keyboard
-   shortcuts, undo/redo, and visual inspection of screenshots via `read_file`.
-3. **Pass Report + Feature Map Update:** Write a pass report in
-   `docs/qa/passes/YYYY-MM-DD-pass-NNN-<slug>.md` (template below), update
-   [`feature-map.md`](feature-map.md) (`Interactive Depth`, `Last Pass`, `Issues / Notes`), and
-   include mandatory **Process Meta-Notes**.
+1. **Charter (seeded from `gap-report.md`):** Read [`gap-report.md`](gap-report.md) §2–§5 before
+   opening a browser. Pick a focused, time-boxed charter seeded from the top-ranked unwalked areas
+   (unmapped UI, never-touched interactive controls, 0-hit `.tsx` components/branches, and empty
+   Route × Viewport matrix cells), combined with recent changes or high-risk multi-user flows.
+2. **Interactive Exploration (auto-traced + V8 coverage):** Drive the live app with
+   `tools/qa-browser/qa-browser.mjs` inside `nix develop` (wrapping heavy steps in
+   `/storage/projects/mapcro/tools/heavy.sh`). For local coverage runs, build `web/dist` with
+   `npx vite build --sourcemap` (or point `--url` at `just dev`) so V8 JS coverage maps back to
+   `web/src/` files, functions, and branches. The daemon records every command, visible UI state,
+   viewport, interacted element, and V8 coverage automatically — no manual bookkeeping needed.
+   Follow your curiosity: try unexpected sequences, edge viewports, rapid clicks, two-user races,
+   keyboard shortcuts, undo/redo, and visual inspection of screenshots via `read_file`.
+3. **Pass Report, Feature Map & Gap Report Regeneration:**
+   - Stop the session (`$QA stop`) so final trace & V8 coverage flush to `--trace-dir`
+     (default `/tmp/qa-browser-traces/<id>`).
+   - Import the sanitized trace+coverage summary and regenerate the inventory and gap report:
+     ```bash
+     node tools/qa-browser/gap-report.mjs --refresh-inventory \
+       --import-trace /tmp/qa-browser-traces/<id> --name pass-NNN-<slug>
+     ```
+   - Any newly discovered or `unmapped` UI surfaced in `gap-report.md` §3–§4 gets a new `FM-xxx`
+     row in [`feature-map.md`](feature-map.md) (and linkage in `tools/qa-browser/inventory.mjs`
+     if needed, then re-run `gap-report.mjs --refresh-inventory`).
+   - Write the pass report in `docs/qa/passes/YYYY-MM-DD-pass-NNN-<slug>.md` (template below),
+     reporting what fraction of the UI inventory and of UI code (`web/src/` `.tsx` + `.ts`) was
+     walked, seeding the next pass's charter from the updated top gaps in `gap-report.md`,
+     updating [`feature-map.md`](feature-map.md), and including mandatory **Process Meta-Notes**.
 4. **Automated Test & Backlog Feedback:** Turn findings into action using the triage rules below:
    - Confirmed bugs → fix + regression test **proven to fail before the fix**, linked in the feature
      map.
@@ -46,18 +64,26 @@ Always run inside `nix develop` (which provides Node 24 and Nix's Playwright Chr
 
 ### 1. Start a throwaway session
 ```bash
+# Optional (for V8 JS source-mapped coverage on local walks):
+/storage/projects/mapcro/tools/heavy.sh bash -c 'cd web && npx vite build --sourcemap --logLevel warn'
+
 # Local throwaway mapcro-server + web/dist + real 6v6 replay 129738985 ready in <2s:
 nix develop -c tools/qa-browser/qa-browser.mjs start \
-  --id pass1 \
+  --id pass11 \
   --mock-replay-129738985
 ```
 Options:
 - `--url <http://...>`: attach to an already-running server instead of launching one.
 - `--server-bin <path>` / `--web-dir <path>` / `--packs-dir <path>`: override auto-discovery.
+- `--trace-dir <dir>`: where automatic walk traces (`trace.json`) and V8 JS coverage
+  (`coverage.json`) are saved (default: `/tmp/qa-browser-traces/<id>`, preserved after `stop`).
+- `--sourcemap-dir <dir>`: extra directory to look up `.js.map` files (defaults to `--web-dir`).
+- `--no-coverage`: disable Chromium `page.coverage` collection when not needed.
 - `--mock-replay-129738985`: seeds `DATA_DIR/replays/129738985-cdn.json` from
   `~/.local/share/mapcro/data/replays/129738985-cdn.json` AND watches `REPLAY_DIR/inbox/` to answer
   `129738985-*.dem` uploads without burning CPU parsing.
 - `feed-replay <matchId> [--source <path>]`: register another cached timeline mid-session.
+- `trace-flush`: flush current walk trace and V8 JS coverage to `--trace-dir` mid-session.
 
 ### 2. Explore with one or two isolated users
 Each `<tab>` gets its own Playwright `BrowserContext` (isolated `localStorage` and `IndexedDB`),
@@ -138,11 +164,29 @@ Test every chartered flow across relevant viewports:
   before the real `.mm-host.free` map and look like stale marker / sync divergence. Always scope
   main-map queries under the main map container so hover thumbnails never masquerade as markers.
 
-### 5. Clean teardown (mandatory)
+### 5. Clean teardown & gap report regeneration (mandatory)
 ```bash
 $QA stop
+node tools/qa-browser/gap-report.mjs --refresh-inventory \
+  --import-trace /tmp/qa-browser-traces/pass11 --name pass-011-<slug>
 ```
 Verify no stray `mapcro-server` or Chromium processes remain for your session.
+
+### Coverage & Blind-Spot Pipeline
+- **Static UI inventory (`tools/qa-browser/inventory.mjs` → `docs/qa/ui-inventory.json`):**
+  AST-enumerates every `data-testid`, non-testid interactive control, route/view, dialog, menu,
+  sheet, drawer, popover, and mode toggle from `web/src/` (tagged by viewport variant `desktop`,
+  `phone`, `both`, or `desktop-app`) and links each to `feature-map.md` (flagging uncovered UI as
+  `unmapped`).
+- **Automatic walk trace + V8 coverage (`tools/qa-browser/trace.mjs` inside `daemon.mjs`):**
+  Records sanitized routes, viewports, seen elements, interacted elements, and Chromium V8 block
+  coverage mapped through source maps to `web/src/` files, functions, and branches. Never records
+  board/session IDs, tokens, player names, or input values.
+- **Ranked gap report (`tools/qa-browser/gap-report.mjs` → `docs/qa/gap-report.md`):**
+  Merges `ui-inventory.json`, historical pass reports (`docs/qa/passes/*.md`), and imported
+  sanitized trace/coverage summaries (`docs/qa/traces/*.json`) into a user-facing likelihood
+  ranking of unwalked areas, `unmapped` UI, 0-hit `.tsx` components and branches (`file:line`),
+  and empty Route × Viewport cells.
 
 ---
 
@@ -211,8 +255,9 @@ Save each pass report as `docs/qa/passes/YYYY-MM-DD-pass-NNN-<slug>.md`:
 - **Explorer:** <model / worker>
 - **Commit / Build:** `<git sha>` (server bin, web dist, packs present: yes/no)
 - **Charter:** <1–3 sentences on what flows, viewports, and risks this pass targeted>
-- **Feature Map Rows Touched:** <list of FM-xxx IDs>
+- **Feature Map Rows Touched:** <list of FM-xxx IDs; note any new FM-xxx rows added from `gap-report.md`>
 - **Viewports Tested:** <e.g. 1440x900, 1024x600, 390x844 touch>
+- **Inventory & Code Coverage:** <web UI inventory walked % (traced + history), interactive controls %, UI `.tsx` lines/branches %, all `web/src/` lines/funcs/branches % from `gap-report.md`>
 - **Console / Network Errors:** <0, or list>
 
 ## What Was Explored
@@ -222,6 +267,9 @@ Save each pass report as `docs/qa/passes/YYYY-MM-DD-pass-NNN-<slug>.md`:
 | # | Severity | Feature ID | Summary & Repro | Action Taken / Link |
 |---|---|---|---|---|
 | 1 | `bug-minor` | FM-042 | ... | Backlog / Fix commit + test |
+
+## Next Pass Charter Seed (From `gap-report.md`)
+- Top 3–5 ranked unwalked areas / unmapped UI / viewport blind spots to prioritize in the next pass.
 
 ## Automated Test & Backlog Feedback
 - Regression tests added (with fail-before-fix proof): ...

@@ -11,7 +11,7 @@ import { parseCoordinate, parseOnOff, parseTimeArg } from "./args.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DAEMON = join(HERE, "daemon.mjs");
-const VERSION = "1.7";
+const VERSION = "1.8";
 
 function usage() {
   console.log(`qa-browser.mjs v${VERSION}
@@ -20,9 +20,11 @@ Usage: qa-browser.mjs <command> [options] [args...]
 Session lifecycle:
   start [--id <name>] [--url <http://...>] [--server-bin <path>] [--web-dir <path>]
         [--packs-dir <path>] [--replay-dir <path>] [--match-api-base <url>]
+        [--trace-dir <dir>] [--sourcemap-dir <dir>] [--no-coverage]
         [--mock-replay-129738985] [--headless | --headed]
   stop [--id <name>]
   status [--id <name>]
+  trace-flush [--id <name>]
   feed-replay <matchId> [--source <path>] [--id <name>]
 
 Tabs & navigation (each tab is an isolated BrowserContext):
@@ -80,6 +82,7 @@ function parseArgs(argv) {
     "headless",
     "headed",
     "mock-replay-129738985",
+    "no-coverage",
     "full",
     "clear",
     "json",
@@ -251,6 +254,9 @@ async function cmdStart(id, flags) {
     packsDir: flags["packs-dir"] || null,
     replayDir: flags["replay-dir"] || null,
     matchApiBase: flags["match-api-base"] || null,
+    traceDir: flags["trace-dir"] || `/tmp/qa-browser-traces/${id}`,
+    sourcemapDir: flags["sourcemap-dir"] || null,
+    noCoverage: Boolean(flags["no-coverage"]),
     mockReplay129738985: Boolean(flags["mock-replay-129738985"]),
     headless,
   };
@@ -309,9 +315,10 @@ async function cmdStop(id) {
     }
   }
 
+  let stopReply = null;
   if (existsSync(sockPath)) {
     try {
-      await rpc(sockPath, "stop", {}, 5000);
+      stopReply = await rpc(sockPath, "stop", {}, 20_000);
     } catch {
       // ignore; fall back to PID cleanup below
     }
@@ -349,7 +356,7 @@ async function cmdStop(id) {
   } catch {
     // ignore
   }
-  console.log(JSON.stringify({ stopped: true, id }));
+  console.log(JSON.stringify({ stopped: true, id, ...(stopReply?.trace ? { trace: stopReply.trace } : {}) }, null, 2));
 }
 
 async function main() {
@@ -384,6 +391,7 @@ async function main() {
   switch (cmd) {
     case "status":
     case "tabs":
+    case "trace-flush":
       break;
     case "new-board":
       args.title = rest[0] || "QA Board";

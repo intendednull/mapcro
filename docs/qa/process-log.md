@@ -211,3 +211,20 @@ Pass 008 (`passes/2026-11-27-pass-008-cycle3-waves12-v17.md`, Neon high against 
   2. **`normalizeSelector` whitespace bug on `testid:`:** `'testid:follow-Coach A'` split into `[data-testid="follow-Coach"] A`. **Fix:** warn or quote whitespace, or require explicit `[data-testid="..."]`.
   3. **`wait` lacks visible-first filtering:** Unlike `click`/`fill`, `wait` matched hidden inputs inside closed `<details>`. **Fix:** default `wait` to `.filter({ visible: true }).first()` (opt-out with `--any`).
   4. **`drag` lacks `--button right|middle`:** Needed for desktop right-drag map panning (`#16` pan-dismiss in desktop Select mode). **Fix:** add `--button <left|right|middle>` to `drag`.
+
+---
+
+## 2026-12-08 — v1.8: Coverage-Guided Blind-Spot Pipeline (Static UI Inventory, Automatic Walk Trace, V8 Coverage & Ranked Gap Report)
+
+### What we built
+- **Static UI inventory (`tools/qa-browser/inventory.mjs` → `docs/qa/ui-inventory.json`):** TypeScript AST scanner over `web/src/` enumerating `569` UI entries (`521` with `data-testid` / `testid` covering `464` unique patterns, `42` non-testid interactive controls, `6` canonical routes; `338` interactive; tagged by `desktop` / `phone` / `both` / `desktop-app`) and linked to `docs/qa/feature-map.md` (flagging `13` uncovered post-Pass-009 entries as `unmapped`).
+- **Automatic walk trace + Chromium V8 JS coverage (`tools/qa-browser/trace.mjs`, wired into `daemon.mjs` & `qa-browser.mjs`):**
+  - Every `qa-browser` command automatically records sanitized routes, viewports, seen elements, interacted elements (including coordinate clicks via `elementsFromPoint`), and active overlays to `--trace-dir` (default `/tmp/qa-browser-traces/<id>`). Dynamic peer-name suffixes (`follow-*`, `session-follow-*`, `games-follow-*`) are scrubbed so zero player names, board/session IDs, or tokens enter traces.
+  - Playwright `page.coverage.startJSCoverage({ resetOnNavigation: false })` runs automatically on every tab and maps V8 function/block ranges through source maps (`@jridgewell/trace-mapping`, zero new deps) to `web/src/` files, lines, functions, and branches on `close`, `trace-flush`, and `stop`.
+- **Ranked gap report (`tools/qa-browser/gap-report.mjs` → `docs/qa/gap-report.md`):** Merges `ui-inventory.json`, historical pass reports (`docs/qa/passes/*.md`), and sanitized trace/coverage bundles (`docs/qa/traces/*.json`) into a user-facing likelihood ranking of unwalked areas, `unmapped` UI, 0-hit `.tsx` components and branches (`file:line`), and Route × Viewport state matrix gaps (separating desktop-app-only surfaces).
+- **Playbook updated (`docs/qa/README.md`):** Each pass now starts by charting from `gap-report.md` and ends by importing its sanitized trace, regenerating `ui-inventory.json` + `gap-report.md`, reporting inventory + UI code coverage %, and adding `FM-xxx` rows for new/unmapped UI.
+
+### Baseline validation (local throwaway server + `129738985` + sourcemap `web/dist`, 2 contexts)
+- **Inventory walked (Passes 001–009 history + baseline local walk):** `134/523` web UI entries (`25.6%`), `97/312` web interactive controls (`31.1%`), `49` interacted / `231` seen in instrumented trace, `13` `unmapped` entries.
+- **Runtime V8 JS coverage:** `52.2%` UI `.tsx` lines (`6030/11546`, `55/56` files, `51.9%` branches); `54.1%` all `web/src/` lines (`12484/23080`), `72.8%` functions (`3877/5324`), `54.4%` branches (`2284/4199`).
+- **Real blind spots surfaced immediately:** `Phone Player Notes sheet` (`unmapped`, 8 items), `Client-parsed replay credit & stale reparse` (`unmapped`, 3 items), `ChromeTip` (`unmapped`), `ActiveEffects.tsx` (`0%` hit), `BuildOrder.tsx` (`9%`), `HeroPicker.tsx` (`3%`), `HeroCard.tsx` (`2%`), `PhoneBuildSheet.tsx` (`0%` lines), `CloneDialog.tsx` (`6%`), `Feedback.tsx` (`11%`), `ReplayPrompt.tsx` (`13%`), `Layers.tsx` context menus (`24%`), and empty `tablet` / `narrow-desktop` / `phone` matrix cells.
