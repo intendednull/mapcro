@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "available": true,
   "activePack": {
-    "name": "6864-upgrades",
-    "clientVersion": 6864,
-    "sourceRevision": 11254827,
-    "date": "Nov 18 2026",
+    "name": "6899",
+    "clientVersion": 6899,
+    "sourceRevision": 11312395,
+    "date": "Dec 06 2026",
     "patchOverlayCount": 28,
     "patchOverlayRange": [
       6711,
@@ -13,6 +13,12 @@
     ]
   },
   "packs": [
+    {
+      "name": "6899",
+      "clientVersion": 6899,
+      "date": "Dec 06 2026",
+      "patchOverlays": 28
+    },
     {
       "name": "6864-upgrades",
       "clientVersion": 6864,
@@ -70,7 +76,7 @@
       "vitality": 72,
       "weapon": 61
     },
-    "statusEffects": 1246,
+    "statusEffects": 1249,
     "ccStates": 3,
     "mapObjects": 19,
     "buildOrderShapes": 7
@@ -7777,6 +7783,13 @@
       "hasIcon": false
     },
     {
+      "id": "mod:324267879",
+      "numId": 324267879,
+      "name": "Close The Deal",
+      "kind": "modifier",
+      "hasIcon": false
+    },
+    {
       "id": "mod:951738499",
       "numId": 951738499,
       "name": "Close The Deal",
@@ -8482,6 +8495,20 @@
       "name": "Dust Devil",
       "kind": "modifier",
       "hasIcon": false
+    },
+    {
+      "id": "mod:2288861886",
+      "numId": 2288861886,
+      "name": "eat_turkey_buff",
+      "kind": "modifier",
+      "hasIcon": true
+    },
+    {
+      "id": "mod:577541765",
+      "numId": 577541765,
+      "name": "eat_turkey_overstuffed",
+      "kind": "modifier",
+      "hasIcon": true
     },
     {
       "id": "mod:2989965159",
@@ -10066,13 +10093,6 @@
       "hasIcon": false
     },
     {
-      "id": "mod:684515572",
-      "numId": 684515572,
-      "name": "Immobilized",
-      "kind": "modifier",
-      "hasIcon": false
-    },
-    {
       "id": "mod:889774974",
       "numId": 889774974,
       "name": "Immobilized",
@@ -10320,6 +10340,13 @@
     {
       "id": "mod:1062293619",
       "numId": 1062293619,
+      "name": "Itani Lo Sahn",
+      "kind": "modifier",
+      "hasIcon": false
+    },
+    {
+      "id": "mod:1205622546",
+      "numId": 1205622546,
       "name": "Itani Lo Sahn",
       "kind": "modifier",
       "hasIcon": false
@@ -12390,8 +12417,8 @@
       "hasIcon": false
     },
     {
-      "id": "mod:3229047859",
-      "numId": 3229047859,
+      "id": "mod:654897488",
+      "numId": 654897488,
       "name": "Riposte",
       "kind": "modifier",
       "hasIcon": false
