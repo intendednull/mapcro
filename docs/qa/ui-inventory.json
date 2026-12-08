@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generatedFrom": "web/src",
-  "featureMapRows": 80,
+  "featureMapRows": 83,
   "summary": {
     "total": 610,
     "withTestId": 521,
@@ -10,8 +10,8 @@
     "nonClickSurfaces": 41,
     "dataTipControls": 87,
     "interactive": 379,
-    "mapped": 595,
-    "unmapped": 15,
+    "mapped": 610,
+    "unmapped": 0,
     "byKind": {
       "route": 6,
       "interaction": 41,
@@ -989,8 +989,10 @@
         "touch"
       ],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:phone-notes-scene-label",
@@ -1006,8 +1008,10 @@
       "viewport": "phone",
       "triggers": [],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:phone-notes-scene",
@@ -1027,8 +1031,10 @@
         "key"
       ],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:phone-notes-jump",
@@ -1048,8 +1054,10 @@
         "key"
       ],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:live-callout-list",
@@ -1065,8 +1073,10 @@
       "viewport": "phone",
       "triggers": [],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:callout-list",
@@ -1122,8 +1132,10 @@
         "transient"
       ],
       "interactionCategory": "transient-state",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:phone-more-sheet",
@@ -1231,8 +1243,10 @@
         "key"
       ],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:phone-notes-count",
@@ -1248,8 +1262,10 @@
       "viewport": "phone",
       "triggers": [],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-149"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:phone-laser",
@@ -6914,8 +6930,10 @@
       "viewport": "both",
       "triggers": [],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-052"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:death-recap",
@@ -8755,8 +8773,10 @@
       "viewport": "both",
       "triggers": [],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-151"
+      ],
+      "mapped": true
     },
     {
       "id": "nc:transient:loading-upload",
@@ -9154,8 +9174,10 @@
         "transient"
       ],
       "interactionCategory": "transient-state",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-151"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:match-client-stale-text",
@@ -9171,8 +9193,10 @@
       "viewport": "both",
       "triggers": [],
       "interactionCategory": "standard",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-151"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:speed-down",
@@ -12636,8 +12660,10 @@
       "interactionCategory": "keyboard-focus",
       "tag": "interaction",
       "interactive": true,
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-150"
+      ],
+      "mapped": true
     },
     {
       "id": "nc:hover:chrome-tip-pointer",
@@ -12655,8 +12681,10 @@
       "interactionCategory": "hover-ui",
       "tag": "interaction",
       "interactive": true,
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-150"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:chrome-tip",
@@ -12676,8 +12704,10 @@
         "focus"
       ],
       "interactionCategory": "hover-ui",
-      "featureRows": [],
-      "mapped": false
+      "featureRows": [
+        "FM-150"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:dead-link",

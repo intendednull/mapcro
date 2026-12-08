@@ -4,6 +4,14 @@ Ideas the operator wants kept but not built yet. Newest first. Each entry record
 what it is, and what it depends on.
 
 
+## Exploratory QA Pass 011 findings (2026-12-08)
+
+Found during [QA Pass 011](qa/passes/2026-12-08-pass-011-coverage-fly.md) coverage-guided live walk on Fly.io production (`c71fd7e7`, pack `6864-upgrades`, replays `129738985` & `142815246` + expired `130816395`) — **all 4 Pass 010 phone findings verified fixed live**, **0 `bug-blocker` / 0 `bug-minor` / 0 unexpected console or page errors**, feature-map linkage brought to **100.0% (`610/610`, `0` unmapped)**, UI `.tsx` V8 line coverage raised `57.3% → 75.4%`, and release-hero entity coverage raised `2/44 → 22/44 (50.0%)`. Logged for a future round (not fixed in this round):
+
+- **`details.pl-source` (`Match source` popover) stays open above `ReplayPrompt`'s modal scrim when loading an expired replay** (`ux-rough`, `FM-070`, `FM-071`, `FM-060`): Loading expired match `130816395` from an open `Match source` popover on desktop (`1440×900`) leaves `.pl-source .pl-head` (`z-index: 41`, `web/src/styles/app.css:699`) floating above `ReplayPrompt`'s `z-index: 40` scrim, duplicating all 4 upload/app actions and letting the `REPLAYS_PATH` `ChromeTip` overlap the modal's `Match ID` input / `Upload` button. Fix: auto-close `details.pl-source` when `ReplayPrompt` opens (or raise `.modal-scrim` z-index above `.pl-source .pl-head`).
+- **Tablet landscape (`1024×768 --touch`) Session Player `.p-top` lets `games-open` and `follow-presenter` overhang the top edge by `2 px` (`y: -2, h: 44`)** (`ux-rough`, `FM-132`, `FM-100`): Non-blocking (`docOverflowX: 0`, `docOverflowY: 0`, fully legible/tappable), flagged by `audit-layout` when a presenter is active in Session Player mode on `1024×768 --touch`.
+
+
 ## Exploratory QA Pass 010 findings (2026-12-08)
 
 Found during [QA Pass 010](qa/passes/2026-12-08-pass-010-full-walk-fly.md) full 80-row UI walk live on the new Fly.io production (`34cf1f2e`, pack `6864-upgrades`, replays `129738985` & `142815246` + expired `130816395`) — **75/78 web-testable rows PASS + 2 `auto-only` verified (`FM-072` web-visible, `FM-141` silent)**, **Pass 009 Findings #1 & #2 and `FM-091` verified fixed**, Deploys #4–#6 (`ChromeTip` `TD-46`, Phone Player `Notes` `TD-71`, `InlineEdit` `TD-106`, `TD-31` Rift z-order) verified live, and **all 4 phone findings fixed** (`fix/pass-010-phone`, 2026-12-08, with fail-before-fix Playwright regressions in `web/e2e/phone-player.spec.ts`):
