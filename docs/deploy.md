@@ -1,5 +1,11 @@
 # Deploying mapcro
 
+> **Production deploy path (Fly.io):** mapcro production now runs on Fly.io (app `mapcro`, org
+> `intendednull-infra`, at `https://mapcro.dmgdeadlock.com`) and deploys from the **infra** repo via
+> `just fly-deploy mapcro`. The Hetzner `web` / systemd notes below are historical reference for the
+> NixOS module (`services.mapcro`) and pre-Fly setup; do not deploy production through the old
+> Hetzner `just deploy web` path.
+
 mapcro runs on the operator's fleet as an `infra` registry app: `runtime = "systemd"` on the `web`
 host, at `https://mapcro.dmgdeadlock.com`. This page covers what the flake ships, how the service
 is wired, and the operator steps the deploy does not do on its own: DNS, asset packs, and checks.
