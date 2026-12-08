@@ -846,6 +846,7 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 .games-person-tab { font-size: 12px; color: var(--muted); display: flex; align-items: center; min-width: 0; white-space: nowrap; }
 .games-person-tab-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .games-person-sep, .games-person-tab .where.no-access { flex: none; }
+.games-person-sep { white-space: pre; }
 .games-person-tab.presenting { color: var(--p-coach); }
 .games-person .nofollow { flex: none; padding: 0 6px; font-size: 12px; }
 .games-follow { flex: none; justify-content: center; min-width: 76px; min-height: 44px; height: 44px; padding: 0 14px; border-radius: 22px; font-size: 13px; }

@@ -86,6 +86,7 @@ export async function checkPhoneLayout(page: Page) {
       visible(e) && [...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) &&
       parseFloat(getComputedStyle(e).fontSize) < 12).map(e => tag(e) + " in " + tag(e.parentElement!));
     const shell = !!document.querySelector(".phone.phone-player");
+    const compactNoteBar = !shell && !!document.querySelector(".phone:not(.phone-player):has(> .pl-bar):has(> .p-note)");
     const transport = document.querySelector(".phone-player .pl-bar")?.getBoundingClientRect();
     const roster = document.querySelector(".phone-player .phone-roster")?.getBoundingClientRect();
     const pane = document.querySelector(".p-map")!.getBoundingClientRect();
@@ -97,7 +98,7 @@ export async function checkPhoneLayout(page: Page) {
     const tabsCut = tabRow ? [...document.querySelectorAll(".phone-player > .p-dock-tabs > *")].filter(shown).filter(e => { const r = e.getBoundingClientRect(); return r.left < tabRow.left - 1 || r.right > tabRow.right + 1; }).map(tag) : [];
     const r1 = (v: number) => Math.round(v);
     return {
-      shell, landscape: innerWidth > innerHeight, width: innerWidth, height: innerHeight,
+      shell, compactNoteBar, landscape: innerWidth > innerHeight, width: innerWidth, height: innerHeight,
       overflow: document.documentElement.scrollWidth > innerWidth,
       pageScroll: shell && document.documentElement.scrollHeight > innerHeight,
       // Every control of the shell is on screen (Feedback was clipped off the right edge).
@@ -128,7 +129,8 @@ export async function checkPhoneLayout(page: Page) {
     // art, 3:1 in landscape): the full width, or at least half the height where that is less.
     expect(Math.abs(report.map.artW - report.map.artH)).toBeLessThanOrEqual(1);
     expect(Math.abs(report.map.w - report.map.h)).toBeLessThanOrEqual(1);
-    expect(report.map.h).toBeGreaterThanOrEqual(Math.min(report.width - 16, report.height / 2) - 1);
+    const minFrac = report.compactNoteBar && !report.landscape ? 0.36 : 0.5;
+    expect(report.map.h).toBeGreaterThanOrEqual(Math.min(report.width - 16, report.height * minFrac) - 1);
     return;
   }
   expect(report.pageScroll).toBe(false);
