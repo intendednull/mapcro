@@ -175,18 +175,34 @@ Verify no stray `mapcro-server` or Chromium processes remain for your session.
 ### Coverage & Blind-Spot Pipeline
 - **Static UI inventory (`tools/qa-browser/inventory.mjs` → `docs/qa/ui-inventory.json`):**
   AST-enumerates every `data-testid`, non-testid interactive control, route/view, dialog, menu,
-  sheet, drawer, popover, and mode toggle from `web/src/` (tagged by viewport variant `desktop`,
-  `phone`, `both`, or `desktop-app`) and links each to `feature-map.md` (flagging uncovered UI as
-  `unmapped`).
-- **Automatic walk trace + V8 coverage (`tools/qa-browser/trace.mjs` inside `daemon.mjs`):**
-  Records sanitized routes, viewports, seen elements, interacted elements, and Chromium V8 block
-  coverage mapped through source maps to `web/src/` files, functions, and branches. Never records
-  board/session IDs, tokens, player names, or input values.
+  sheet, drawer, popover, mode toggle, and **non-click / hard-to-consider interaction surface**
+  (hover tooltips including nested/pinned, keyboard shortcuts & focus/`Escape` layering,
+  drag/wheel/long-press gestures, right-click context menus, resize/orientation changes, transient
+  toasts/error/empty/loading states, and multi-user follower/presenter/revoked/conflict states)
+  from `web/src/` (tagged by viewport variant and expected interaction types) and links each to
+  `feature-map.md` (flagging uncovered UI as `unmapped`).
+- **Game entity inventory & match selector (`tools/qa-browser/data-coverage.mjs` → `docs/qa/entity-inventory.json`):**
+  Enumerates heroes, hero abilities + T1–T3 upgrade tiers, items (tiers/slots/active/passive/components),
+  status effects & hard CC, map objects & doorways, and build-order shapes from local asset packs
+  (recording pack & historical patch overlay versions). Indexes already-cached standard 6v6
+  (`game_mode == 1`, strictly excluding Street Brawl `122134063`) matches and runs a greedy set
+  cover to recommend a small set of cached matches maximizing uncovered game entities — never
+  mass-fetching from Steam/CDN or flooding prod's replay queue.
+- **Automatic walk trace, interaction types, entity trace & V8 coverage (`tools/qa-browser/trace.mjs` inside `daemon.mjs`):**
+  Records sanitized routes, viewports, seen elements, interacted elements **with canonical
+  interaction type** (`click`, `rclick`, `dblclick`, `hover`, `focus`, `key`, `drag`, `touch`,
+  `wheel`, `resize`, `long-press`), keys exercised, resize/orientation transitions, transient &
+  multi-user states, **rendered/inspected game entities** (hero sheets opened, item & ability
+  tooltips hovered, T3 upgrade cards inspected, build-order shapes, active pack), and Chromium V8
+  block coverage mapped through source maps to `web/src/` files, functions, and branches. Also
+  provides `tap`, `focus`, and `long-press` commands. Never records board/session IDs, tokens,
+  player names, or input values.
 - **Ranked gap report (`tools/qa-browser/gap-report.mjs` → `docs/qa/gap-report.md`):**
-  Merges `ui-inventory.json`, historical pass reports (`docs/qa/passes/*.md`), and imported
-  sanitized trace/coverage summaries (`docs/qa/traces/*.json`) into a user-facing likelihood
-  ranking of unwalked areas, `unmapped` UI, 0-hit `.tsx` components and branches (`file:line`),
-  and empty Route × Viewport cells.
+  Merges `ui-inventory.json`, `entity-inventory.json`, historical pass reports
+  (`docs/qa/passes/*.md`), and imported sanitized trace/coverage summaries (`docs/qa/traces/*.json`)
+  into a user-facing likelihood ranking of unwalked areas, `unmapped` UI, 0-hit `.tsx` components
+  and branches (`file:line`), non-click `type × viewport` gaps, empty Route × Viewport cells, and
+  never-inspected game entities paired with recommended cached matches.
 
 ---
 

@@ -389,6 +389,113 @@ function matchFeatureRows(entry, validFms) {
   return [...hits];
 }
 
+function inferTriggersAndCategory(entry, attrs) {
+  const t = entry.testid || "";
+  const k = entry.kind;
+  const hasTip = Boolean(attrs?.has("data-tip"));
+  const triggers = new Set();
+  let interactionCategory = "standard";
+
+  if (k === "menu" || /menu$|clear-pop$/.test(t)) {
+    interactionCategory = "context-menu";
+    if (["portrait-menu", "placed-menu", "door-menu", "map-menu", "obj-menu", "tab-menu"].includes(t)) {
+      triggers.add("rclick");
+      triggers.add("long-press");
+    } else {
+      triggers.add("click");
+      triggers.add("touch");
+    }
+  } else if (k === "popover" || /tooltip|tip$|hover-label/.test(t)) {
+    interactionCategory = "hover-ui";
+    triggers.add("hover");
+    if (t === "chrome-tip") triggers.add("focus");
+    if (/game-tooltip/.test(t)) triggers.add("touch");
+  } else if (k === "status" || /toast|banner|notice|empty|upload-progress|save-status|no-access|dead-link|rejection/.test(t)) {
+    interactionCategory = /follow-|no-access|games-person/.test(t) ? "multi-user-state" : "transient-state";
+    triggers.add("transient");
+  } else if (/^follow-|^stop-following|^session-follow|^games-follow|^people|^presence/.test(t)) {
+    interactionCategory = "multi-user-state";
+    triggers.add("click");
+    triggers.add("multi-user");
+  } else if (k === "input") {
+    triggers.add("click");
+    triggers.add("focus");
+    triggers.add("key");
+    if (t === "match-time") {
+      triggers.add("drag");
+      interactionCategory = "gesture-drag";
+    }
+  } else if (entry.role === "slider" || t === "ult") {
+    interactionCategory = "gesture-drag";
+    triggers.add("drag");
+    triggers.add("click");
+    triggers.add("key");
+  } else if (entry.interactive) {
+    triggers.add("click");
+    if (entry.viewport === "phone" || entry.viewport === "both") triggers.add("touch");
+    if (k === "button" || k === "toggle" || k === "link" || k === "menu-item") triggers.add("key");
+  }
+
+  if (hasTip) {
+    triggers.add("hover");
+    triggers.add("focus");
+  }
+  return { triggers: [...triggers], interactionCategory };
+}
+
+function buildNonClickSurfaces() {
+  return [
+    // Hover-only UI (tooltips, nested/pinned, hover cards, hover labels)
+    { id: "nc:hover:chrome-tip-pointer", testid: "chrome-tip", kind: "interaction", label: "ChromeTip pointer hover (`data-tip`)", file: "web/src/ui/ChromeTip.tsx", line: 491, component: "ChromeTip", surface: "global", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: [] },
+    { id: "nc:focus:chrome-tip-keyboard", testid: "chrome-tip", kind: "interaction", label: "ChromeTip keyboard focus (`data-tip`)", file: "web/src/ui/ChromeTip.tsx", line: 491, component: "ChromeTip", surface: "global", viewport: "both", triggers: ["focus", "key"], interactionCategory: "keyboard-focus", fm: [] },
+    { id: "nc:hover:game-tooltip-item", testid: "game-tooltip", kind: "interaction", label: "Item GameTooltip hover", file: "web/src/player/GameTooltip.tsx", line: 146, component: "GameTooltip", surface: "board:player", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-091"] },
+    { id: "nc:hover:game-tooltip-ability", testid: "game-tooltip", kind: "interaction", label: "Ability GameTooltip hover (with T1-T3 upgrades)", file: "web/src/player/GameTooltip.tsx", line: 231, component: "GameTooltip", surface: "board:player", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-091"] },
+    { id: "nc:hover:game-tooltip-nested", testid: "game-tooltip-float", kind: "interaction", label: "Nested / component GameTooltip hover", file: "web/src/player/GameTooltip.tsx", line: 210, component: "GameTooltip", surface: "board:player", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-091"] },
+    { id: "nc:touch:game-tooltip-pinned", testid: "game-tooltip-float", kind: "interaction", label: "Pinned GameTooltip (click / phone tap)", file: "web/src/player/GameTooltip.tsx", line: 456, component: "GameTooltip", surface: "board:player", viewport: "both", triggers: ["click", "touch"], interactionCategory: "hover-ui", fm: ["FM-091", "FM-147"] },
+    { id: "nc:hover:stat-panel", testid: "stat-weapon-damage", kind: "interaction", label: "Calculated StatPanel hover card", file: "web/src/player/StatPanel.tsx", line: 1, component: "StatPanel", surface: "board:player", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-092"] },
+    { id: "nc:hover:map-hover-label", testid: "hover-label", kind: "interaction", label: "Map HoverLabel (hero, objective, camp, door, teleporter)", file: "web/src/map/HoverLabel.tsx", line: 1, component: "HoverLabel", surface: "board:both", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-042", "FM-051"] },
+    { id: "nc:hover:scene-thumbnail", testid: "scene-card", kind: "interaction", label: "Scene row hover preview thumbnail (.mm-host.lite)", file: "web/src/board/SceneTree.tsx", line: 1, component: "SceneTree", surface: "board:scene", viewport: "desktop", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-020"] },
+    // Focus & Keyboard (shortcuts, tab order, Escape layering, undo/redo)
+    { id: "nc:key:tool-shortcuts", testid: null, kind: "interaction", label: "Drawing tool shortcuts (Q/W/E/A/S/D/C)", file: "web/src/board/Toolbar.tsx", line: 1, component: "Toolbar", surface: "board:scene", viewport: "desktop", triggers: ["key"], interactionCategory: "keyboard-focus", fm: ["FM-032"] },
+    { id: "nc:key:player-transport", testid: null, kind: "interaction", label: "Player transport shortcuts (Space, ArrowLeft/Right, Shift+Arrow)", file: "web/src/player/Player.tsx", line: 1, component: "Player", surface: "board:player", viewport: "desktop", triggers: ["key"], interactionCategory: "keyboard-focus", fm: ["FM-062"] },
+    { id: "nc:key:vision-123", testid: null, kind: "interaction", label: "Vision team shortcuts (1 / 2 / 3)", file: "web/src/player/Player.tsx", line: 1, component: "Player", surface: "board:player", viewport: "desktop", triggers: ["key"], interactionCategory: "keyboard-focus", fm: ["FM-062", "FM-080"] },
+    { id: "nc:key:kill-k", testid: null, kind: "interaction", label: "Hover hero kill/revive shortcut (K)", file: "web/src/board/Board.tsx", line: 1, component: "Board", surface: "board:both", viewport: "desktop", triggers: ["key", "hover"], interactionCategory: "keyboard-focus", fm: ["FM-082"] },
+    { id: "nc:key:track-f", testid: null, kind: "interaction", label: "Hover hero camera track shortcut (F)", file: "web/src/board/Board.tsx", line: 1, component: "Board", surface: "board:both", viewport: "desktop", triggers: ["key", "hover"], interactionCategory: "keyboard-focus", fm: ["FM-143"] },
+    { id: "nc:key:all-builds-tab", testid: null, kind: "interaction", label: "Tab key: All builds hold & dialog Tab focus order", file: "web/src/board/buildPanels.ts", line: 56, component: "buildPanels", surface: "board:player", viewport: "desktop", triggers: ["key", "focus"], interactionCategory: "keyboard-focus", fm: ["FM-090", "FM-015"] },
+    { id: "nc:key:undo-redo", testid: null, kind: "interaction", label: "Undo / Redo keyboard shortcuts (Ctrl+Z / Ctrl+Shift+Z)", file: "web/src/board/Board.tsx", line: 1, component: "Board", surface: "board:both", viewport: "desktop", triggers: ["key"], interactionCategory: "keyboard-focus", fm: ["FM-113"] },
+    { id: "nc:key:escape-layering", testid: null, kind: "interaction", label: "Escape layered dismiss (tooltip -> menu/sheet -> dialog -> track chip)", file: "web/src/ui/modal.ts", line: 1, component: "modal", surface: "global", viewport: "both", triggers: ["key"], interactionCategory: "keyboard-focus", fm: ["FM-015"] },
+    // Drag, Touch, Long-press & Wheel/Pinch
+    { id: "nc:drag:hero-token", testid: "map", kind: "interaction", label: "Hero token drag on minimap", file: "web/src/board/Tokens.tsx", line: 1, component: "Tokens", surface: "board:both", viewport: "both", triggers: ["drag", "touch"], interactionCategory: "gesture-drag", fm: ["FM-040"] },
+    { id: "nc:drag:ink-stroke-arrow", testid: "map", kind: "interaction", label: "Freehand stroke / arrow / laser drag on minimap", file: "web/src/board/Layers.tsx", line: 1, component: "Layers", surface: "board:both", viewport: "both", triggers: ["drag", "touch"], interactionCategory: "gesture-drag", fm: ["FM-034", "FM-035"] },
+    { id: "nc:drag:objective-health", testid: "map", kind: "interaction", label: "Objective vertical HP drag scrub (#55)", file: "web/src/board/Layers.tsx", line: 1, component: "Layers", surface: "board:both", viewport: "both", triggers: ["drag"], interactionCategory: "gesture-drag", fm: ["FM-142"] },
+    { id: "nc:drag:timeline-scrub", testid: "match-time", kind: "interaction", label: "Timeline scrubber drag", file: "web/src/player/scrubDrag.ts", line: 1, component: "scrubDrag", surface: "board:player", viewport: "both", triggers: ["drag", "touch"], interactionCategory: "gesture-drag", fm: ["FM-061"] },
+    { id: "nc:drag:floating-panel", testid: "hero-card", kind: "interaction", label: "Floating HeroCard panel drag & z-order front-bring", file: "web/src/player/panelPlace.ts", line: 1, component: "panelPlace", surface: "board:player", viewport: "desktop", triggers: ["drag"], interactionCategory: "gesture-drag", fm: ["FM-094"] },
+    { id: "nc:drag:scene-tree-reorder", testid: "scene-tree", kind: "interaction", label: "SceneTree drag reorder & group nesting", file: "web/src/board/SceneTree.tsx", line: 1, component: "SceneTree", surface: "board:scene", viewport: "desktop", triggers: ["drag"], interactionCategory: "gesture-drag", fm: ["FM-020"] },
+    { id: "nc:wheel:map-zoom", testid: "map", kind: "interaction", label: "Map wheel zoom / touch pinch zoom & pan", file: "web/src/map/MapView.tsx", line: 1, component: "MapView", surface: "board:both", viewport: "both", triggers: ["wheel", "drag", "touch"], interactionCategory: "gesture-drag", fm: ["FM-030"] },
+    { id: "nc:touch:long-press-menu", testid: "map", kind: "interaction", label: "Touch long-press context menu (tokens/objectives/doors/placed)", file: "web/src/board/longPress.ts", line: 1, component: "longPress", surface: "board:both", viewport: "phone", triggers: ["long-press", "touch"], interactionCategory: "gesture-drag", fm: ["FM-130", "FM-036"] },
+    // Right-click context menus (explicit interaction coverage)
+    { id: "nc:rclick:portrait-menu", testid: "portrait-menu", kind: "interaction", label: "Right-click portrait context menu", file: "web/src/board/TopBarParts.tsx", line: 749, component: "TopBarParts", surface: "board:both", viewport: "both", triggers: ["rclick", "long-press"], interactionCategory: "context-menu", fm: ["FM-012"] },
+    { id: "nc:rclick:obj-menu", testid: "obj-menu", kind: "interaction", label: "Right-click objective context menu", file: "web/src/board/Layers.tsx", line: 1050, component: "Layers", surface: "board:both", viewport: "both", triggers: ["rclick", "long-press"], interactionCategory: "context-menu", fm: ["FM-142", "FM-050"] },
+    { id: "nc:rclick:placed-menu", testid: "placed-menu", kind: "interaction", label: "Right-click placed drawing/comment menu", file: "web/src/board/Layers.tsx", line: 891, component: "Layers", surface: "board:both", viewport: "both", triggers: ["rclick", "long-press"], interactionCategory: "context-menu", fm: ["FM-036", "FM-037"] },
+    { id: "nc:rclick:door-and-map-menu", testid: "door-menu", kind: "interaction", label: "Right-click doorway & empty-map menu", file: "web/src/board/Layers.tsx", line: 954, component: "Layers", surface: "board:both", viewport: "both", triggers: ["rclick", "long-press"], interactionCategory: "context-menu", fm: ["FM-057"] },
+    { id: "nc:rclick:session-tab-menu", testid: "tab-menu", kind: "interaction", label: "Right-click Session tab menu", file: "web/src/session/SessionView.tsx", line: 524, component: "SessionView", surface: "session", viewport: "desktop", triggers: ["rclick"], interactionCategory: "context-menu", fm: ["FM-100"] },
+    // Resize & orientation changes
+    { id: "nc:resize:narrow-desktop", testid: null, kind: "interaction", label: "Resize desktop <-> narrow desktop (1024x600 / 800x600)", file: "web/src/board/Board.tsx", line: 1, component: "Board", surface: "board:both", viewport: "desktop", triggers: ["resize"], interactionCategory: "resize-orientation", fm: ["FM-132"] },
+    { id: "nc:resize:phone-orientation", testid: null, kind: "interaction", label: "Phone orientation switch portrait <-> landscape (390x844 <-> 615x344)", file: "web/src/board/Board.tsx", line: 1641, component: "Board", surface: "board:both", viewport: "phone", triggers: ["resize", "touch"], interactionCategory: "resize-orientation", fm: ["FM-130", "FM-131"] },
+    { id: "nc:resize:tablet-touch", testid: null, kind: "interaction", label: "Tablet touch viewport (768x1024 / 1024x768)", file: "web/src/board/Board.tsx", line: 1641, component: "Board", surface: "board:both", viewport: "phone", triggers: ["resize", "touch"], interactionCategory: "resize-orientation", fm: ["FM-132"] },
+    // Transient UI (toasts, undo toast, error/empty/loading states)
+    { id: "nc:transient:undo-toast", testid: "toast", kind: "interaction", label: "Undo toast (Landing remove / Board clear-ink / Session tab-remove)", file: "web/src/ui/Toast.tsx", line: 1, component: "Toast", surface: "global", viewport: "both", triggers: ["transient", "click"], interactionCategory: "transient-state", fm: ["FM-148"] },
+    { id: "nc:transient:offline-syncing", testid: "save-status", kind: "interaction", label: "Offline edit queue & Syncing -> Saved recovery state", file: "web/src/board/Board.tsx", line: 142, component: "Board", surface: "board:both", viewport: "both", triggers: ["transient"], interactionCategory: "transient-state", fm: ["FM-140"] },
+    { id: "nc:transient:error-and-empty", testid: "match-notice", kind: "interaction", label: "Error, rejection & empty states (match-notice, dead-link, phone-notes-empty)", file: "web/src/player/Player.tsx", line: 605, component: "Player", surface: "global", viewport: "both", triggers: ["transient"], interactionCategory: "transient-state", fm: ["FM-071", "FM-003"] },
+    { id: "nc:transient:loading-upload", testid: "upload-progress", kind: "interaction", label: "Loading & replay upload / WASM parse progress state", file: "web/src/player/Player.tsx", line: 565, component: "Player", surface: "board:player", viewport: "both", triggers: ["transient"], interactionCategory: "transient-state", fm: ["FM-071", "FM-145"] },
+    // Multi-user-only states (follower, presenter, grants revoked, edit conflicts)
+    { id: "nc:multi:follower-presenter", testid: "follow-chip", kind: "interaction", label: "Multi-user Follow & Presenting state (2 contexts)", file: "web/src/board/Board.tsx", line: 1855, component: "Board", surface: "board:both", viewport: "both", triggers: ["multi-user", "click"], interactionCategory: "multi-user-state", fm: ["FM-112", "FM-102"] },
+    { id: "nc:multi:grant-revoked", testid: "no-access", kind: "interaction", label: "Multi-user live grant revocation / No access state", file: "web/src/board/Board.tsx", line: 2997, component: "Board", surface: "board:both", viewport: "both", triggers: ["multi-user", "transient"], interactionCategory: "multi-user-state", fm: ["FM-121", "FM-102"] },
+    { id: "nc:multi:edit-conflict-toast", testid: "toast", kind: "interaction", label: "Multi-user edit conflict skipped undo/redo toast (TD-160)", file: "web/src/board/Board.tsx", line: 1, component: "Board", surface: "board:both", viewport: "both", triggers: ["multi-user", "key", "transient"], interactionCategory: "multi-user-state", fm: ["FM-148", "FM-113"] },
+    { id: "nc:multi:remote-live-preview", testid: "map", kind: "interaction", label: "Multi-user live remote token drag / laser / hover preview", file: "web/src/board/Tokens.tsx", line: 171, component: "Tokens", surface: "board:both", viewport: "both", triggers: ["multi-user", "drag"], interactionCategory: "multi-user-state", fm: ["FM-111", "FM-035"] },
+  ];
+}
+
 export function buildInventory(rootDir = REPO_ROOT) {
   const srcRoot = join(rootDir, "web/src");
   const fmPath = join(rootDir, "docs/qa/feature-map.md");
@@ -399,12 +506,18 @@ export function buildInventory(rootDir = REPO_ROOT) {
   const entries = [];
   const seenKeys = new Set();
 
-  function addEntry(entry) {
+  function addEntry(entry, attrs) {
     if (seenKeys.has(entry.id)) return;
     seenKeys.add(entry.id);
-    const featureRows = matchFeatureRows(entry, validFms);
+    const featureRows = entry.fm !== undefined ? entry.fm.filter((id) => validFms.has(id)) : matchFeatureRows(entry, validFms);
+    const { triggers, interactionCategory } = entry.triggers
+      ? { triggers: entry.triggers, interactionCategory: entry.interactionCategory || "standard" }
+      : inferTriggersAndCategory(entry, attrs);
+    const { fm: _fm, ...rest } = entry;
     entries.push({
-      ...entry,
+      ...rest,
+      triggers,
+      interactionCategory,
       featureRows,
       mapped: featureRows.length > 0,
     });
@@ -422,6 +535,13 @@ export function buildInventory(rootDir = REPO_ROOT) {
   for (const r of routes) {
     addEntry({ ...r, kind: "route", tag: "route", testid: null, interactive: true });
   }
+
+  // 1b. Hard-to-consider non-click interaction surfaces (hover, focus/key, drag/touch/wheel, rclick, resize, transient, multi-user)
+  for (const nc of buildNonClickSurfaces()) {
+    addEntry({ ...nc, tag: "interaction", interactive: true });
+  }
+
+  let dataTipAttrCount = 0;
 
   // 2. AST walk over every web/src/**/*.{ts,tsx}
   for (const fullPath of files) {
@@ -480,6 +600,7 @@ export function buildInventory(rootDir = REPO_ROOT) {
       if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
         const tag = getJsxTag(node);
         const attrs = getJsxAttrs(node);
+        if (attrs.has("data-tip")) dataTipAttrCount++;
         const line = lineOf(sf, node);
         const role = jsxAttrString(attrs, "role") || undefined;
         const cls = jsxAttrString(attrs, "class") || jsxAttrString(attrs, "className") || "";
@@ -503,20 +624,23 @@ export function buildInventory(rootDir = REPO_ROOT) {
             // Include viewport in id when same testid has distinct phone & desktop implementations
             const baseId = `testid:${tid}`;
             const id = seenKeys.has(baseId) ? `${baseId}@${viewport}:${relFile}:${line}` : baseId;
-            addEntry({
-              id,
-              testid: tid,
-              kind,
-              tag,
-              ...(role ? { role } : {}),
-              label: label || tid,
-              interactive,
-              file: relFile,
-              line,
-              component: currentFn(),
-              surface,
-              viewport,
-            });
+            addEntry(
+              {
+                id,
+                testid: tid,
+                kind,
+                tag,
+                ...(role ? { role } : {}),
+                label: label || tid,
+                interactive,
+                file: relFile,
+                line,
+                component: currentFn(),
+                surface,
+                viewport,
+              },
+              attrs,
+            );
           }
         } else if (!testidExpr) {
           // Non-testid interactive elements or overlays (dialogs, menus, buttons, inputs, links, summaries)
@@ -549,20 +673,23 @@ export function buildInventory(rootDir = REPO_ROOT) {
               .replace(/^-|-$/g, "")
               .slice(0, 32);
             const id = `el:${relFile}:${line}:${tag}${slug ? ":" + slug : ""}`;
-            addEntry({
-              id,
-              testid: null,
-              kind,
-              tag,
-              ...(role ? { role } : {}),
-              label: label || `${tag}${cls ? "." + cls.split(/\s+/)[0] : ""}`,
-              interactive: true,
-              file: relFile,
-              line,
-              component: currentFn(),
-              surface,
-              viewport,
-            });
+            addEntry(
+              {
+                id,
+                testid: null,
+                kind,
+                tag,
+                ...(role ? { role } : {}),
+                label: label || `${tag}${cls ? "." + cls.split(/\s+/)[0] : ""}`,
+                interactive: true,
+                file: relFile,
+                line,
+                component: currentFn(),
+                surface,
+                viewport,
+              },
+              attrs,
+            );
           }
         }
       }
@@ -617,13 +744,16 @@ export function buildInventory(rootDir = REPO_ROOT) {
 
   const summary = {
     total: entries.length,
-    withTestId: entries.filter((e) => e.testid).length,
-    uniqueTestIds: new Set(entries.filter((e) => e.testid).map((e) => e.testid)).size,
-    withoutTestId: entries.filter((e) => !e.testid && e.kind !== "route").length,
+    withTestId: entries.filter((e) => e.testid && e.kind !== "interaction").length,
+    uniqueTestIds: new Set(entries.filter((e) => e.testid && e.kind !== "interaction").map((e) => e.testid)).size,
+    withoutTestId: entries.filter((e) => !e.testid && e.kind !== "route" && e.kind !== "interaction").length,
+    nonClickSurfaces: entries.filter((e) => e.kind === "interaction").length,
+    dataTipControls: dataTipAttrCount,
     interactive: entries.filter((e) => e.interactive).length,
     mapped: entries.filter((e) => e.mapped).length,
     unmapped: entries.filter((e) => !e.mapped).length,
     byKind: countBy(entries, (e) => e.kind),
+    byInteractionCategory: countBy(entries, (e) => e.interactionCategory),
     byViewport: countBy(entries, (e) => e.viewport),
     bySurface: countBy(entries, (e) => e.surface),
   };

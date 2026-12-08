@@ -37,7 +37,9 @@ Tabs & navigation (each tab is an isolated BrowserContext):
 Inspection & interaction:
   snapshot <tab> [--max N] [--json] [--id <name>]
   click | rclick | dblclick <tab> <selector> [--any] [--force] [--id <name>]
+  tap | focus <tab> <selector> [--any] [--force] [--id <name>]
   click-at | rclick-at | dblclick-at <tab> <x> <y> [--id <name>]
+  long-press <tab> <x> <y> [--ms N] [--id <name>]
   hover <tab> <selector> [--any] [--force] [--id <name>]
   move <tab> <x> <y> [--id <name>]
   fill <tab> <selector> <value> [--any] [--id <name>]
@@ -435,6 +437,8 @@ async function main() {
     case "click":
     case "rclick":
     case "dblclick":
+    case "tap":
+    case "focus":
     case "hover":
       if (rest.length < 2) throw new Error(`${cmd} requires <tab> <selector>`);
       args.tab = rest[0];
@@ -449,6 +453,13 @@ async function main() {
       args.tab = rest[0];
       args.x = parseCoordinate(rest[1], "x");
       args.y = parseCoordinate(rest[2], "y");
+      break;
+    case "long-press":
+      if (rest.length < 3) throw new Error("long-press requires <tab> <x> <y>");
+      args.tab = rest[0];
+      args.x = parseCoordinate(rest[1], "x");
+      args.y = parseCoordinate(rest[2], "y");
+      if (flags.ms) args.ms = Number(flags.ms);
       break;
     case "move":
       if (rest.length < 3) throw new Error("move requires <tab> <x> <y>");

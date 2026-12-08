@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildEntityInventory, indexMatchCorpus, selectCoveringMatches } from "./data-coverage.mjs";
 import { buildInventory, parseFeatureMap } from "./inventory.mjs";
 import { listAllWebSourceFiles, sanitizeKey } from "./trace.mjs";
 
@@ -152,6 +153,23 @@ function mergeTraces(traces) {
   const routes = new Set();
   const viewports = new Set();
   const viewportBuckets = new Set();
+  const interactionTypeCounts = {};
+  const keysUsed = new Map();
+  const resizes = { transitions: new Set(), orientations: new Set() };
+  const transientStates = new Map();
+  const multiUserStates = new Map();
+  const packsSeen = new Set();
+  const entities = {
+    heroesOpened: new Map(),
+    itemsRendered: new Map(),
+    itemsHovered: new Map(),
+    abilitiesRendered: new Map(),
+    abilitiesHovered: new Map(),
+    abilityTiersInspected: new Map(),
+    buildOrderKinds: new Map(),
+    effectsRendered: new Set(),
+    mapObjectsSeen: new Map(),
+  };
 
   const mergeEntryMap = (target, src, hasActions) => {
     for (const [k, v] of Object.entries(src || {})) {
@@ -159,17 +177,39 @@ function mergeTraces(traces) {
         count: 0,
         routes: new Set(),
         viewports: new Set(),
-        ...(hasActions ? { actions: new Set() } : {}),
+        ...(hasActions ? { actions: new Set(), types: new Set(), typeViewports: new Map() } : {}),
       };
       cur.count += v.count || 0;
       for (const r of v.routes || []) cur.routes.add(r);
       for (const vp of v.viewports || []) cur.viewports.add(vp);
-      if (hasActions) for (const a of v.actions || []) cur.actions.add(a);
+      if (hasActions) {
+        for (const a of v.actions || []) cur.actions.add(a);
+        for (const ty of v.types || []) cur.types.add(ty);
+        for (const [ty, vps] of Object.entries(v.typeViewports || {})) {
+          const s = cur.typeViewports.get(ty) || new Set();
+          for (const vp of vps || []) s.add(vp);
+          cur.typeViewports.set(ty, s);
+        }
+      }
       target.set(k, cur);
     }
   };
 
+  const mergeEntitySetMap = (target, src) => {
+    for (const [k, vps] of Object.entries(src || {})) {
+      const s = target.get(k) || new Set();
+      for (const vp of vps || []) s.add(vp);
+      target.set(k, s);
+    }
+  };
+
   for (const t of traces) {
+    if (t.pack?.id || t.pack?.clientVersion) {
+      packsSeen.add(`${t.pack.id || "pack"}${t.pack.clientVersion ? ` (${t.pack.clientVersion})` : ""}`);
+    }
+    for (const [ty, n] of Object.entries(t.interactionTypeCounts || {})) {
+      interactionTypeCounts[ty] = (interactionTypeCounts[ty] || 0) + (n || 0);
+    }
     for (const r of t.routes || []) routes.add(r);
     for (const vp of t.viewports || []) viewports.add(vp);
     for (const b of t.viewportBuckets || []) viewportBuckets.add(b);
@@ -182,9 +222,50 @@ function mergeTraces(traces) {
     mergeEntryMap(interacted, t.interacted, true);
     mergeEntryMap(seen, t.seen, false);
     mergeEntryMap(overlays, t.overlaysSeen, false);
+    mergeEntryMap(keysUsed, t.keysUsed, false);
+    mergeEntryMap(transientStates, t.transientStates, false);
+    mergeEntryMap(multiUserStates, t.multiUserStates, false);
+    for (const tr of t.resizes?.transitions || []) resizes.transitions.add(tr);
+    for (const ori of t.resizes?.orientations || []) resizes.orientations.add(ori);
+
+    const ent = t.entities || {};
+    mergeEntitySetMap(entities.heroesOpened, ent.heroesOpened);
+    mergeEntitySetMap(entities.itemsRendered, ent.itemsRendered);
+    mergeEntitySetMap(entities.itemsHovered, ent.itemsHovered);
+    mergeEntitySetMap(entities.abilitiesRendered, ent.abilitiesRendered);
+    mergeEntitySetMap(entities.abilitiesHovered, ent.abilitiesHovered);
+    mergeEntitySetMap(entities.buildOrderKinds, ent.buildOrderKinds);
+    mergeEntitySetMap(entities.mapObjectsSeen, ent.mapObjectsSeen);
+    for (const vp of ent.effectsRendered || []) entities.effectsRendered.add(vp);
+    for (const [aid, info] of Object.entries(ent.abilityTiersInspected || {})) {
+      const cur = entities.abilityTiersInspected.get(aid) || {
+        tiersShown: 0,
+        tiersBought: 0,
+        viewports: new Set(),
+      };
+      cur.tiersShown = Math.max(cur.tiersShown, info.tiersShown || 0);
+      cur.tiersBought = Math.max(cur.tiersBought, info.tiersBought || 0);
+      for (const vp of info.viewports || []) cur.viewports.add(vp);
+      entities.abilityTiersInspected.set(aid, cur);
+    }
   }
 
-  return { interacted, seen, overlays, states, routes, viewports, viewportBuckets };
+  return {
+    interacted,
+    seen,
+    overlays,
+    states,
+    routes,
+    viewports,
+    viewportBuckets,
+    interactionTypeCounts,
+    keysUsed,
+    resizes,
+    transientStates,
+    multiUserStates,
+    packsSeen,
+    entities,
+  };
 }
 
 function mergeCoverage(coverages, allSourceFiles) {
@@ -382,6 +463,164 @@ function baseReachabilityScore(file, isDesktopApp) {
   return 18;
 }
 
+function evaluateNonClickEntry(entry, mergedTrace) {
+  const id = entry.id;
+  const hitVps = new Set();
+  const hitTypes = new Set();
+  const byTypeVp = new Map(); // type -> Set<vp>
+  const recordHit = (type, vps) => {
+    hitTypes.add(type);
+    const s = byTypeVp.get(type) || new Set();
+    for (const vp of vps || []) {
+      hitVps.add(vp);
+      s.add(vp);
+    }
+    byTypeVp.set(type, s);
+  };
+
+  const recFor = (tid) => mergedTrace.interacted.get(`testid:${tid}`);
+  const trFor = (name) => mergedTrace.transientStates.get(name);
+  const muFor = (name) => mergedTrace.multiUserStates.get(name);
+  const keys = mergedTrace.keysUsed;
+
+  if (id === "nc:hover:chrome-tip-pointer") {
+    const r = recFor("chrome-tip");
+    if (r?.typeViewports?.get("hover")?.size) recordHit("hover", r.typeViewports.get("hover"));
+  } else if (id === "nc:focus:chrome-tip-keyboard") {
+    const r = recFor("chrome-tip");
+    if (r?.typeViewports?.get("focus")?.size) recordHit("focus", r.typeViewports.get("focus"));
+  } else if (id === "nc:hover:game-tooltip-item") {
+    if (mergedTrace.entities.itemsHovered.size > 0) {
+      const vps = new Set();
+      for (const s of mergedTrace.entities.itemsHovered.values()) for (const v of s) vps.add(v);
+      recordHit("hover", vps);
+    }
+  } else if (id === "nc:hover:game-tooltip-ability") {
+    if (mergedTrace.entities.abilitiesHovered.size > 0) {
+      const vps = new Set();
+      for (const s of mergedTrace.entities.abilitiesHovered.values()) for (const v of s) vps.add(v);
+      recordHit("hover", vps);
+    }
+  } else if (id === "nc:hover:game-tooltip-nested") {
+    const tr = trFor("game-tooltip-nested");
+    if (tr) recordHit("hover", tr.viewports);
+  } else if (id === "nc:touch:game-tooltip-pinned") {
+    const tr = trFor("game-tooltip-pinned");
+    if (tr) recordHit(tr.viewports.has("phone") ? "touch" : "click", tr.viewports);
+  } else if (id === "nc:hover:stat-panel") {
+    const r = recFor("stat-weapon-damage") || recFor("stat-spirit-power");
+    if (r?.typeViewports?.get("hover")?.size) recordHit("hover", r.typeViewports.get("hover"));
+  } else if (id === "nc:hover:map-hover-label") {
+    const tr = trFor("hover-label");
+    if (tr) recordHit("hover", tr.viewports);
+  } else if (id === "nc:hover:scene-thumbnail") {
+    const tr = trFor("scene-hover-thumbnail");
+    if (tr) recordHit("hover", tr.viewports);
+  } else if (id === "nc:key:tool-shortcuts") {
+    for (const k of ["q", "w", "e", "a", "s", "d", "c", "Q", "W", "E", "A", "S", "D", "C"]) {
+      if (keys.has(k)) recordHit("key", keys.get(k).viewports);
+    }
+  } else if (id === "nc:key:player-transport") {
+    for (const k of ["Space", " ", "ArrowLeft", "ArrowRight", "Shift+ArrowLeft", "Shift+ArrowRight"]) {
+      if (keys.has(k)) recordHit("key", keys.get(k).viewports);
+    }
+  } else if (id === "nc:key:vision-123") {
+    for (const k of ["1", "2", "3"]) if (keys.has(k)) recordHit("key", keys.get(k).viewports);
+  } else if (id === "nc:key:kill-k") {
+    for (const k of ["k", "K"]) if (keys.has(k)) recordHit("key", keys.get(k).viewports);
+  } else if (id === "nc:key:track-f") {
+    for (const k of ["f", "F"]) if (keys.has(k)) recordHit("key", keys.get(k).viewports);
+  } else if (id === "nc:key:all-builds-tab") {
+    if (keys.has("Tab")) recordHit("focus", keys.get("Tab").viewports);
+  } else if (id === "nc:key:undo-redo") {
+    for (const k of ["Control+z", "Control+Z", "Control+Shift+Z", "Control+Shift+z", "Meta+z"]) {
+      if (keys.has(k)) recordHit("key", keys.get(k).viewports);
+    }
+  } else if (id === "nc:key:escape-layering") {
+    if (keys.has("Escape")) recordHit("key", keys.get("Escape").viewports);
+  } else if (id === "nc:drag:timeline-scrub") {
+    const r = recFor("match-time");
+    if (r?.typeViewports?.get("drag")?.size) recordHit("drag", r.typeViewports.get("drag"));
+  } else if (id === "nc:drag:ink-stroke-arrow" || id === "nc:drag:hero-token" || id === "nc:drag:objective-health") {
+    const r = recFor("map");
+    if (r?.typeViewports?.get("drag")?.size && id === "nc:drag:ink-stroke-arrow") {
+      recordHit("drag", r.typeViewports.get("drag"));
+    }
+  } else if (id === "nc:wheel:map-zoom") {
+    const r = recFor("map");
+    if (r?.typeViewports?.get("wheel")?.size) recordHit("wheel", r.typeViewports.get("wheel"));
+  } else if (id === "nc:touch:long-press-menu") {
+    if ((mergedTrace.interactionTypeCounts["long-press"] || 0) > 0) recordHit("long-press", ["phone"]);
+  } else if (id.startsWith("nc:rclick:")) {
+    const menuTid = entry.testid;
+    const seenOv = mergedTrace.overlays.get(`testid:${menuTid}`) || mergedTrace.seen.get(`testid:${menuTid}`);
+    if (seenOv) {
+      recordHit(seenOv.viewports.has("phone") ? "long-press" : "rclick", seenOv.viewports);
+    }
+  } else if (id === "nc:resize:narrow-desktop") {
+    if (mergedTrace.resizes.transitions.has("desktop->narrow-desktop") || mergedTrace.resizes.transitions.has("narrow-desktop->desktop")) {
+      recordHit("resize", ["narrow-desktop"]);
+    }
+  } else if (id === "nc:resize:phone-orientation") {
+    if ([...mergedTrace.resizes.orientations].some((o) => o.startsWith("phone:") && o.includes("->"))) {
+      recordHit("resize", ["phone"]);
+    }
+  } else if (id === "nc:resize:tablet-touch") {
+    if (mergedTrace.viewportBuckets.has("tablet")) recordHit("resize", ["tablet"]);
+  } else if (id === "nc:transient:undo-toast") {
+    const tr = trFor("undo-toast");
+    if (tr) recordHit("transient", tr.viewports);
+  } else if (id === "nc:transient:offline-syncing") {
+    for (const [k, v] of mergedTrace.transientStates.entries()) {
+      if (k.startsWith("save-status:")) recordHit("transient", v.viewports);
+    }
+  } else if (id === "nc:transient:error-and-empty") {
+    for (const k of ["dead-link", "match-notice", "phone-notes-empty", "session-empty", "dismiss-rejection"]) {
+      if (trFor(k)) recordHit("transient", trFor(k).viewports);
+    }
+  } else if (id === "nc:transient:loading-upload") {
+    if (trFor("upload-progress")) recordHit("transient", trFor("upload-progress").viewports);
+  } else if (id === "nc:multi:follower-presenter") {
+    if (muFor("following-active") || muFor("presenter-present")) {
+      recordHit("multi-user", (muFor("following-active") || muFor("presenter-present")).viewports);
+    }
+  } else if (id === "nc:multi:grant-revoked") {
+    if (muFor("grant-revoked")) recordHit("multi-user", muFor("grant-revoked").viewports);
+  } else if (id === "nc:multi:edit-conflict-toast") {
+    if (muFor("edit-conflict")) recordHit("multi-user", muFor("edit-conflict").viewports);
+  }
+
+  // Build explicit missing (interaction type × viewport) diagnostics
+  const expectedVps =
+    entry.viewport === "phone"
+      ? ["phone"]
+      : entry.viewport === "desktop"
+        ? ["desktop"]
+        : ["desktop", "phone"];
+  const missingPairs = [];
+  for (const trig of entry.triggers || []) {
+    if (trig === "multi-user" || trig === "transient") {
+      if (!hitTypes.has(trig)) missingPairs.push(`${trig} never reached`);
+      continue;
+    }
+    const vpsHit = byTypeVp.get(trig) || new Set();
+    for (const vp of expectedVps) {
+      if (trig === "touch" && vp !== "phone") continue;
+      if (trig === "long-press" && vp !== "phone") continue;
+      if (trig === "rclick" && vp === "phone") continue;
+      if (trig === "hover" && vp === "phone") continue;
+      if (!vpsHit.has(vp)) missingPairs.push(`never ${trig}'d at ${vp}`);
+    }
+  }
+
+  return {
+    tracedHit: hitTypes.size > 0,
+    hitTypes: [...hitTypes].sort(),
+    hitViewports: [...hitVps].sort(),
+    missingPairs,
+  };
+}
+
 export function generateGapReport({
   rootDir = REPO_ROOT,
   extraTraceDirs = [],
@@ -389,12 +628,22 @@ export function generateGapReport({
   outPath = join(REPO_ROOT, "docs/qa/gap-report.md"),
 } = {}) {
   const invPath = join(rootDir, "docs/qa/ui-inventory.json");
+  const entPath = join(rootDir, "docs/qa/entity-inventory.json");
   let inventory;
   if (refreshInventory || !existsSync(invPath)) {
     inventory = buildInventory(rootDir);
     writeFileSync(invPath, JSON.stringify(inventory, null, 2) + "\n");
   } else {
     inventory = JSON.parse(readFileSync(invPath, "utf8"));
+  }
+  let entityInv;
+  if (refreshInventory || !existsSync(entPath)) {
+    entityInv = buildEntityInventory();
+    if (entityInv.available) {
+      writeFileSync(entPath, JSON.stringify(entityInv, null, 2) + "\n");
+    }
+  } else {
+    entityInv = JSON.parse(readFileSync(entPath, "utf8"));
   }
 
   const featureMap = parseFeatureMap(join(rootDir, "docs/qa/feature-map.md"));
@@ -419,8 +668,15 @@ export function generateGapReport({
     let seenInTrace = false;
     const traceVps = new Set();
     let mentionedInHistory = false;
+    let nonClickEval = null;
 
-    if (entry.kind === "route") {
+    if (entry.kind === "interaction") {
+      nonClickEval = evaluateNonClickEntry(entry, mergedTrace);
+      interactedInTrace = nonClickEval.tracedHit;
+      seenInTrace = nonClickEval.tracedHit;
+      for (const vp of nonClickEval.hitViewports) traceVps.add(vp);
+      mentionedInHistory = false; // Require instrumented interaction-type proof for non-click surfaces
+    } else if (entry.kind === "route") {
       const routeCode =
         entry.id === "route:/"
           ? "landing"
@@ -502,6 +758,7 @@ export function generateGapReport({
       traceViewports: [...traceVps].sort(),
       fmDepths,
       phoneBlindSpot,
+      nonClickEval,
     };
   });
 
@@ -703,7 +960,7 @@ export function generateGapReport({
   }
 
   lines.push(
-    "> **Ranking methodology:** Areas are ranked by **user-facing likelihood**, not raw line counts: entry-surface reachability (primary flow > common dialog/menu/sheet > secondary layer > recovery) + unmapped-in-feature-map boost (+32) + 0-hit/low-coverage UI code boost (+8..+26) + never-touched interactive controls (+14..+24) + phone/touch viewport blind spot (+12). Desktop-app-only surfaces are separated in §7.",
+    "> **Ranking methodology:** Areas are ranked by **user-facing likelihood**, not raw line counts: entry-surface reachability (primary flow > common dialog/menu/sheet > secondary layer > recovery) + unmapped-in-feature-map boost (+32) + 0-hit/low-coverage UI code boost (+8..+26) + never-touched interactive controls (+14..+24) + phone/touch viewport blind spot (+12). Non-click interaction gaps are detailed in §5, game data coverage in §8, and desktop-app-only surfaces in §9.",
   );
   lines.push("");
 
@@ -803,8 +1060,43 @@ export function generateGapReport({
   }
   lines.push("");
 
-  // Section 5: Viewport & Route State Matrix
-  lines.push("## 5. Route × Viewport State Matrix (Instrumented Traces)");
+  // Section 5: Non-Click & Hard-to-Consider Interaction Gaps
+  const nonClickEntries = evaluated.filter((e) => e.kind === "interaction");
+  const nonClickWalked = nonClickEntries.filter((e) => e.nonClickEval?.tracedHit);
+  const nonClickPartialOrMissed = nonClickEntries.filter(
+    (e) => !e.nonClickEval?.tracedHit || (e.nonClickEval?.missingPairs?.length || 0) > 0,
+  );
+
+  lines.push(
+    `## 5. Non-Click & Hard-to-Consider Interaction Gaps (${nonClickWalked.length}/${nonClickEntries.length} triggered in trace)`,
+  );
+  lines.push("");
+  const typeSummary = Object.entries(mergedTrace.interactionTypeCounts)
+    .sort(([, a], [, b]) => b - a)
+    .map(([k, v]) => `\`${k}\`: ${v}`)
+    .join(", ");
+  lines.push(`**Recorded interaction types:** ${typeSummary || "_none yet_"}`);
+  const keysList = [...mergedTrace.keysUsed.keys()].sort();
+  lines.push(`**Keys exercised:** ${keysList.length ? keysList.map((k) => `\`${k}\``).join(", ") : "_none_"}`);
+  const resTransitions = [...mergedTrace.resizes.transitions].sort();
+  const resOris = [...mergedTrace.resizes.orientations].sort();
+  lines.push(
+    `**Resize / orientation transitions:** ${resTransitions.length ? resTransitions.map((x) => `\`${x}\``).join(", ") : "_none_"} (orientations seen: ${resOris.map((x) => `\`${x}\``).join(", ") || "_none_"})`,
+  );
+  lines.push("");
+  lines.push("| Category | Interaction Surface | Viewport | Observed | Missing (`type × viewport`) |");
+  lines.push("|---|---|---|---|---|");
+  for (const e of nonClickPartialOrMissed) {
+    const obs = e.nonClickEval?.hitTypes?.length
+      ? `${e.nonClickEval.hitTypes.join("/")} @ ${e.nonClickEval.hitViewports.join(", ")}`
+      : "— **never triggered**";
+    const miss = (e.nonClickEval?.missingPairs || []).slice(0, 3).join("; ") || "—";
+    lines.push(`| \`${e.interactionCategory}\` | ${e.label} | ${e.viewport} | ${obs} | ${miss} |`);
+  }
+  lines.push("");
+
+  // Section 6: Viewport & Route State Matrix
+  lines.push("## 6. Route × Viewport State Matrix (Instrumented Traces)");
   lines.push("");
   const matrixRoutes = ["landing", "board:scene", "board:player", "session:scene", "session:player", "dead-link"];
   const matrixVps = ["desktop", "narrow-desktop", "tablet", "phone"];
@@ -820,11 +1112,11 @@ export function generateGapReport({
   }
   lines.push("");
 
-  // Section 6: Never-Touched Interactive Controls by Domain
-  lines.push(`## 6. Never-Touched Web Interactive Controls (${neverTouchedWeb.length}/${webInteractive.length})`);
+  // Section 7: Never-Touched Interactive Controls by Domain
+  lines.push(`## 7. Never-Touched Web Interactive Controls (${neverTouchedWeb.length}/${webInteractive.length})`);
   lines.push("");
   const bySurface = new Map();
-  for (const e of neverTouchedWeb) {
+  for (const e of neverTouchedWeb.filter((x) => x.kind !== "interaction")) {
     const arr = bySurface.get(e.surface) || [];
     arr.push(e);
     bySurface.set(e.surface, arr);
@@ -839,8 +1131,115 @@ export function generateGapReport({
   }
   lines.push("");
 
-  // Section 7: Desktop-App / Gated Surfaces
-  lines.push("## 7. Desktop-App & Release-Gated Surfaces (Tracked Separately)");
+  // Section 8: Game Data Coverage & Dataset Match Recommendations
+  const corpus = indexMatchCorpus({ passesDir: join(rootDir, "docs/qa/passes") });
+  const heroByName = new Map((entityInv?.heroes || []).map((h) => [h.name.toLowerCase(), h]));
+  const heroById = new Map((entityInv?.heroes || []).map((h) => [h.id, h]));
+  const itemById = new Map((entityInv?.items || []).map((i) => [i.id, i]));
+  const abilById = new Map((entityInv?.heroAbilities || []).map((a) => [a.id, a]));
+
+  const openedHeroIds = new Set();
+  for (const hName of mergedTrace.entities.heroesOpened.keys()) {
+    const h = heroByName.get(hName.toLowerCase());
+    if (h) openedHeroIds.add(h.id);
+  }
+  const hoveredItemIds = new Set([...mergedTrace.entities.itemsHovered.keys()].map(Number).filter((id) => itemById.has(id)));
+  const renderedItemIds = new Set([...mergedTrace.entities.itemsRendered.keys()].map(Number).filter((id) => itemById.has(id)));
+  const hoveredAbilIds = new Set([...mergedTrace.entities.abilitiesHovered.keys()].map(Number).filter((id) => abilById.has(id)));
+  const renderedAbilIds = new Set([...mergedTrace.entities.abilitiesRendered.keys()].map(Number).filter((id) => abilById.has(id)));
+  const t3InspectedIds = new Set(
+    [...mergedTrace.entities.abilityTiersInspected.entries()]
+      .filter(([, info]) => info.tiersBought >= 3 || info.tiersShown >= 3)
+      .map(([k]) => Number(k))
+      .filter((id) => abilById.has(id)),
+  );
+
+  // Build set of already-inspected entity keys so greedy set cover recommends matches for UNCOVERED entities
+  const coveredEntityKeys = new Set();
+  for (const id of openedHeroIds) coveredEntityKeys.add(`hero:${id}`);
+  for (const id of hoveredItemIds) coveredEntityKeys.add(`item:${id}`);
+  for (const id of hoveredAbilIds) coveredEntityKeys.add(`ability:${id}`);
+  for (const id of t3InspectedIds) coveredEntityKeys.add(`ability-t3:${id}`);
+  const matchPlan = entityInv?.available ? selectCoveringMatches(corpus, entityInv, coveredEntityKeys, 5) : null;
+
+  lines.push("## 8. Game Data Coverage & Dataset Match Selection");
+  lines.push("");
+  if (!entityInv?.available) {
+    lines.push("_No local asset pack found (`~/.local/share/mapcro/packs/`). Run `data-coverage.mjs` on a host with packs installed._");
+  } else {
+    const es = entityInv.summary;
+    const ap = entityInv.activePack;
+    lines.push(
+      `Active pack inventory: **\`${ap.name}\`** (client \`${ap.clientVersion}\`, rev \`${ap.sourceRevision}\`, ${ap.date}; **${ap.patchOverlayCount}** historical patch tooltip overlays \`${ap.patchOverlayRange.join("–")}\`). Packs observed in traces: ${mergedTrace.packsSeen.size ? [...mergedTrace.packsSeen].map((p) => `\`${p}\``).join(", ") : "_not recorded_"}.`,
+    );
+    lines.push("");
+    lines.push("| Entity Universe | Rendered in Trace | Inspected / Tooltip Hovered | Universe | Inspected % |");
+    lines.push("|---|---:|---:|---:|---:|");
+    lines.push(
+      `| **Release Heroes (sheets opened)** | ${openedHeroIds.size} | ${openedHeroIds.size} | ${es.heroes} | ${pct(openedHeroIds.size, es.heroes)}% |`,
+    );
+    lines.push(
+      `| **Items (tooltips hovered)** | ${renderedItemIds.size} | ${hoveredItemIds.size} | ${es.items} (${es.itemsActive} active, ${es.itemsPassive} passive, ${es.itemsWithComponents} component-upgrades) | ${pct(hoveredItemIds.size, es.items)}% |`,
+    );
+    lines.push(
+      `| **Hero Abilities (tooltips hovered)** | ${renderedAbilIds.size} | ${hoveredAbilIds.size} | ${es.heroAbilities} | ${pct(hoveredAbilIds.size, es.heroAbilities)}% |`,
+    );
+    lines.push(
+      `| **Ability T3 Upgrade Cards Inspected** | ${renderedAbilIds.size} | ${t3InspectedIds.size} | ${es.heroAbilities} (${es.abilityTiers} total tiers) | ${pct(t3InspectedIds.size, es.heroAbilities)}% |`,
+    );
+    lines.push(
+      `| **Map Objects & Doorways** | ${mergedTrace.entities.mapObjectsSeen.size} | ${mergedTrace.entities.mapObjectsSeen.size} | ${es.mapObjects} | ${pct(mergedTrace.entities.mapObjectsSeen.size, es.mapObjects)}% |`,
+    );
+    lines.push(
+      `| **Build-Order Shapes** | ${mergedTrace.entities.buildOrderKinds.size} | ${mergedTrace.entities.buildOrderKinds.size} | ${es.buildOrderShapes} (\`bought\`, \`sold\`, \`merged\`, \`removed\`, \`later\`, \`empty\`, \`unavailable\`) | ${pct(mergedTrace.entities.buildOrderKinds.size, es.buildOrderShapes)}% |`,
+    );
+    lines.push(
+      `| **Status Effects Panel** | ${mergedTrace.entities.effectsRendered.size ? "yes (" + [...mergedTrace.entities.effectsRendered].join(", ") + ")" : "0"} | ${mergedTrace.entities.effectsRendered.size ? "seen" : "never opened"} | ${es.statusEffects} (${es.ccStates} hard CC) | — |`,
+    );
+    lines.push("");
+
+    // Sample never-inspected entities
+    const uninspectedHeroes = entityInv.heroes.filter((h) => !openedHeroIds.has(h.id)).slice(0, 12).map((h) => h.name);
+    const unhoveredActiveItems = entityInv.items.filter((i) => i.isActive && !hoveredItemIds.has(i.id)).slice(0, 10).map((i) => `${i.name} (T${i.tier})`);
+    const unhoveredT3 = entityInv.heroAbilities.filter((a) => !t3InspectedIds.has(a.id)).slice(0, 10).map((a) => `${a.heroName}: ${a.name}`);
+    lines.push("### Sample Never-Inspected Entities");
+    lines.push(`- **Heroes never opened (${es.heroes - openedHeroIds.size}):** ${uninspectedHeroes.join(", ")}${es.heroes - openedHeroIds.size > 12 ? " …" : ""}`);
+    lines.push(`- **Active items never tooltip-hovered (${entityInv.items.filter((i) => i.isActive && !hoveredItemIds.has(i.id)).length}/${es.itemsActive}):** ${unhoveredActiveItems.join(", ")} …`);
+    lines.push(`- **Hero abilities with T3 upgrade card never inspected (${es.heroAbilities - t3InspectedIds.size}/${es.heroAbilities}):** ${unhoveredT3.join(", ")} …`);
+    lines.push("");
+
+    // Greedy set-cover match recommendations
+    lines.push("### Recommended Cached Matches (Greedy Set Cover — Standard 6v6 Only)");
+    lines.push("");
+    lines.push("| Priority | Match ID | Source | Patch | Newly Covered Entities | Highlights |");
+    lines.push("|---:|---|---|---:|---:|---|");
+    matchPlan.picked.forEach((p, idx) => {
+      const heroNames = p.newHeroes.map((id) => heroById.get(id)?.name || `#${id}`);
+      const hi = [
+        `${heroNames.length} new heroes (${heroNames.slice(0, 6).join(", ")}${heroNames.length > 6 ? "…" : ""})`,
+        p.newItemsCount ? `${p.newItemsCount} items` : "",
+        p.newAbilitiesCount ? `${p.newAbilitiesCount} abilities (${p.newT3Count} at T3)` : "",
+        p.hasDoors ? "Doorman doors" : "",
+        p.hasStacks ? "stacks" : "",
+      ].filter(Boolean).join("; ");
+      lines.push(
+        `| ${idx + 1} | \`${p.matchId}\` | \`${p.source}\` | ${p.patch ?? "summary"} | **+${p.newEntitiesCount}** | ${hi} |`,
+      );
+    });
+    lines.push("");
+    lines.push(
+      `**Local corpus status:** ${matchPlan.corpusMatchCount} cached standard-6v6 matches locally (${matchPlan.fullTimelineCount} full timelines: \`129738985\` [patch 6839], \`134623152\` [patch 6860]; plus summary-only \`108440637\`; Street Brawl \`122134063\` strictly excluded). Together they reach **${matchPlan.corpusHeroesCovered}/${es.heroes} heroes (${pct(matchPlan.corpusHeroesCovered, es.heroes)}%)**, **${matchPlan.corpusItemsCovered}/${es.items} items (${pct(matchPlan.corpusItemsCovered, es.items)}%)**, and **${matchPlan.corpusAbilitiesCovered}/${es.heroAbilities} hero abilities (${pct(matchPlan.corpusAbilitiesCovered, es.heroAbilities)}%)** (${matchPlan.corpusT3Covered} at T3).`,
+    );
+    if (matchPlan.remotePassOnlyIds.length > 0) {
+      lines.push(
+        `**Pass-referenced matches not yet cached locally:** ${matchPlan.remotePassOnlyIds.map((id) => `\`${id}\``).join(", ")} (e.g. \`142815246\` carries Doorman doorways). **To grow the local corpus without hitting Steam/CDN or prod's replay queue:** list already-cached prod timelines read-only with \`just stats timelines\` and pull 4–6 diverse standard-6v6 timelines covering the remaining ${es.heroes - matchPlan.corpusHeroesCovered} heroes via \`just pull-timeline <id> cdn --dev\`.`,
+      );
+    }
+  }
+  lines.push("");
+
+  // Section 9: Desktop-App / Gated Surfaces
+  lines.push("## 9. Desktop-App & Release-Gated Surfaces (Tracked Separately)");
   lines.push("");
   for (const a of desktopAppAreas) {
     const covBit =
@@ -864,7 +1263,24 @@ export function generateGapReport({
     tracedInteractedCount: tracedInteracted.length,
     tracedSeenCount: tracedSeen.length,
     unmappedCount: unmappedEntries.length,
+    nonClickTotal: nonClickEntries.length,
+    nonClickWalked: nonClickWalked.length,
     coverage: mergedCov.summary,
+    dataCoverage: entityInv?.available
+      ? {
+          pack: entityInv.activePack.name,
+          clientVersion: entityInv.activePack.clientVersion,
+          heroesOpened: openedHeroIds.size,
+          heroesTotal: entityInv.summary.heroes,
+          itemsHovered: hoveredItemIds.size,
+          itemsRendered: renderedItemIds.size,
+          itemsTotal: entityInv.summary.items,
+          abilitiesHovered: hoveredAbilIds.size,
+          abilitiesTotal: entityInv.summary.heroAbilities,
+          t3Inspected: t3InspectedIds.size,
+          corpusRecommended: matchPlan?.picked?.map((p) => p.matchId) || [],
+        }
+      : null,
     top10: webAreas.slice(0, 10).map((a, i) => ({
       rank: i + 1,
       score: a.score,

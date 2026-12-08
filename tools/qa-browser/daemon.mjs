@@ -748,12 +748,31 @@ async function main() {
   } catch {
     // ignore
   }
+  let activePack = null;
+  if (baseUrl) {
+    try {
+      const r = await fetch(`${baseUrl}/api/packs`, { signal: AbortSignal.timeout(2000) });
+      if (r.ok) {
+        const list = await r.json();
+        const first = Array.isArray(list) ? list[0] : list?.packs?.[0];
+        if (first) {
+          activePack = {
+            id: first.id || first.name || null,
+            clientVersion: first.client_version ?? first.game?.client_version ?? null,
+          };
+        }
+      }
+    } catch {
+      // ignore if packs endpoint unavailable
+    }
+  }
   const trace = new WalkTrace({
     id,
     traceDir,
     webDir: serverInfo?.webDir || opts.webDir || null,
     sourcemapDir: opts.sourcemapDir || null,
     commit: headCommit,
+    pack: activePack,
   });
   let cmdCounter = 0;
 
@@ -793,10 +812,14 @@ async function main() {
     "click",
     "rclick",
     "dblclick",
+    "tap",
+    "focus",
     "click-at",
     "rclick-at",
     "dblclick-at",
+    "long-press",
     "hover",
+    "move",
     "fill",
     "upload",
     "press",
@@ -810,10 +833,14 @@ async function main() {
     "click",
     "rclick",
     "dblclick",
+    "tap",
+    "focus",
     "click-at",
     "rclick-at",
     "dblclick-at",
+    "long-press",
     "hover",
+    "move",
     "fill",
     "upload",
     "press",
@@ -843,6 +870,10 @@ async function main() {
     trace.recordCommand(cmd);
 
     let preProbe = null;
+    let preVp = null;
+    if (cmd === "resize" && args.tab && tabs.has(args.tab)) {
+      preVp = tabs.get(args.tab).page.viewportSize();
+    }
     if (INTERACT_CMDS.has(cmd) && args.tab && tabs.has(args.tab)) {
       const entry = tabs.get(args.tab);
       const probeOpts = {};
@@ -854,6 +885,12 @@ async function main() {
       } else if (Number.isFinite(Number(args.x1)) && Number.isFinite(Number(args.y1))) {
         probeOpts.x = Number(args.x1);
         probeOpts.y = Number(args.y1);
+      } else if (cmd === "wheel" && args.at) {
+        const [wx, wy] = String(args.at).split(",").map(Number);
+        if (Number.isFinite(wx) && Number.isFinite(wy)) {
+          probeOpts.x = wx;
+          probeOpts.y = wy;
+        }
       } else if (cmd === "press") {
         probeOpts.activeElement = true;
       }
@@ -864,16 +901,28 @@ async function main() {
 
     if (PROBE_CMDS.has(cmd) && args.tab && tabs.has(args.tab)) {
       const entry = tabs.get(args.tab);
+      if (cmd === "resize") {
+        trace.recordResize(preVp, entry.page.viewportSize(), entry.touch);
+      }
       if (preProbe) {
         trace.recordProbe(preProbe, {
           action: INTERACT_CMDS.has(cmd) ? cmd : undefined,
           touch: entry.touch,
+          key: cmd === "press" ? String(args.key || "") : undefined,
           fallbackKey: cmd === "scrub" ? "testid:match-time" : selectorFallbackKey(args.selector),
         });
       }
       const postProbe = await safeProbe(entry, {});
       if (postProbe) {
-        trace.recordProbe(postProbe, { touch: entry.touch });
+        // Attribute hover/focus/tap/long-press/press results (e.g., newly visible chrome-tip / game-tooltip / hover-label)
+        const postAction = ["hover", "move", "focus", "tap", "long-press", "rclick", "rclick-at", "press"].includes(cmd)
+          ? cmd
+          : undefined;
+        trace.recordProbe(postProbe, {
+          action: postAction,
+          touch: entry.touch,
+          key: cmd === "press" ? String(args.key || "") : undefined,
+        });
       }
       cmdCounter++;
       if (cmdCounter % 10 === 0 || cmd === "open" || cmd === "snapshot") {
@@ -1064,6 +1113,34 @@ async function main() {
         const loc = args.any ? entry.page.locator(sel).first() : entry.page.locator(sel).filter({ visible: true }).first();
         await loc.hover({ timeout, force: Boolean(args.force) });
         return { ok: true, tab: args.tab, action: "hover", selector: sel, force: Boolean(args.force) };
+      }
+
+      case "tap": {
+        const entry = requireTab(args.tab);
+        const sel = normalizeSelector(args.selector);
+        const loc = args.any ? entry.page.locator(sel).first() : entry.page.locator(sel).filter({ visible: true }).first();
+        await loc.tap({ timeout, force: Boolean(args.force) });
+        return { ok: true, tab: args.tab, action: "tap", selector: sel, force: Boolean(args.force) };
+      }
+
+      case "focus": {
+        const entry = requireTab(args.tab);
+        const sel = normalizeSelector(args.selector);
+        const loc = args.any ? entry.page.locator(sel).first() : entry.page.locator(sel).filter({ visible: true }).first();
+        await loc.focus({ timeout });
+        return { ok: true, tab: args.tab, action: "focus", selector: sel };
+      }
+
+      case "long-press": {
+        const entry = requireTab(args.tab);
+        const x = parseCoordinate(args.x, "x");
+        const y = parseCoordinate(args.y, "y");
+        const ms = Math.max(200, Math.min(3000, Number(args.ms) || 600));
+        await entry.page.mouse.move(x, y);
+        await entry.page.mouse.down();
+        await entry.page.waitForTimeout(ms);
+        await entry.page.mouse.up();
+        return { ok: true, tab: args.tab, action: "long-press", x, y, ms };
       }
 
       case "click-at":

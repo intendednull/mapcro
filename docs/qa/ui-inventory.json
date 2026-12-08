@@ -3,15 +3,18 @@
   "generatedFrom": "web/src",
   "featureMapRows": 80,
   "summary": {
-    "total": 569,
+    "total": 610,
     "withTestId": 521,
     "uniqueTestIds": 464,
     "withoutTestId": 42,
-    "interactive": 338,
-    "mapped": 556,
-    "unmapped": 13,
+    "nonClickSurfaces": 41,
+    "dataTipControls": 87,
+    "interactive": 379,
+    "mapped": 595,
+    "unmapped": 15,
     "byKind": {
       "route": 6,
+      "interaction": 41,
       "status": 25,
       "button": 132,
       "element": 192,
@@ -26,21 +29,31 @@
       "link": 9,
       "popover": 25
     },
+    "byInteractionCategory": {
+      "standard": 476,
+      "keyboard-focus": 9,
+      "multi-user-state": 23,
+      "resize-orientation": 3,
+      "transient-state": 38,
+      "gesture-drag": 10,
+      "context-menu": 18,
+      "hover-ui": 33
+    },
     "byViewport": {
-      "both": 429,
-      "phone": 63,
-      "desktop-app": 46,
-      "desktop": 31
+      "both": 455,
+      "desktop": 43,
+      "phone": 66,
+      "desktop-app": 46
     },
     "bySurface": {
       "landing": 28,
       "dead-link": 3,
-      "board:scene": 35,
-      "session": 66,
-      "board:player": 198,
-      "board:both": 179,
-      "desktop-app": 41,
-      "global": 19
+      "board:scene": 38,
+      "session": 67,
+      "board:both": 200,
+      "board:player": 209,
+      "global": 24,
+      "desktop-app": 41
     }
   },
   "entries": [
@@ -56,6 +69,11 @@
       "tag": "route",
       "testid": null,
       "interactive": true,
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-001"
       ],
@@ -73,6 +91,11 @@
       "tag": "route",
       "testid": null,
       "interactive": true,
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -90,6 +113,11 @@
       "tag": "route",
       "testid": null,
       "interactive": true,
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -107,8 +135,123 @@
       "tag": "route",
       "testid": null,
       "interactive": true,
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:kill-k",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Hover hero kill/revive shortcut (K)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "desktop",
+      "triggers": [
+        "key",
+        "hover"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-082"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:track-f",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Hover hero camera track shortcut (F)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "desktop",
+      "triggers": [
+        "key",
+        "hover"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-143"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:undo-redo",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Undo / Redo keyboard shortcuts (Ctrl+Z / Ctrl+Shift+Z)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "desktop",
+      "triggers": [
+        "key"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-113"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:multi:edit-conflict-toast",
+      "testid": "toast",
+      "kind": "interaction",
+      "label": "Multi-user edit conflict skipped undo/redo toast (TD-160)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "multi-user",
+        "key",
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-148",
+        "FM-113"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:resize:narrow-desktop",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Resize desktop <-> narrow desktop (1024x600 / 800x600)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "desktop",
+      "triggers": [
+        "resize"
+      ],
+      "interactionCategory": "resize-orientation",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-132"
       ],
       "mapped": true
     },
@@ -124,6 +267,11 @@
       "tag": "route",
       "testid": null,
       "interactive": true,
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -142,8 +290,35 @@
       "component": "SaveStatus",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-010"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:transient:offline-syncing",
+      "testid": "save-status",
+      "kind": "interaction",
+      "label": "Offline edit queue & Syncing -> Saved recovery state",
+      "file": "web/src/board/Board.tsx",
+      "line": 142,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-140"
       ],
       "mapped": true
     },
@@ -159,6 +334,12 @@
       "component": "SaveStatus",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-010"
       ],
@@ -176,8 +357,80 @@
       "component": "trackChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-143"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:resize:phone-orientation",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Phone orientation switch portrait <-> landscape (390x844 <-> 615x344)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1641,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "phone",
+      "triggers": [
+        "resize",
+        "touch"
+      ],
+      "interactionCategory": "resize-orientation",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-130",
+        "FM-131"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:resize:tablet-touch",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Tablet touch viewport (768x1024 / 1024x768)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1641,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "phone",
+      "triggers": [
+        "resize",
+        "touch"
+      ],
+      "interactionCategory": "resize-orientation",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-132"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:multi:follower-presenter",
+      "testid": "follow-chip",
+      "kind": "interaction",
+      "label": "Multi-user Follow & Presenting state (2 contexts)",
+      "file": "web/src/board/Board.tsx",
+      "line": 1855,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "multi-user",
+        "click"
+      ],
+      "interactionCategory": "multi-user-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-112",
+        "FM-102"
       ],
       "mapped": true
     },
@@ -193,6 +446,10 @@
       "component": "followChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-112",
         "FM-102"
@@ -211,6 +468,11 @@
       "component": "followChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-112",
         "FM-102"
@@ -229,6 +491,10 @@
       "component": "followChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-112",
         "FM-102"
@@ -247,6 +513,11 @@
       "component": "followChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-112",
         "FM-102"
@@ -265,6 +536,11 @@
       "component": "followChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-112",
         "FM-102"
@@ -283,6 +559,12 @@
       "component": "phoneTail",
       "surface": "board:scene",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -301,6 +583,12 @@
       "component": "phoneTail",
       "surface": "board:scene",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -319,6 +607,12 @@
       "component": "phoneTail",
       "surface": "board:scene",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -337,6 +631,12 @@
       "component": "phoneTail",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-113"
       ],
@@ -354,6 +654,12 @@
       "component": "phoneTail",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-113"
       ],
@@ -371,6 +677,14 @@
       "component": "phoneTail",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-144"
       ],
@@ -388,6 +702,14 @@
       "component": "phoneTail",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-065",
         "FM-144"
@@ -406,6 +728,12 @@
       "component": "phoneTail",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -423,6 +751,12 @@
       "component": "phoneTail",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -440,6 +774,12 @@
       "component": "phoneTail",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -457,6 +797,12 @@
       "component": "phoneTail",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -474,6 +820,12 @@
       "component": "PhoneSheet",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -492,6 +844,12 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -510,6 +868,12 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -529,6 +893,12 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -546,6 +916,12 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -564,6 +940,11 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -581,6 +962,11 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -598,6 +984,11 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -613,6 +1004,8 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -628,6 +1021,12 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -643,6 +1042,12 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -658,6 +1063,8 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -673,6 +1080,8 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-037"
       ],
@@ -690,6 +1099,8 @@
       "component": "PlayerSheets",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-022"
       ],
@@ -707,6 +1118,10 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [],
       "mapped": false
     },
@@ -722,6 +1137,11 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -739,6 +1159,10 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-010"
       ],
@@ -756,6 +1180,12 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -773,6 +1203,11 @@
       "component": "PlayerSheets",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -790,6 +1225,12 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -805,6 +1246,8 @@
       "component": "PlayerSheets",
       "surface": "board:player",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -820,6 +1263,12 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -837,6 +1286,12 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -854,6 +1309,12 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -871,6 +1332,12 @@
       "component": "PlayerSheets",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -888,6 +1355,8 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -905,6 +1374,11 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -922,6 +1396,10 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-130"
       ],
@@ -939,6 +1417,12 @@
       "component": "PhoneBoard",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-147",
         "FM-024"
@@ -957,6 +1441,12 @@
       "component": "PhoneBoard",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -975,6 +1465,12 @@
       "component": "PhoneBoard",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -993,6 +1489,12 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-130"
       ],
@@ -1010,6 +1512,12 @@
       "component": "PhoneBoard",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -1028,6 +1536,12 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-113"
       ],
@@ -1045,6 +1559,12 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-113"
       ],
@@ -1062,6 +1582,8 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-037"
       ],
@@ -1079,6 +1601,8 @@
       "component": "PhoneBoard",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-022"
       ],
@@ -1096,6 +1620,12 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -1113,6 +1643,12 @@
       "component": "PhoneBoard",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -1130,6 +1666,11 @@
       "component": "PhoneBoard",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -1147,6 +1688,8 @@
       "component": "mapBox",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1164,6 +1707,12 @@
       "component": "cloneButton",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021",
         "FM-073"
@@ -1182,6 +1731,12 @@
       "component": "shareButton",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -1200,6 +1755,11 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
       ],
@@ -1218,6 +1778,12 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021",
         "FM-073"
@@ -1237,6 +1803,12 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-122"
       ],
@@ -1255,6 +1827,12 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -1273,6 +1851,12 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-004"
       ],
@@ -1290,6 +1874,8 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1307,6 +1893,12 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1324,6 +1916,8 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1341,6 +1935,8 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1358,6 +1954,12 @@
       "component": "Board",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -1375,6 +1977,12 @@
       "component": "Board",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -1392,6 +2000,8 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1409,6 +2019,8 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1426,6 +2038,8 @@
       "component": "Board",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1443,6 +2057,12 @@
       "component": "Board",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-022"
       ],
@@ -1460,6 +2080,8 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -1477,6 +2099,12 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -1494,8 +2122,37 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:multi:grant-revoked",
+      "testid": "no-access",
+      "kind": "interaction",
+      "label": "Multi-user live grant revocation / No access state",
+      "file": "web/src/board/Board.tsx",
+      "line": 2997,
+      "component": "Board",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "multi-user",
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-121",
+        "FM-102"
       ],
       "mapped": true
     },
@@ -1512,6 +2169,10 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-010"
       ],
@@ -1530,6 +2191,10 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-141"
       ],
@@ -1547,8 +2212,37 @@
       "component": "Board",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:all-builds-tab",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Tab key: All builds hold & dialog Tab focus order",
+      "file": "web/src/board/buildPanels.ts",
+      "line": 56,
+      "component": "buildPanels",
+      "surface": "board:player",
+      "viewport": "desktop",
+      "triggers": [
+        "key",
+        "focus"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-090",
+        "FM-015"
       ],
       "mapped": true
     },
@@ -1564,6 +2258,11 @@
       "component": "CloneDialog",
       "surface": "board:scene",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021",
         "FM-073"
@@ -1583,6 +2282,11 @@
       "component": "CloneDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021",
         "FM-073"
@@ -1601,6 +2305,12 @@
       "component": "CloneDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021",
         "FM-073"
@@ -1619,6 +2329,12 @@
       "component": "CloneDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021",
         "FM-073"
@@ -1637,6 +2353,12 @@
       "component": "CloneDialog",
       "surface": "board:scene",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021",
         "FM-073"
@@ -1655,6 +2377,11 @@
       "component": "HeroPicker",
       "surface": "board:scene",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-025"
       ],
@@ -1673,6 +2400,11 @@
       "component": "HeroPicker",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-025"
       ],
@@ -1690,6 +2422,12 @@
       "component": "HeroPicker",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-025"
       ],
@@ -1708,6 +2446,11 @@
       "component": "HeroPicker",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-025"
       ],
@@ -1726,6 +2469,14 @@
       "component": "HeroPicker",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-025"
       ],
@@ -1743,6 +2494,12 @@
       "component": "HeroPicker",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-025"
       ],
@@ -1760,6 +2517,12 @@
       "component": "HeroPicker",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-025"
       ],
@@ -1777,6 +2540,11 @@
       "component": "JoinCard",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -1795,6 +2563,11 @@
       "component": "JoinCard",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -1812,6 +2585,8 @@
       "component": "JoinCard",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -1829,6 +2604,12 @@
       "component": "JoinCard",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -1846,6 +2627,14 @@
       "component": "JoinCard",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -1863,8 +2652,58 @@
       "component": "JoinCard",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:drag:ink-stroke-arrow",
+      "testid": "map",
+      "kind": "interaction",
+      "label": "Freehand stroke / arrow / laser drag on minimap",
+      "file": "web/src/board/Layers.tsx",
+      "line": 1,
+      "component": "Layers",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "drag",
+        "touch"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-034",
+        "FM-035"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:drag:objective-health",
+      "testid": "map",
+      "kind": "interaction",
+      "label": "Objective vertical HP drag scrub (#55)",
+      "file": "web/src/board/Layers.tsx",
+      "line": 1,
+      "component": "Layers",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "drag"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-142"
       ],
       "mapped": true
     },
@@ -1881,6 +2720,12 @@
       "component": "menuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-036",
         "FM-037"
@@ -1900,6 +2745,12 @@
       "component": "menuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-036",
         "FM-037"
@@ -1919,6 +2770,35 @@
       "component": "menuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
+      "featureRows": [
+        "FM-036",
+        "FM-037"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:rclick:placed-menu",
+      "testid": "placed-menu",
+      "kind": "interaction",
+      "label": "Right-click placed drawing/comment menu",
+      "file": "web/src/board/Layers.tsx",
+      "line": 891,
+      "component": "Layers",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
+      "tag": "interaction",
+      "interactive": true,
       "featureRows": [
         "FM-036",
         "FM-037"
@@ -1937,6 +2817,11 @@
       "component": "menuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-036",
         "FM-037"
@@ -1956,6 +2841,12 @@
       "component": "doorMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -1974,6 +2865,12 @@
       "component": "doorMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -1992,6 +2889,12 @@
       "component": "doorMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -2010,6 +2913,34 @@
       "component": "doorMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
+      "featureRows": [
+        "FM-057"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:rclick:door-and-map-menu",
+      "testid": "door-menu",
+      "kind": "interaction",
+      "label": "Right-click doorway & empty-map menu",
+      "file": "web/src/board/Layers.tsx",
+      "line": 954,
+      "component": "Layers",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
+      "tag": "interaction",
+      "interactive": true,
       "featureRows": [
         "FM-057"
       ],
@@ -2027,6 +2958,11 @@
       "component": "doorMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-057"
       ],
@@ -2045,6 +2981,12 @@
       "component": "mapMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -2063,6 +3005,12 @@
       "component": "mapMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -2080,6 +3028,11 @@
       "component": "mapMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-057",
         "FM-036"
@@ -2099,6 +3052,12 @@
       "component": "objMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-142",
         "FM-050"
@@ -2118,6 +3077,12 @@
       "component": "objMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-142",
         "FM-050"
@@ -2137,6 +3102,12 @@
       "component": "objMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-142",
         "FM-050"
@@ -2156,6 +3127,12 @@
       "component": "objMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-142",
         "FM-050"
@@ -2175,6 +3152,12 @@
       "component": "objMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-142",
         "FM-050"
@@ -2194,6 +3177,35 @@
       "component": "objMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
+      "featureRows": [
+        "FM-142",
+        "FM-050"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:rclick:obj-menu",
+      "testid": "obj-menu",
+      "kind": "interaction",
+      "label": "Right-click objective context menu",
+      "file": "web/src/board/Layers.tsx",
+      "line": 1050,
+      "component": "Layers",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
+      "tag": "interaction",
+      "interactive": true,
       "featureRows": [
         "FM-142",
         "FM-050"
@@ -2212,6 +3224,11 @@
       "component": "objMenuView",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-142",
         "FM-050"
@@ -2230,6 +3247,8 @@
       "component": "Layers",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-034",
         "FM-050"
@@ -2248,6 +3267,8 @@
       "component": "Layers",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-034",
         "FM-050"
@@ -2266,6 +3287,12 @@
       "component": "Layers",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-034",
         "FM-050"
@@ -2284,6 +3311,8 @@
       "component": "Layers",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-034",
         "FM-050"
@@ -2302,9 +3331,34 @@
       "component": "Layers",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-034",
         "FM-050"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:touch:long-press-menu",
+      "testid": "map",
+      "kind": "interaction",
+      "label": "Touch long-press context menu (tokens/objectives/doors/placed)",
+      "file": "web/src/board/longPress.ts",
+      "line": 1,
+      "component": "longPress",
+      "surface": "board:both",
+      "viewport": "phone",
+      "triggers": [
+        "long-press",
+        "touch"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-130",
+        "FM-036"
       ],
       "mapped": true
     },
@@ -2320,6 +3374,12 @@
       "component": "MoreMenu",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-013"
       ],
@@ -2337,6 +3397,8 @@
       "component": "MoreMenu",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-013"
       ],
@@ -2355,6 +3417,11 @@
       "component": "MoreMenu",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-013"
       ],
@@ -2372,6 +3439,14 @@
       "component": "Palette",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-033"
       ],
@@ -2390,6 +3465,8 @@
       "component": "Palette",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-033"
       ],
@@ -2408,6 +3485,14 @@
       "component": "Palette",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-033"
       ],
@@ -2425,6 +3510,12 @@
       "component": "PhoneAllBuildsList",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-147",
         "FM-024"
@@ -2443,6 +3534,12 @@
       "component": "PhoneAllBuildsList",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-147",
         "FM-024"
@@ -2461,6 +3558,12 @@
       "component": "PhoneAllBuildsList",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-147",
         "FM-024"
@@ -2479,6 +3582,12 @@
       "component": "PhoneBuildSheet",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-147",
         "FM-024"
@@ -2497,6 +3606,10 @@
       "component": "FollowChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2514,6 +3627,11 @@
       "component": "FollowChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2531,6 +3649,11 @@
       "component": "FollowChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2548,6 +3671,11 @@
       "component": "FollowChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2565,6 +3693,12 @@
       "component": "FollowChip",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -2582,6 +3716,8 @@
       "component": "PresentingPill",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -2599,6 +3735,11 @@
       "component": "PeopleList",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2616,6 +3757,10 @@
       "component": "PeopleList",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2633,6 +3778,12 @@
       "component": "PeopleList",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -2650,6 +3801,11 @@
       "component": "PeopleList",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2667,6 +3823,8 @@
       "component": "SessionPeople",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -2684,6 +3842,8 @@
       "component": "SessionPeople",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -2701,6 +3861,8 @@
       "component": "SessionPeople",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-110"
       ],
@@ -2718,6 +3880,10 @@
       "component": "SessionPeople",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
       ],
@@ -2735,8 +3901,55 @@
       "component": "SessionPeople",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-110"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:drag:scene-tree-reorder",
+      "testid": "scene-tree",
+      "kind": "interaction",
+      "label": "SceneTree drag reorder & group nesting",
+      "file": "web/src/board/SceneTree.tsx",
+      "line": 1,
+      "component": "SceneTree",
+      "surface": "board:scene",
+      "viewport": "desktop",
+      "triggers": [
+        "drag"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-020"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:hover:scene-thumbnail",
+      "testid": "scene-card",
+      "kind": "interaction",
+      "label": "Scene row hover preview thumbnail (.mm-host.lite)",
+      "file": "web/src/board/SceneTree.tsx",
+      "line": 1,
+      "component": "SceneTree",
+      "surface": "board:scene",
+      "viewport": "desktop",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-020"
       ],
       "mapped": true
     },
@@ -2752,6 +3965,8 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2769,6 +3984,13 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2786,6 +4008,13 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2803,6 +4032,13 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2820,6 +4056,11 @@
       "component": "SceneTree",
       "surface": "board:player",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2838,6 +4079,11 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2855,6 +4101,11 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2872,6 +4123,10 @@
       "component": "SceneTree",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [
+        "click"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2889,6 +4144,12 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2906,6 +4167,12 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "transient",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-020"
       ],
@@ -2923,6 +4190,13 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-021"
       ],
@@ -2940,6 +4214,13 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2957,6 +4238,8 @@
       "component": "SceneTree",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -2974,6 +4257,11 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -2992,6 +4280,11 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3009,6 +4302,12 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3026,6 +4325,12 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3043,6 +4348,12 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3060,6 +4371,12 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3077,6 +4394,12 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3094,6 +4417,8 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3111,6 +4436,8 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3128,6 +4455,12 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3145,6 +4478,8 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3162,6 +4497,8 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3179,6 +4516,12 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
       ],
@@ -3196,8 +4539,59 @@
       "component": "ShareDialog",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-120"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:drag:hero-token",
+      "testid": "map",
+      "kind": "interaction",
+      "label": "Hero token drag on minimap",
+      "file": "web/src/board/Tokens.tsx",
+      "line": 1,
+      "component": "Tokens",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "drag",
+        "touch"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-040"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:multi:remote-live-preview",
+      "testid": "map",
+      "kind": "interaction",
+      "label": "Multi-user live remote token drag / laser / hover preview",
+      "file": "web/src/board/Tokens.tsx",
+      "line": 171,
+      "component": "Tokens",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "multi-user",
+        "drag"
+      ],
+      "interactionCategory": "multi-user-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-111",
+        "FM-035"
       ],
       "mapped": true
     },
@@ -3213,6 +4607,8 @@
       "component": "Tokens",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-040",
         "FM-043"
@@ -3231,6 +4627,8 @@
       "component": "Tokens",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-040",
         "FM-043"
@@ -3249,6 +4647,8 @@
       "component": "Tokens",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-040",
         "FM-043"
@@ -3267,6 +4667,8 @@
       "component": "Tokens",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-040",
         "FM-043"
@@ -3285,6 +4687,8 @@
       "component": "Tokens",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-040",
         "FM-043"
@@ -3303,6 +4707,8 @@
       "component": "Tokens",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-040",
         "FM-043"
@@ -3321,9 +4727,36 @@
       "component": "Tokens",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-040",
         "FM-043"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:tool-shortcuts",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Drawing tool shortcuts (Q/W/E/A/S/D/C)",
+      "file": "web/src/board/Toolbar.tsx",
+      "line": 1,
+      "component": "Toolbar",
+      "surface": "board:scene",
+      "viewport": "desktop",
+      "triggers": [
+        "key"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-032"
       ],
       "mapped": true
     },
@@ -3340,6 +4773,8 @@
       "component": "Toolbar",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3358,6 +4793,13 @@
       "component": "Toolbar",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3376,6 +4818,13 @@
       "component": "Toolbar",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3394,6 +4843,13 @@
       "component": "Toolbar",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "touch",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3413,6 +4869,11 @@
       "component": "Toolbar",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3432,6 +4893,11 @@
       "component": "Toolbar",
       "surface": "board:scene",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3450,6 +4916,13 @@
       "component": "Toolbar",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3468,6 +4941,13 @@
       "component": "Toolbar",
       "surface": "board:both",
       "viewport": "desktop",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-032",
         "FM-034"
@@ -3486,6 +4966,12 @@
       "component": "score",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3503,6 +4989,10 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -3521,6 +5011,12 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3538,6 +5034,14 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3555,6 +5059,14 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-080"
       ],
@@ -3572,6 +5084,12 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3589,6 +5107,12 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3606,6 +5130,14 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3623,6 +5155,11 @@
       "component": "TopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3640,6 +5177,8 @@
       "component": "TopBarFrame",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3658,6 +5197,14 @@
       "component": "UltDial",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "drag",
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "gesture-drag",
       "featureRows": [
         "FM-011"
       ],
@@ -3675,6 +5222,8 @@
       "component": "TeamScore",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3693,6 +5242,11 @@
       "component": "RejuvBadge",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3711,6 +5265,8 @@
       "component": "RejuvTimer",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3729,6 +5285,8 @@
       "component": "RespawnTimer",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3746,6 +5304,8 @@
       "component": "RespawnTimer",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3764,6 +5324,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-012"
       ],
@@ -3782,6 +5348,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-012"
       ],
@@ -3800,6 +5372,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-012"
       ],
@@ -3818,6 +5396,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-143"
       ],
@@ -3836,6 +5420,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-041"
       ],
@@ -3854,6 +5444,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-012"
       ],
@@ -3872,6 +5468,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-012"
       ],
@@ -3890,6 +5492,12 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -3908,8 +5516,36 @@
       "component": "buildHeroMenuItems",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:rclick:portrait-menu",
+      "testid": "portrait-menu",
+      "kind": "interaction",
+      "label": "Right-click portrait context menu",
+      "file": "web/src/board/TopBarParts.tsx",
+      "line": 749,
+      "component": "TopBarParts",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-012"
       ],
       "mapped": true
     },
@@ -3925,6 +5561,14 @@
       "component": "column",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-041"
       ],
@@ -3942,6 +5586,11 @@
       "component": "column",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -3959,6 +5608,11 @@
       "component": "HeroTopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-011"
       ],
@@ -3976,6 +5630,14 @@
       "component": "HeroTopBar",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -3994,6 +5656,8 @@
       "component": "PhonePlayerRoster",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -4011,6 +5675,8 @@
       "component": "PhonePlayerRoster",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -4028,6 +5694,8 @@
       "component": "PhonePlayerRoster",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -4045,6 +5713,12 @@
       "component": "PhonePlayerRoster",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-041"
       ],
@@ -4062,6 +5736,8 @@
       "component": "PhonePlayerRoster",
       "surface": "board:both",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -4079,6 +5755,12 @@
       "component": "PhonePlayerRoster",
       "surface": "board:scene",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-147",
         "FM-024"
@@ -4097,6 +5779,12 @@
       "component": "PhonePlayerRoster",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -4114,6 +5802,11 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4132,6 +5825,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4150,6 +5849,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4168,6 +5873,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4186,6 +5897,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4204,6 +5921,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4222,6 +5945,8 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4241,6 +5966,10 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4259,6 +5988,10 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4277,6 +6010,10 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4295,6 +6032,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-001"
       ],
@@ -4312,6 +6055,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -4330,6 +6079,8 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-004"
       ],
@@ -4347,6 +6098,11 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-001"
       ],
@@ -4364,6 +6120,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-001"
       ],
@@ -4381,6 +6143,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-001"
       ],
@@ -4398,6 +6166,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-122"
       ],
@@ -4415,6 +6189,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-122"
       ],
@@ -4432,6 +6212,8 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-122"
       ],
@@ -4449,6 +6231,8 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-002"
       ],
@@ -4466,6 +6250,8 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-002"
       ],
@@ -4483,6 +6269,12 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-002"
       ],
@@ -4500,6 +6292,8 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-002"
       ],
@@ -4517,6 +6311,8 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-002"
       ],
@@ -4534,6 +6330,14 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-002"
       ],
@@ -4551,6 +6355,14 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-002"
       ],
@@ -4568,8 +6380,36 @@
       "component": "Landing",
       "surface": "landing",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-001"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:hover:map-hover-label",
+      "testid": "hover-label",
+      "kind": "interaction",
+      "label": "Map HoverLabel (hero, objective, camp, door, teleporter)",
+      "file": "web/src/map/HoverLabel.tsx",
+      "line": 1,
+      "component": "HoverLabel",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-042",
+        "FM-051"
       ],
       "mapped": true
     },
@@ -4586,8 +6426,35 @@
       "component": "HoverLabels",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-042"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:wheel:map-zoom",
+      "testid": "map",
+      "kind": "interaction",
+      "label": "Map wheel zoom / touch pinch zoom & pan",
+      "file": "web/src/map/MapView.tsx",
+      "line": 1,
+      "component": "MapView",
+      "surface": "board:both",
+      "viewport": "both",
+      "triggers": [
+        "wheel",
+        "drag",
+        "touch"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-030"
       ],
       "mapped": true
     },
@@ -4603,6 +6470,10 @@
       "component": "ActiveEffects",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -4620,6 +6491,12 @@
       "component": "ActiveEffects",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-091"
       ],
@@ -4637,6 +6514,8 @@
       "component": "ActiveEffects",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-091"
       ],
@@ -4654,6 +6533,14 @@
       "component": "AppDownload",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-004"
       ],
@@ -4671,6 +6558,11 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4689,6 +6581,8 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4707,6 +6601,8 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4725,6 +6621,8 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4744,6 +6642,11 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4762,6 +6665,8 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4780,6 +6685,11 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4798,6 +6708,11 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4816,6 +6731,11 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4834,6 +6754,11 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4852,6 +6777,11 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4870,6 +6800,8 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4888,6 +6820,8 @@
       "component": "BuildColumn",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4906,6 +6840,10 @@
       "component": "BuildOrder",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4924,6 +6862,12 @@
       "component": "BuildOrder",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4942,6 +6886,14 @@
       "component": "BuildOrder",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -4960,6 +6912,8 @@
       "component": "TeleporterLink",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -4975,6 +6929,10 @@
       "component": "DeathRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-093"
       ],
@@ -4992,6 +6950,12 @@
       "component": "DeathRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
       ],
@@ -5009,6 +6973,12 @@
       "component": "DeathRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
       ],
@@ -5026,6 +6996,11 @@
       "component": "DeathRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
       ],
@@ -5043,6 +7018,8 @@
       "component": "DeathRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
       ],
@@ -5060,6 +7037,8 @@
       "component": "DeathRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
       ],
@@ -5077,6 +7056,8 @@
       "component": "DoorLink",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5094,6 +7075,8 @@
       "component": "DoorBadge",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5111,6 +7094,8 @@
       "component": "DoorBadge",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5128,6 +7113,8 @@
       "component": "DoormanDoors",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5145,6 +7132,8 @@
       "component": "DoormanDoors",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5162,6 +7151,8 @@
       "component": "DoormanDoors",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5179,6 +7170,8 @@
       "component": "DoormanDoors",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5196,6 +7189,8 @@
       "component": "DoormanDoors",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-057"
       ],
@@ -5213,6 +7208,8 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5230,6 +7227,12 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5247,6 +7250,14 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5264,6 +7275,12 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5281,6 +7298,10 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-063"
       ],
@@ -5298,6 +7319,12 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5315,6 +7342,8 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5332,6 +7361,12 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5349,6 +7384,12 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5366,6 +7407,12 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
       ],
@@ -5383,8 +7430,35 @@
       "component": "EventsList",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-063"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:hover:game-tooltip-item",
+      "testid": "game-tooltip",
+      "kind": "interaction",
+      "label": "Item GameTooltip hover",
+      "file": "web/src/player/GameTooltip.tsx",
+      "line": 146,
+      "component": "GameTooltip",
+      "surface": "board:player",
+      "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-091"
       ],
       "mapped": true
     },
@@ -5400,6 +7474,11 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5417,6 +7496,11 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5434,6 +7518,11 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5451,6 +7540,11 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5468,6 +7562,11 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5485,6 +7584,11 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5502,6 +7606,11 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5519,6 +7628,53 @@
       "component": "ItemTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
+      "featureRows": [
+        "FM-091"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:hover:game-tooltip-nested",
+      "testid": "game-tooltip-float",
+      "kind": "interaction",
+      "label": "Nested / component GameTooltip hover",
+      "file": "web/src/player/GameTooltip.tsx",
+      "line": 210,
+      "component": "GameTooltip",
+      "surface": "board:player",
+      "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-091"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:hover:game-tooltip-ability",
+      "testid": "game-tooltip",
+      "kind": "interaction",
+      "label": "Ability GameTooltip hover (with T1-T3 upgrades)",
+      "file": "web/src/player/GameTooltip.tsx",
+      "line": 231,
+      "component": "GameTooltip",
+      "surface": "board:player",
+      "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
       "featureRows": [
         "FM-091"
       ],
@@ -5536,6 +7692,11 @@
       "component": "AbilityTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5553,6 +7714,11 @@
       "component": "AbilityTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5570,6 +7736,11 @@
       "component": "AbilityTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5587,6 +7758,11 @@
       "component": "AbilityTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5604,6 +7780,11 @@
       "component": "AbilityTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5621,6 +7802,11 @@
       "component": "AbilityTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5638,8 +7824,35 @@
       "component": "TagTip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:touch:game-tooltip-pinned",
+      "testid": "game-tooltip-float",
+      "kind": "interaction",
+      "label": "Pinned GameTooltip (click / phone tap)",
+      "file": "web/src/player/GameTooltip.tsx",
+      "line": 456,
+      "component": "GameTooltip",
+      "surface": "board:player",
+      "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-091",
+        "FM-147"
       ],
       "mapped": true
     },
@@ -5656,6 +7869,11 @@
       "component": "TipFloat",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "touch"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-091"
       ],
@@ -5673,6 +7891,8 @@
       "component": "HeroCard",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -5691,6 +7911,12 @@
       "component": "HeroCard",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-143"
       ],
@@ -5708,6 +7934,12 @@
       "component": "HeroCard",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -5726,6 +7958,10 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-081"
       ],
@@ -5743,6 +7979,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5760,6 +8002,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-053"
       ],
@@ -5777,6 +8025,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5794,6 +8048,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-023",
         "FM-066"
@@ -5812,6 +8072,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5829,6 +8095,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5846,6 +8118,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5863,6 +8141,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5880,6 +8164,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5897,6 +8187,14 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-080"
       ],
@@ -5914,6 +8212,12 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5931,6 +8235,14 @@
       "component": "MapControls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-081"
       ],
@@ -5949,7 +8261,75 @@
       "component": "VisionMark",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
+        "FM-080"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:drag:floating-panel",
+      "testid": "hero-card",
+      "kind": "interaction",
+      "label": "Floating HeroCard panel drag & z-order front-bring",
+      "file": "web/src/player/panelPlace.ts",
+      "line": 1,
+      "component": "panelPlace",
+      "surface": "board:player",
+      "viewport": "desktop",
+      "triggers": [
+        "drag"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-094"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:player-transport",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Player transport shortcuts (Space, ArrowLeft/Right, Shift+Arrow)",
+      "file": "web/src/player/Player.tsx",
+      "line": 1,
+      "component": "Player",
+      "surface": "board:player",
+      "viewport": "desktop",
+      "triggers": [
+        "key"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-062"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:vision-123",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Vision team shortcuts (1 / 2 / 3)",
+      "file": "web/src/player/Player.tsx",
+      "line": 1,
+      "component": "Player",
+      "surface": "board:player",
+      "viewport": "desktop",
+      "triggers": [
+        "key"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-062",
         "FM-080"
       ],
       "mapped": true
@@ -5966,6 +8346,12 @@
       "component": "UploadButton",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -5984,6 +8370,12 @@
       "component": "UploadButton",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -6002,6 +8394,12 @@
       "component": "ParseBrowserButton",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-145"
       ],
@@ -6020,6 +8418,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6037,6 +8437,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6054,6 +8456,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6071,6 +8479,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -6088,6 +8502,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-060"
       ],
@@ -6105,6 +8523,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6122,6 +8546,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -6139,6 +8571,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -6157,6 +8595,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -6175,6 +8619,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-060"
       ],
@@ -6192,6 +8640,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6209,6 +8659,11 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6226,6 +8681,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6243,6 +8706,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -6261,6 +8730,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-145"
       ],
@@ -6278,8 +8753,32 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
+    },
+    {
+      "id": "nc:transient:loading-upload",
+      "testid": "upload-progress",
+      "kind": "interaction",
+      "label": "Loading & replay upload / WASM parse progress state",
+      "file": "web/src/player/Player.tsx",
+      "line": 565,
+      "component": "Player",
+      "surface": "board:player",
+      "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-071",
+        "FM-145"
+      ],
+      "mapped": true
     },
     {
       "id": "testid:upload-progress",
@@ -6293,6 +8792,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-060"
       ],
@@ -6310,6 +8813,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6327,6 +8832,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6344,6 +8851,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6361,6 +8870,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6378,6 +8893,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-060"
       ],
@@ -6395,6 +8914,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6412,6 +8933,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6429,8 +8952,36 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:transient:error-and-empty",
+      "testid": "match-notice",
+      "kind": "interaction",
+      "label": "Error, rejection & empty states (match-notice, dead-link, phone-notes-empty)",
+      "file": "web/src/player/Player.tsx",
+      "line": 605,
+      "component": "Player",
+      "surface": "global",
+      "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-071",
+        "FM-003"
       ],
       "mapped": true
     },
@@ -6447,6 +8998,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-060"
       ],
@@ -6464,6 +9019,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-060"
       ],
@@ -6481,6 +9040,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-060"
       ],
@@ -6498,6 +9061,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6516,6 +9085,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "desktop-app",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-060"
       ],
@@ -6533,6 +9106,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6550,6 +9125,13 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6568,6 +9150,10 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [],
       "mapped": false
     },
@@ -6583,6 +9169,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [],
       "mapped": false
     },
@@ -6598,6 +9186,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-061"
       ],
@@ -6615,6 +9211,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6632,6 +9236,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6649,6 +9261,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6666,6 +9286,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-061"
       ],
@@ -6683,6 +9311,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6700,6 +9330,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-061"
       ],
@@ -6717,6 +9349,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6734,6 +9372,11 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-061"
       ],
@@ -6751,6 +9394,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-020"
       ],
@@ -6768,6 +9419,13 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key",
+        "drag"
+      ],
+      "interactionCategory": "gesture-drag",
       "featureRows": [
         "FM-061"
       ],
@@ -6785,6 +9443,8 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-061"
       ],
@@ -6802,6 +9462,14 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-144"
       ],
@@ -6819,6 +9487,12 @@
       "component": "Player",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-065",
         "FM-144"
@@ -6837,6 +9511,13 @@
       "component": "TierChip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -6855,6 +9536,8 @@
       "component": "TierChip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6872,6 +9555,8 @@
       "component": "TierChip",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6889,6 +9574,8 @@
       "component": "Highlight",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6906,6 +9593,8 @@
       "component": "EventPings",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-064"
       ],
@@ -6923,6 +9612,8 @@
       "component": "EventPings",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-064"
       ],
@@ -6940,6 +9631,12 @@
       "component": "PlayerSwitch",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-010"
       ],
@@ -6957,6 +9654,8 @@
       "component": "PlayerSide",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6974,6 +9673,8 @@
       "component": "PlayerSide",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-060"
       ],
@@ -6991,6 +9692,8 @@
       "component": "TrooperDots",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-053"
       ],
@@ -7008,6 +9711,8 @@
       "component": "TrooperDots",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-053"
       ],
@@ -7025,6 +9730,10 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -7043,6 +9752,8 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7060,6 +9771,10 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-090",
         "FM-024"
@@ -7078,6 +9793,12 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7096,6 +9817,11 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-080"
       ],
@@ -7113,6 +9839,14 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-080"
       ],
@@ -7130,6 +9864,8 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7147,6 +9883,8 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7164,6 +9902,8 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7181,6 +9921,8 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7198,6 +9940,8 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7215,6 +9959,12 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7232,6 +9982,8 @@
       "component": "PlayerTopBar",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-011"
       ],
@@ -7249,6 +10001,10 @@
       "component": "ReplayHelp",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7267,6 +10023,12 @@
       "component": "ReplayHelp",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7285,6 +10047,8 @@
       "component": "ReplayHelp",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7303,6 +10067,8 @@
       "component": "ReplayHelp",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7321,6 +10087,8 @@
       "component": "ReplayHelp",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7339,6 +10107,8 @@
       "component": "ReplayHelp",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7357,6 +10127,8 @@
       "component": "DropOverlay",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7375,6 +10147,10 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7393,6 +10169,10 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7410,6 +10190,11 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7427,6 +10212,8 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7444,6 +10231,8 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7461,6 +10250,10 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-072"
       ],
@@ -7478,6 +10271,8 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7495,6 +10290,11 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7512,6 +10312,11 @@
       "component": "ReplayPicker",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7529,6 +10334,11 @@
       "component": "Card",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7546,6 +10356,8 @@
       "component": "Card",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7563,6 +10375,8 @@
       "component": "Card",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7580,6 +10394,11 @@
       "component": "Card",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7597,6 +10416,11 @@
       "component": "Card",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7614,6 +10438,8 @@
       "component": "Card",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7631,6 +10457,8 @@
       "component": "TeamRow",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7648,6 +10476,11 @@
       "component": "TeamRow",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7665,6 +10498,11 @@
       "component": "TeamRow",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7682,6 +10520,11 @@
       "component": "TeamRow",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7699,6 +10542,8 @@
       "component": "TeamRow",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7716,6 +10561,8 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7735,6 +10582,11 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7753,6 +10605,8 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7771,6 +10625,12 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7789,6 +10649,12 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7807,6 +10673,12 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7825,6 +10697,12 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7843,6 +10721,12 @@
       "component": "Dialog",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-070",
         "FM-071"
@@ -7861,6 +10745,11 @@
       "component": "FolderFound",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7878,6 +10767,8 @@
       "component": "note",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7895,6 +10786,13 @@
       "component": "FolderLink",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7912,6 +10810,11 @@
       "component": "FolderLink",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7929,6 +10832,11 @@
       "component": "FolderLink",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7946,6 +10854,13 @@
       "component": "FolderLink",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7963,6 +10878,11 @@
       "component": "FolderRecent",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-072"
       ],
@@ -7980,8 +10900,32 @@
       "component": "RiftRings",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-056"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:drag:timeline-scrub",
+      "testid": "match-time",
+      "kind": "interaction",
+      "label": "Timeline scrubber drag",
+      "file": "web/src/player/scrubDrag.ts",
+      "line": 1,
+      "component": "scrubDrag",
+      "surface": "board:player",
+      "viewport": "both",
+      "triggers": [
+        "drag",
+        "touch"
+      ],
+      "interactionCategory": "gesture-drag",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-061"
       ],
       "mapped": true
     },
@@ -7997,6 +10941,10 @@
       "component": "SkullRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [
         "FM-093"
       ],
@@ -8014,6 +10962,14 @@
       "component": "SkullRecap",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
       ],
@@ -8031,6 +10987,8 @@
       "component": "DeathSkulls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
       ],
@@ -8049,8 +11007,35 @@
       "component": "DeathSkulls",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-093"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:hover:stat-panel",
+      "testid": "stat-weapon-damage",
+      "kind": "interaction",
+      "label": "Calculated StatPanel hover card",
+      "file": "web/src/player/StatPanel.tsx",
+      "line": 1,
+      "component": "StatPanel",
+      "surface": "board:player",
+      "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-092"
       ],
       "mapped": true
     },
@@ -8066,6 +11051,8 @@
       "component": "StatPanel",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-092"
       ],
@@ -8083,6 +11070,8 @@
       "component": "StatPanel",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-092"
       ],
@@ -8100,6 +11089,8 @@
       "component": "StatPanel",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-092"
       ],
@@ -8117,6 +11108,8 @@
       "component": "StatPanel",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-092"
       ],
@@ -8134,6 +11127,8 @@
       "component": "StatPanel",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-092"
       ],
@@ -8151,6 +11146,8 @@
       "component": "UrnMark",
       "surface": "board:player",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-055"
       ],
@@ -8168,6 +11165,14 @@
       "component": "AddGameOnBoard",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8185,6 +11190,8 @@
       "component": "AddGameOnBoard",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8202,6 +11209,11 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-100"
       ],
@@ -8220,6 +11232,11 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8237,6 +11254,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8254,6 +11277,11 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8271,6 +11299,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8288,6 +11322,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8305,6 +11345,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8322,6 +11368,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8339,6 +11391,8 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8356,6 +11410,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8373,6 +11433,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8390,6 +11456,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8407,6 +11479,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8424,6 +11502,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8441,6 +11525,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8458,6 +11548,8 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8475,6 +11567,8 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8492,6 +11586,12 @@
       "component": "AddMenu",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8509,6 +11609,11 @@
       "tag": "route",
       "testid": null,
       "interactive": true,
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8527,6 +11632,11 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-112",
         "FM-102"
@@ -8546,8 +11656,33 @@
       "component": "remove",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-148"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:rclick:session-tab-menu",
+      "testid": "tab-menu",
+      "kind": "interaction",
+      "label": "Right-click Session tab menu",
+      "file": "web/src/session/SessionView.tsx",
+      "line": 524,
+      "component": "SessionView",
+      "surface": "session",
+      "viewport": "desktop",
+      "triggers": [
+        "rclick"
+      ],
+      "interactionCategory": "context-menu",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-100"
       ],
       "mapped": true
     },
@@ -8564,6 +11699,12 @@
       "component": "menuItems",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8582,6 +11723,12 @@
       "component": "menuItems",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8600,6 +11747,12 @@
       "component": "menuItems",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8618,6 +11771,11 @@
       "component": "menuItems",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-100"
       ],
@@ -8636,6 +11794,12 @@
       "component": "menuItems",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8653,6 +11817,12 @@
       "component": "title",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8670,6 +11840,8 @@
       "component": "title",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8687,6 +11859,12 @@
       "component": "share",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8704,6 +11882,8 @@
       "component": "sub",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8721,6 +11901,8 @@
       "component": "sub",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8738,6 +11920,8 @@
       "component": "sub",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8755,6 +11939,8 @@
       "component": "dots",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8772,6 +11958,12 @@
       "component": "nameEdit",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8790,6 +11982,12 @@
       "component": "allGamesItems",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8807,6 +12005,8 @@
       "component": "strip",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8825,6 +12025,14 @@
       "component": "strip",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8843,6 +12051,11 @@
       "component": "strip",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8860,6 +12073,14 @@
       "component": "strip",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8877,6 +12098,12 @@
       "component": "strip",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8894,6 +12121,12 @@
       "component": "strip",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -8911,6 +12144,12 @@
       "component": "gamesButton",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100",
         "FM-131"
@@ -8930,6 +12169,11 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100",
         "FM-131"
@@ -8948,6 +12192,12 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100",
         "FM-131"
@@ -8966,6 +12216,8 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100",
         "FM-131"
@@ -8985,6 +12237,14 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100",
         "FM-131"
@@ -9004,6 +12264,11 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -9021,6 +12286,11 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-100",
         "FM-131"
@@ -9039,6 +12309,8 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-146",
         "FM-102"
@@ -9057,6 +12329,8 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-146",
         "FM-102"
@@ -9075,6 +12349,8 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-146",
         "FM-102"
@@ -9093,6 +12369,10 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-146",
         "FM-102"
@@ -9111,6 +12391,11 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-146",
         "FM-102"
@@ -9129,6 +12414,12 @@
       "component": "gamesSheet",
       "surface": "session",
       "viewport": "phone",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100",
         "FM-131"
@@ -9147,6 +12438,8 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -9164,6 +12457,10 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-100"
       ],
@@ -9181,6 +12478,8 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-100"
       ],
@@ -9199,6 +12498,11 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "multi-user"
+      ],
+      "interactionCategory": "multi-user-state",
       "featureRows": [
         "FM-112",
         "FM-102"
@@ -9218,6 +12522,10 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-141"
       ],
@@ -9235,6 +12543,12 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
       ],
@@ -9252,6 +12566,11 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "rclick",
+        "long-press"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-100"
       ],
@@ -9269,6 +12588,11 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "context-menu",
       "featureRows": [
         "FM-100"
       ],
@@ -9286,10 +12610,53 @@
       "component": "SessionView",
       "surface": "session",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-148"
       ],
       "mapped": true
+    },
+    {
+      "id": "nc:focus:chrome-tip-keyboard",
+      "testid": "chrome-tip",
+      "kind": "interaction",
+      "label": "ChromeTip keyboard focus (`data-tip`)",
+      "file": "web/src/ui/ChromeTip.tsx",
+      "line": 491,
+      "component": "ChromeTip",
+      "surface": "global",
+      "viewport": "both",
+      "triggers": [
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [],
+      "mapped": false
+    },
+    {
+      "id": "nc:hover:chrome-tip-pointer",
+      "testid": "chrome-tip",
+      "kind": "interaction",
+      "label": "ChromeTip pointer hover (`data-tip`)",
+      "file": "web/src/ui/ChromeTip.tsx",
+      "line": 491,
+      "component": "ChromeTip",
+      "surface": "global",
+      "viewport": "both",
+      "triggers": [
+        "hover"
+      ],
+      "interactionCategory": "hover-ui",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [],
+      "mapped": false
     },
     {
       "id": "testid:chrome-tip",
@@ -9304,6 +12671,11 @@
       "component": "ChromeTip",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "hover-ui",
       "featureRows": [],
       "mapped": false
     },
@@ -9319,6 +12691,10 @@
       "component": "DeadLink",
       "surface": "dead-link",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-003"
       ],
@@ -9336,6 +12712,12 @@
       "component": "DeadLink",
       "surface": "dead-link",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9353,6 +12735,11 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9371,6 +12758,11 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9388,6 +12780,10 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-014"
       ],
@@ -9405,6 +12801,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9423,6 +12825,10 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-014"
       ],
@@ -9440,6 +12846,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9457,6 +12869,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9474,6 +12892,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9491,6 +12915,8 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9508,6 +12934,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9525,6 +12957,8 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9542,6 +12976,8 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9559,6 +12995,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9576,6 +13018,8 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9594,6 +13038,10 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-014"
       ],
@@ -9611,6 +13059,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9628,6 +13082,12 @@
       "component": "FeedbackDialog",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
       ],
@@ -9645,8 +13105,37 @@
       "component": "FeedbackButton",
       "surface": "global",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-014"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:key:escape-layering",
+      "testid": null,
+      "kind": "interaction",
+      "label": "Escape layered dismiss (tooltip -> menu/sheet -> dialog -> track chip)",
+      "file": "web/src/ui/modal.ts",
+      "line": 1,
+      "component": "modal",
+      "surface": "global",
+      "viewport": "both",
+      "triggers": [
+        "key"
+      ],
+      "interactionCategory": "keyboard-focus",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-015"
       ],
       "mapped": true
     },
@@ -9662,6 +13151,11 @@
       "component": "OpenInApp",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9679,6 +13173,11 @@
       "component": "OpenInApp",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-004"
       ],
@@ -9696,6 +13195,10 @@
       "component": "OpenLinkForm",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9713,6 +13216,12 @@
       "component": "OpenLinkForm",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "focus",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9730,6 +13239,11 @@
       "component": "OpenLinkForm",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9747,6 +13261,8 @@
       "component": "OpenLinkForm",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9764,6 +13280,10 @@
       "component": "OpenLinkDialog",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9782,6 +13302,10 @@
       "component": "OpenLinkDialog",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-003"
       ],
@@ -9799,6 +13323,11 @@
       "component": "UpdateLink",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
       ],
@@ -9817,6 +13346,10 @@
       "component": "UpdateBanner",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "transient"
+      ],
+      "interactionCategory": "transient-state",
       "featureRows": [
         "FM-141"
       ],
@@ -9834,6 +13367,11 @@
       "component": "UpdateBanner",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
       ],
@@ -9851,6 +13389,11 @@
       "component": "UpdateBanner",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
       ],
@@ -9868,6 +13411,11 @@
       "component": "UpdateBanner",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
       ],
@@ -9885,8 +13433,35 @@
       "component": "UpdateBanner",
       "surface": "desktop-app",
       "viewport": "desktop-app",
+      "triggers": [
+        "click",
+        "key"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-141"
+      ],
+      "mapped": true
+    },
+    {
+      "id": "nc:transient:undo-toast",
+      "testid": "toast",
+      "kind": "interaction",
+      "label": "Undo toast (Landing remove / Board clear-ink / Session tab-remove)",
+      "file": "web/src/ui/Toast.tsx",
+      "line": 1,
+      "component": "Toast",
+      "surface": "global",
+      "viewport": "both",
+      "triggers": [
+        "transient",
+        "click"
+      ],
+      "interactionCategory": "transient-state",
+      "tag": "interaction",
+      "interactive": true,
+      "featureRows": [
+        "FM-148"
       ],
       "mapped": true
     },
@@ -9902,6 +13477,14 @@
       "component": "Wordmark",
       "surface": "board:both",
       "viewport": "both",
+      "triggers": [
+        "click",
+        "touch",
+        "key",
+        "hover",
+        "focus"
+      ],
+      "interactionCategory": "standard",
       "featureRows": [
         "FM-001",
         "FM-010"

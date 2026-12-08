@@ -70,6 +70,23 @@ export function viewportBucket(vp, touch) {
   return w < 1200 ? "narrow-desktop" : "desktop";
 }
 
+export function canonicalInteractionType(cmd, touch, key) {
+  if (cmd === "tap") return "touch";
+  if (cmd === "long-press") return "long-press";
+  if (cmd === "focus") return "focus";
+  if (cmd === "hover" || cmd === "move") return "hover";
+  if (cmd === "rclick" || cmd === "rclick-at") return "rclick";
+  if (cmd === "dblclick" || cmd === "dblclick-at") return touch ? "touch" : "dblclick";
+  if (cmd === "click" || cmd === "click-at" || cmd === "download") return touch ? "touch" : "click";
+  if (cmd === "drag" || cmd === "scrub") return "drag";
+  if (cmd === "wheel") return "wheel";
+  if (cmd === "resize") return "resize";
+  if (cmd === "press" || cmd === "type" || cmd === "fill") {
+    return cmd === "press" && key === "Tab" ? "focus" : "key";
+  }
+  return cmd || "other";
+}
+
 // In-page probe: captures sanitized route/mode/shell, visible data-testids, overlays,
 // and optionally the element targeted by a selector or (x, y) point.
 // Privacy: never captures board/session IDs, URL hashes, player names, or input values.
@@ -161,6 +178,114 @@ export function probePageInBrowser(opts) {
     target = describeEl(document.activeElement);
   }
 
+  // Transient, tooltip, multi-user & game entity observations (sanitized: zero player names/IDs)
+  const gameTips = [...document.querySelectorAll('[data-testid="game-tooltip"]')].filter(vis);
+  const itemsHovered = [];
+  const abilitiesHovered = [];
+  let nestedTooltip = gameTips.length > 1;
+  let pinnedTooltip = false;
+  for (const gt of gameTips) {
+    const tipId = Number(gt.getAttribute("data-tip-id"));
+    const kind = gt.getAttribute("data-kind") || "";
+    if (gt.closest(".gt-pinned, .gt-phone-scene")) pinnedTooltip = true;
+    if (gt.querySelectorAll(".gt-component[data-item-id]").length > 0 && gameTips.length > 1) {
+      nestedTooltip = true;
+    }
+    if (!Number.isFinite(tipId)) continue;
+    if (kind === "item") {
+      itemsHovered.push(tipId);
+    } else if (kind === "ability") {
+      const tiers = [...gt.querySelectorAll('[data-testid="game-tooltip-tier"]')];
+      const bought = tiers.filter((t) => t.classList.contains("bought")).length;
+      abilitiesHovered.push({ id: tipId, tiersShown: tiers.length, tiersBought: bought });
+    }
+  }
+
+  const heroesOpened = new Set();
+  for (const hb of document.querySelectorAll('[data-testid="hero-build"]:not([hidden])')) {
+    if (!vis(hb)) continue;
+    const al = hb.getAttribute("aria-label") || "";
+    const m = /^(.+?)\s+build$/i.exec(al.trim());
+    if (m && m[1] !== "Hero") heroesOpened.add(m[1]);
+  }
+  const phoneSheetHead = document.querySelector(".phone-build-sheet .phone-build-hero-name, .phone-build-sheet h2");
+  if (phoneSheetHead && vis(phoneSheetHead)) {
+    const txt = (phoneSheetHead.textContent || "").trim();
+    if (txt && txt !== "All builds") heroesOpened.add(txt);
+  }
+
+  const itemsRendered = new Set();
+  for (const el of document.querySelectorAll("[data-item-id]")) {
+    if (!vis(el)) continue;
+    const id = Number(el.getAttribute("data-item-id"));
+    if (Number.isFinite(id)) itemsRendered.add(id);
+  }
+
+  const abilitiesRendered = new Set();
+  for (const el of document.querySelectorAll("[data-ability-id]")) {
+    if (!vis(el)) continue;
+    const id = Number(el.getAttribute("data-ability-id"));
+    if (Number.isFinite(id)) abilitiesRendered.add(id);
+  }
+
+  const buildOrderKinds = new Set();
+  for (const el of document.querySelectorAll('[data-testid="build-order-row"]')) {
+    const k = el.getAttribute("data-kind");
+    if (k && vis(el)) buildOrderKinds.add(k);
+  }
+
+  const mapObjectsSeen = new Set();
+  const mapEl = document.querySelector('[data-testid="map"]');
+  if (mapEl) {
+    for (const el of mapEl.querySelectorAll("[data-kind], [data-key]")) {
+      if (!vis(el)) continue;
+      const k = el.getAttribute("data-kind");
+      if (k) mapObjectsSeen.add(k);
+      const dk = el.getAttribute("data-key");
+      if (dk && dk.includes(":")) mapObjectsSeen.add(dk.split(":")[0]);
+    }
+    if (mapEl.querySelector('[data-testid="door"], .door-badge')) mapObjectsSeen.add("doorman_doorway_linked");
+    if (mapEl.querySelector('[data-testid="urn"]')) mapObjectsSeen.add("urn");
+    if (mapEl.querySelector('[data-testid="rift"]')) mapObjectsSeen.add("rift");
+  }
+
+  const effectsRendered = [...document.querySelectorAll('[data-testid="active-effect"]')].some(vis);
+
+  const transient = [];
+  if (seenTestIds.has("chrome-tip")) transient.push("chrome-tip");
+  if (seenTestIds.has("hover-label")) transient.push("hover-label");
+  if (gameTips.length > 0) transient.push("game-tooltip");
+  if (nestedTooltip) transient.push("game-tooltip-nested");
+  if (pinnedTooltip) transient.push("game-tooltip-pinned");
+  if (document.querySelector(".mm-host.lite")) {
+    const liteVis = [...document.querySelectorAll(".mm-host.lite")].some(vis);
+    if (liteVis) transient.push("scene-hover-thumbnail");
+  }
+  for (const tEl of document.querySelectorAll('[data-testid="toast"], [data-testid="session-toast"]')) {
+    if (!vis(tEl)) continue;
+    transient.push("toast");
+    const txt = (tEl.textContent || "").toLowerCase();
+    if (txt.includes("undo")) transient.push("undo-toast");
+    if (txt.includes("changed elsewhere")) transient.push("edit-conflict-toast");
+  }
+  const saveEl = document.querySelector('[data-testid="save-status"]');
+  if (saveEl) {
+    const st = saveEl.getAttribute("data-state");
+    if (st && st !== "saved") transient.push(`save-status:${st}`);
+  }
+  for (const k of ["dead-link", "no-access", "match-notice", "phone-notes-empty", "session-empty", "upload-progress", "replay-prompt", "dismiss-rejection"]) {
+    if (seenTestIds.has(k)) transient.push(k);
+  }
+
+  const multiUser = [];
+  if (seenTestIds.has("follow-chip")) multiUser.push("follow-chip");
+  if (seenTestIds.has("follow-presenter")) multiUser.push("presenter-present");
+  if (seenTestIds.has("stop-following")) multiUser.push("following-active");
+  if (seenTestIds.has("no-access") || seenTestIds.has("games-person-no-access")) multiUser.push("grant-revoked");
+  if (transient.includes("edit-conflict-toast")) multiUser.push("edit-conflict");
+  const peopleRows = document.querySelectorAll('[data-testid="people"] li, [data-testid="games-person"]');
+  if (peopleRows.length > 1) multiUser.push("multi-peer-present");
+
   return {
     route,
     phoneShell: document.documentElement.classList.contains("phone-shell"),
@@ -168,25 +293,54 @@ export function probePageInBrowser(opts) {
     seenTestIds: [...seenTestIds],
     overlays: [...overlays],
     target,
+    transient,
+    multiUser,
+    entities: {
+      heroesOpened: [...heroesOpened],
+      itemsRendered: [...itemsRendered],
+      itemsHovered,
+      abilitiesRendered: [...abilitiesRendered],
+      abilitiesHovered,
+      buildOrderKinds: [...buildOrderKinds],
+      effectsRendered,
+      mapObjectsSeen: [...mapObjectsSeen],
+    },
   };
 }
 
 export class WalkTrace {
-  constructor({ id, traceDir, webDir, sourcemapDir, commit }) {
+  constructor({ id, traceDir, webDir, sourcemapDir, commit, pack }) {
     this.id = id;
     this.traceDir = traceDir;
     this.webDir = webDir || null;
     this.sourcemapDir = sourcemapDir || null;
     this.commit = commit || null;
+    this.pack = pack || null;
     this.startedAt = new Date().toISOString();
     this.commands = {};
+    this.interactionTypeCounts = {};
     this.viewports = new Set();
     this.viewportBuckets = new Set();
     this.routes = new Set();
     this.states = new Map(); // "route|bucket" -> { seen, interacted }
     this.seen = new Map(); // key -> { count, routes: Set, viewports: Set }
-    this.interacted = new Map(); // key -> { count, actions: Set, routes: Set, viewports: Set }
+    this.interacted = new Map(); // key -> { count, actions: Set, types: Set, typeViewports: Map<type, Set<vp>>, routes: Set, viewports: Set }
     this.overlaysSeen = new Map(); // key -> { count, routes: Set, viewports: Set }
+    this.keysUsed = new Map(); // key -> { count, routes: Set, viewports: Set }
+    this.resizes = { transitions: new Set(), orientations: new Set() };
+    this.transientStates = new Map(); // name -> { count, viewports: Set, routes: Set }
+    this.multiUserStates = new Map(); // name -> { count, viewports: Set, routes: Set }
+    this.entities = {
+      heroesOpened: new Map(),
+      itemsRendered: new Map(),
+      itemsHovered: new Map(),
+      abilitiesRendered: new Map(),
+      abilitiesHovered: new Map(),
+      abilityTiersInspected: new Map(), // id -> { tiersShown, tiersBought, viewports: Set }
+      buildOrderKinds: new Map(),
+      effectsRendered: new Set(), // viewport buckets
+      mapObjectsSeen: new Map(),
+    };
     this.coverage = new CoverageAggregator({ webDir, sourcemapDir });
     mkdirSync(this.traceDir, { recursive: true });
   }
@@ -195,13 +349,38 @@ export class WalkTrace {
     this.commands[cmd] = (this.commands[cmd] || 0) + 1;
   }
 
-  recordProbe(probe, { action, touch, fallbackKey } = {}) {
+  recordResize(fromVp, toVp, touch) {
+    if (!toVp) return;
+    const fromB = fromVp ? viewportBucket(fromVp, Boolean(touch)) : null;
+    const toB = viewportBucket(toVp, Boolean(touch));
+    if (fromVp) {
+      this.resizes.transitions.add(`${fromVp.width}x${fromVp.height}->${toVp.width}x${toVp.height}`);
+      if (fromB !== toB) this.resizes.transitions.add(`${fromB}->${toB}`);
+      const fromOri = fromVp.width >= fromVp.height ? "landscape" : "portrait";
+      const toOri = toVp.width >= toVp.height ? "landscape" : "portrait";
+      if (fromOri !== toOri) {
+        this.resizes.orientations.add(`${toB}:${fromOri}->${toOri}`);
+      }
+    }
+    this.resizes.orientations.add(`${toB}:${toVp.width >= toVp.height ? "landscape" : "portrait"}`);
+    this.interactionTypeCounts.resize = (this.interactionTypeCounts.resize || 0) + 1;
+  }
+
+  _bumpEntity(map, key, bucket) {
+    const k = String(key);
+    const set = map.get(k) || new Set();
+    set.add(bucket);
+    map.set(k, set);
+  }
+
+  recordProbe(probe, { action, touch, fallbackKey, key } = {}) {
     if (!probe) return;
     const bucket = viewportBucket(probe.viewport, Boolean(touch));
     const vpLabel = `${probe.viewport.width}x${probe.viewport.height}${touch ? " touch" : ""}`;
     this.viewports.add(vpLabel);
     this.viewportBuckets.add(bucket);
     this.routes.add(probe.route);
+    this.resizes.orientations.add(`${bucket}:${probe.viewport.width >= probe.viewport.height ? "landscape" : "portrait"}`);
 
     const stateKey = `${probe.route}|${bucket}`;
     const st = this.states.get(stateKey) || { seen: 0, interacted: 0 };
@@ -225,20 +404,137 @@ export class WalkTrace {
       this.overlaysSeen.set(ov, rec);
     }
 
-    const hitKey = sanitizeKey(probe.target?.key || fallbackKey || null);
-    if (action && hitKey) {
-      st.interacted++;
-      const rec = this.interacted.get(hitKey) || {
-        count: 0,
-        actions: new Set(),
-        routes: new Set(),
-        viewports: new Set(),
-      };
+    for (const tr of probe.transient || []) {
+      const rec = this.transientStates.get(tr) || { count: 0, viewports: new Set(), routes: new Set() };
       rec.count++;
-      rec.actions.add(action);
-      rec.routes.add(probe.route);
       rec.viewports.add(bucket);
-      this.interacted.set(hitKey, rec);
+      rec.routes.add(probe.route);
+      this.transientStates.set(tr, rec);
+    }
+
+    for (const mu of probe.multiUser || []) {
+      const rec = this.multiUserStates.get(mu) || { count: 0, viewports: new Set(), routes: new Set() };
+      rec.count++;
+      rec.viewports.add(bucket);
+      rec.routes.add(probe.route);
+      this.multiUserStates.set(mu, rec);
+    }
+
+    if (probe.entities) {
+      const ent = probe.entities;
+      for (const h of ent.heroesOpened || []) this._bumpEntity(this.entities.heroesOpened, h, bucket);
+      for (const i of ent.itemsRendered || []) this._bumpEntity(this.entities.itemsRendered, i, bucket);
+      for (const i of ent.itemsHovered || []) this._bumpEntity(this.entities.itemsHovered, i, bucket);
+      for (const a of ent.abilitiesRendered || []) this._bumpEntity(this.entities.abilitiesRendered, a, bucket);
+      for (const a of ent.abilitiesHovered || []) {
+        this._bumpEntity(this.entities.abilitiesHovered, a.id, bucket);
+        const cur = this.entities.abilityTiersInspected.get(String(a.id)) || {
+          tiersShown: 0,
+          tiersBought: 0,
+          viewports: new Set(),
+        };
+        cur.tiersShown = Math.max(cur.tiersShown, a.tiersShown || 0);
+        cur.tiersBought = Math.max(cur.tiersBought, a.tiersBought || 0);
+        cur.viewports.add(bucket);
+        this.entities.abilityTiersInspected.set(String(a.id), cur);
+      }
+      for (const bk of ent.buildOrderKinds || []) this._bumpEntity(this.entities.buildOrderKinds, bk, bucket);
+      if (ent.effectsRendered) this.entities.effectsRendered.add(bucket);
+      for (const mo of ent.mapObjectsSeen || []) this._bumpEntity(this.entities.mapObjectsSeen, mo, bucket);
+    }
+
+    if (action) {
+      const itype = canonicalInteractionType(action, Boolean(touch), key);
+      this.interactionTypeCounts[itype] = (this.interactionTypeCounts[itype] || 0) + 1;
+
+      if (action === "press" && key) {
+        const kr = this.keysUsed.get(key) || { count: 0, routes: new Set(), viewports: new Set() };
+        kr.count++;
+        kr.routes.add(probe.route);
+        kr.viewports.add(bucket);
+        this.keysUsed.set(key, kr);
+      }
+
+      const hitKey = sanitizeKey(probe.target?.key || fallbackKey || null);
+      if (hitKey) {
+        st.interacted++;
+        const rec = this.interacted.get(hitKey) || {
+          count: 0,
+          actions: new Set(),
+          types: new Set(),
+          typeViewports: new Map(),
+          routes: new Set(),
+          viewports: new Set(),
+        };
+        rec.count++;
+        rec.actions.add(action);
+        rec.types.add(itype);
+        const tv = rec.typeViewports.get(itype) || new Set();
+        tv.add(bucket);
+        rec.typeViewports.set(itype, tv);
+        rec.routes.add(probe.route);
+        rec.viewports.add(bucket);
+        this.interacted.set(hitKey, rec);
+      }
+
+      // Also attribute observed tooltip/hover-label activations to the interaction type & viewport
+      if (probe.transient?.includes("chrome-tip")) {
+        const ctRec = this.interacted.get("testid:chrome-tip") || {
+          count: 0,
+          actions: new Set(),
+          types: new Set(),
+          typeViewports: new Map(),
+          routes: new Set(),
+          viewports: new Set(),
+        };
+        ctRec.count++;
+        ctRec.actions.add(action);
+        ctRec.types.add(itype);
+        const tv = ctRec.typeViewports.get(itype) || new Set();
+        tv.add(bucket);
+        ctRec.typeViewports.set(itype, tv);
+        ctRec.routes.add(probe.route);
+        ctRec.viewports.add(bucket);
+        this.interacted.set("testid:chrome-tip", ctRec);
+      }
+      if (probe.transient?.includes("game-tooltip")) {
+        const gtRec = this.interacted.get("testid:game-tooltip") || {
+          count: 0,
+          actions: new Set(),
+          types: new Set(),
+          typeViewports: new Map(),
+          routes: new Set(),
+          viewports: new Set(),
+        };
+        gtRec.count++;
+        gtRec.actions.add(action);
+        gtRec.types.add(itype);
+        const tv = gtRec.typeViewports.get(itype) || new Set();
+        tv.add(bucket);
+        gtRec.typeViewports.set(itype, tv);
+        gtRec.routes.add(probe.route);
+        gtRec.viewports.add(bucket);
+        this.interacted.set("testid:game-tooltip", gtRec);
+      }
+      if (probe.transient?.includes("hover-label")) {
+        const hlRec = this.interacted.get("testid:hover-label") || {
+          count: 0,
+          actions: new Set(),
+          types: new Set(),
+          typeViewports: new Map(),
+          routes: new Set(),
+          viewports: new Set(),
+        };
+        hlRec.count++;
+        hlRec.actions.add(action);
+        hlRec.types.add(itype);
+        const tv = hlRec.typeViewports.get(itype) || new Set();
+        tv.add(bucket);
+        hlRec.typeViewports.set(itype, tv);
+        hlRec.routes.add(probe.route);
+        hlRec.viewports.add(bucket);
+        this.interacted.set("testid:hover-label", hlRec);
+      }
     }
 
     this.states.set(stateKey, st);
@@ -251,13 +547,21 @@ export class WalkTrace {
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([k, v]) => [k, extra(v)]),
       );
+    const serEntityMap = (m) =>
+      Object.fromEntries(
+        [...m.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, s]) => [k, [...s].sort()]),
+      );
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       id: this.id,
       commit: this.commit,
+      pack: this.pack,
       startedAt: this.startedAt,
       updatedAt: new Date().toISOString(),
       commands: this.commands,
+      interactionTypeCounts: this.interactionTypeCounts,
       viewports: [...this.viewports].sort(),
       viewportBuckets: [...this.viewportBuckets].sort(),
       routes: [...this.routes].sort(),
@@ -265,6 +569,12 @@ export class WalkTrace {
       interacted: serMap(this.interacted, (v) => ({
         count: v.count,
         actions: [...v.actions].sort(),
+        types: [...(v.types || [])].sort(),
+        typeViewports: Object.fromEntries(
+          [...(v.typeViewports?.entries() || [])]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([t, s]) => [t, [...s].sort()]),
+        ),
         routes: [...v.routes].sort(),
         viewports: [...v.viewports].sort(),
       })),
@@ -278,6 +588,41 @@ export class WalkTrace {
         routes: [...v.routes].sort(),
         viewports: [...v.viewports].sort(),
       })),
+      keysUsed: serMap(this.keysUsed, (v) => ({
+        count: v.count,
+        routes: [...v.routes].sort(),
+        viewports: [...v.viewports].sort(),
+      })),
+      resizes: {
+        transitions: [...this.resizes.transitions].sort(),
+        orientations: [...this.resizes.orientations].sort(),
+      },
+      transientStates: serMap(this.transientStates, (v) => ({
+        count: v.count,
+        routes: [...v.routes].sort(),
+        viewports: [...v.viewports].sort(),
+      })),
+      multiUserStates: serMap(this.multiUserStates, (v) => ({
+        count: v.count,
+        routes: [...v.routes].sort(),
+        viewports: [...v.viewports].sort(),
+      })),
+      entities: {
+        pack: this.pack,
+        heroesOpened: serEntityMap(this.entities.heroesOpened),
+        itemsRendered: serEntityMap(this.entities.itemsRendered),
+        itemsHovered: serEntityMap(this.entities.itemsHovered),
+        abilitiesRendered: serEntityMap(this.entities.abilitiesRendered),
+        abilitiesHovered: serEntityMap(this.entities.abilitiesHovered),
+        abilityTiersInspected: serMap(this.entities.abilityTiersInspected, (v) => ({
+          tiersShown: v.tiersShown,
+          tiersBought: v.tiersBought,
+          viewports: [...v.viewports].sort(),
+        })),
+        buildOrderKinds: serEntityMap(this.entities.buildOrderKinds),
+        effectsRendered: [...this.entities.effectsRendered].sort(),
+        mapObjectsSeen: serEntityMap(this.entities.mapObjectsSeen),
+      },
     };
   }
 

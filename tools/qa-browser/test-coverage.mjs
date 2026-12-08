@@ -7,8 +7,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { FORBIDDEN_MATCH_IDS, buildEntityInventory, indexMatchCorpus, selectCoveringMatches } from "./data-coverage.mjs";
 import { buildInventory } from "./inventory.mjs";
-import { WalkTrace, flattenV8Ranges, sanitizeTestId, viewportBucket } from "./trace.mjs";
+import { WalkTrace, canonicalInteractionType, flattenV8Ranges, sanitizeTestId, viewportBucket } from "./trace.mjs";
 
 test("flattenV8Ranges handles nested function and untaken branch blocks", () => {
   const segs = flattenV8Ranges([
@@ -84,4 +85,34 @@ test("buildInventory enumerates testids, controls, viewports, and unmapped UI", 
   const ids = new Set(inv.entries.map((e) => e.testid).filter(Boolean));
   assert.ok(ids.has("chrome-tip"), "expected ChromeTip in inventory");
   assert.ok(ids.has("phone-notes-sheet"), "expected phone-notes-sheet in inventory");
+  assert.ok(inv.summary.nonClickSurfaces >= 30, "expected non-click interaction surfaces");
+  assert.ok(inv.summary.dataTipControls >= 50, "expected data-tip hover/focus controls");
+});
+
+test("canonicalInteractionType distinguishes click, hover, focus, key, drag, touch, rclick, wheel, resize, long-press", () => {
+  assert.equal(canonicalInteractionType("click", false), "click");
+  assert.equal(canonicalInteractionType("click", true), "touch");
+  assert.equal(canonicalInteractionType("tap", true), "touch");
+  assert.equal(canonicalInteractionType("hover", false), "hover");
+  assert.equal(canonicalInteractionType("focus", false), "focus");
+  assert.equal(canonicalInteractionType("press", false, "Tab"), "focus");
+  assert.equal(canonicalInteractionType("press", false, "Space"), "key");
+  assert.equal(canonicalInteractionType("rclick", false), "rclick");
+  assert.equal(canonicalInteractionType("drag", false), "drag");
+  assert.equal(canonicalInteractionType("wheel", false), "wheel");
+  assert.equal(canonicalInteractionType("resize", false), "resize");
+  assert.equal(canonicalInteractionType("long-press", true), "long-press");
+});
+
+test("entity inventory & greedy set cover exclude Street Brawl 122134063", () => {
+  const ent = buildEntityInventory();
+  assert.ok(ent.available, "expected local pack available on this host");
+  assert.ok(ent.summary.heroes >= 40, "expected release heroes");
+  assert.ok(ent.summary.items >= 140, "expected real shop items");
+  assert.ok(ent.summary.heroAbilities >= 150, "expected hero abilities");
+  const corpus = indexMatchCorpus();
+  assert.ok(!corpus.matches.some((m) => FORBIDDEN_MATCH_IDS.has(m.matchId)), "Street Brawl must be excluded");
+  const plan = selectCoveringMatches(corpus, ent, new Set(), 5);
+  assert.ok(plan.picked.length >= 2, "expected at least 2 cached local matches");
+  assert.ok(plan.picked[0].newEntitiesCount >= plan.picked[1].newEntitiesCount, "greedy order");
 });
