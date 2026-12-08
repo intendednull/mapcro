@@ -1111,6 +1111,8 @@ kbd {
    stretched it, 3:1 in landscape): the full width, or most of the height where that is less. */
 .phone:not(.phone-player) .p-map { width: min(100%, 70dvh, max(50dvh, calc(100dvh - 355px))); margin-inline: auto; }
 .phone:not(.phone-player):has(> .pl-bar) .p-map { width: min(100%, 70dvh, max(50dvh, calc(100dvh - 456px))); }
+.phone:not(.phone-player):has(> .pl-bar):has(> .p-note) .p-map { width: min(100%, 70dvh, max(36dvh, calc(100dvh - 516px))); }
+.phone:not(.phone-player):has(> .pl-bar) > .p-note { margin: 4px 12px 0; line-height: 1.4; }
 .phone .p-map > .mm-host { width: 100%; height: 100%; }
 .phone .p-map-wrap > .map-controls { gap: 4px; margin: 0 0 4px; }
 .phone .p-map-wrap > .map-controls .btn { padding: 0 8px; }
@@ -1137,7 +1139,7 @@ kbd {
 .phone .tb-host .tb-player { flex: 1; width: auto; min-width: 0; height: 44px; }
 .phone .tb-host .tb-focus { inset: 0; width: 100%; height: 44px; transform: none; }
 .phone .tb-host .tb-souls, .phone .tb-host .tb-ult, .phone .tb-host .tb-clock,
-.phone .tb-host .tb-scores, .phone .tb-host .tb-vis { display: none; }
+.phone .tb-host .tb-scores, .phone .tb-host .tb-vis, .phone .tb-host .tb-center { display: none; }
 .phone .tb-host .tb-disc, .phone-roster .tb-disc { top: 0; left: 50%; transform: translateX(-50%); font-size: 12px; }
 .phone .tb-host .tb-img, .phone-roster .tb-img { top: -20px; left: 50%; transform: translateX(-50%); }
 .phone .tb-host .tb-img.hero-card { top: -15px; }
@@ -1237,11 +1239,13 @@ kbd {
 .phone.phone-player > .p-top > .p-follow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .phone.phone-player > .p-top > .p-follow > button, .phone.phone-player > .p-top > .p-follow > .ico { flex: none; }
 .phone.phone-player > .p-top > .p-follow .where:not(.no-access) { display: none; }
+.phone.phone-player > .p-top > .p-follow > .where.no-access { flex: none; }
 .phone.phone-player > .p-top > .p-follow button { height: 44px; }
 @media (max-width: 400px) { .phone-player .wordmark span { display: none; } }
 @media (max-width: 700px), (orientation: landscape) and (max-width: 1100px) {
   .phone.phone-player > .p-top:has(.games-open):has(.p-follow) { gap: 4px; padding: 0 6px; }
   .phone.phone-player > .p-top:has(.games-open):has(.p-follow) > .wordmark { display: none; }
+  .phone.phone-player > .p-top:has(.games-open):has(.p-follow .where.no-access) > .pl-tier-wrap { display: none; }
   .phone.phone-player > .p-top:has(.p-follow) > .games-open { max-width: 92px; padding: 0 8px; gap: 4px; }
   .phone.phone-player > .p-top:has(.games-open):has(.p-follow) .pl-tier { padding: 2px 8px; }
   .phone.phone-player > .p-top:has(.games-open):has(.p-follow) > .p-follow { gap: 4px; padding: 0 4px 0 8px; }
@@ -1325,7 +1329,9 @@ kbd {
 .p-notes-empty { margin: 4px 0; font-size: 13px; }
 
 @media (orientation: landscape) {
-  .phone:not(.phone-player) .p-map, .phone:not(.phone-player):has(> .pl-bar) .p-map { width: min(100%, 65dvh); }
+  .phone:not(.phone-player) .p-map,
+  .phone:not(.phone-player):has(> .pl-bar) .p-map,
+  .phone:not(.phone-player):has(> .pl-bar):has(> .p-note) .p-map { width: min(100%, 65dvh); }
   .phone .tb-host, .phone-roster { width: min(560px, calc(100% - 16px)); align-self: center; }
   /* Landscape: two panes over a one-row transport. */
   .phone.phone-player {

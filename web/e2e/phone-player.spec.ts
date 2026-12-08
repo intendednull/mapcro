@@ -30,7 +30,7 @@ test.afterAll(() => {
 });
 
 const answered = new Set<string>();
-async function open(p: Page, id: string) {
+async function open(p: Page, id: string, extra: Record<string, unknown> = {}) {
   await p.getByTestId("mode-player").click();
   if (await p.locator(".phone-player").count()) {
     // The phone: the match source is in More.
@@ -63,6 +63,7 @@ async function open(p: Page, id: string) {
     // Several events, so the Events sheet's density can be judged.
     events: [30, 32, 34, 36, 38, 39].map((t, i) => ({ t, kind: "death", team: i % 2 ? "sapphire" : "amber", slot: i ? 2 + (i % 3) : 1, hero_id: i ? 3 + (i % 3) : 2, x: -2500, y: -3000 })),
     troopers: { every_s: 1, amber: Array(41).fill(Buffer.from([1, 0, 0, 0, 0, 0]).toString("base64")), sapphire: Array(41).fill("") },
+    ...extra,
   }));
   await expect(p.getByTestId("match-tier")).toHaveText("Full replay");
 }
@@ -1122,6 +1123,218 @@ test("touch Session Player .p-top fits with match + presenting peer across edge 
   await presenter.getByTestId("mode-sandbox").click();
   await expect(phone.getByTestId("player")).toHaveAttribute("data-state", "scene");
   await expect(sheet).toHaveCount(0);
+
+  await ctx.close();
+  await follower.context().close();
+  await presenter.context().close();
+});
+
+async function saveRejuvSceneWithNote(browser: import("@playwright/test").Browser, id: string, noteText?: string) {
+  const url = await newBoardUrl(server, "Pass 010 Scene");
+  const desk = await joinNew(browser, url, "Coach");
+  await open(desk, id, {
+    rejuv: [{ team: "sapphire", taken_s: 12, ends_s: 192, left: [[12, 3]] }],
+  });
+  await scrubTo(desk, 20);
+  await desk.getByTestId("match-save").click();
+  await expect(desk.getByTestId("topbar")).not.toHaveAttribute("data-mode", "player");
+  await expect(desk.locator('[data-testid=tb-rejuv][data-team="sapphire"]')).toHaveAttribute("data-left", "3");
+  if (noteText) {
+    await revealControls(desk, "scene-note-edit");
+    await desk.getByTestId("scene-note-edit").fill(noteText);
+    await desk.getByTestId("scene-note-edit").blur();
+    await expect(desk.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
+  }
+  return { url, desk };
+}
+
+test("Pass 010 #1: compact phone Scene TopBar hides .tb-center Rejuvenator badges so Row 2 portraits are unobstructed", async ({ browser }) => {
+  const { url, desk } = await saveRejuvSceneWithNote(browser, "90101");
+  const ctx = await phoneContext(browser, { width: 390, height: 844 });
+  const phone = await ctx.newPage();
+  await phone.goto(url);
+  await phone.locator("#join-name").fill("Mobile");
+  await phone.keyboard.press("Enter");
+  await expect(phone.getByTestId("join-card")).toBeHidden();
+  await phone.getByTestId("phone-more").tap();
+  await phone.getByTestId("scene-drawer").tap();
+  await phone.getByTestId("scene-card").last().tap();
+  await expect(phone.getByTestId("topbar")).toBeVisible();
+  await expect(phone.locator(".phone .tb-host .tb-center")).toBeHidden();
+  await expect(phone.locator(".phone .tb-host [data-testid=tb-rejuv]")).toHaveCount(2);
+  for (const loc of [
+    phone.locator(".phone .tb-host [data-testid=tb-rejuv]").first(),
+    phone.locator(".phone .tb-host [data-testid=tb-rejuv]").last(),
+    phone.locator(".phone .tb-host [data-testid=tb-rejuv-timer]").first(),
+    phone.locator(".phone .tb-host [data-testid=tb-rejuv-timer]").last(),
+  ]) {
+    await expect(loc).toBeHidden();
+  }
+  await checkPhoneLayout(phone);
+  await ctx.close();
+  await desk.context().close();
+});
+
+test("Pass 010 #2: phone saved Scene with coaching note and .pl-bar.scene fits without vertical overflow or clipping .p-nav", async ({ browser }) => {
+  const { url, desk } = await saveRejuvSceneWithNote(
+    browser,
+    "90102",
+    "Hold mid-boss pit control until Rejuvenator drops, then reset waves on green and yellow lanes.",
+  );
+  const ctx = await phoneContext(browser, { width: 390, height: 844 });
+  const phone = await ctx.newPage();
+  await phone.goto(url);
+  await phone.locator("#join-name").fill("Mobile");
+  await phone.keyboard.press("Enter");
+  await expect(phone.getByTestId("join-card")).toBeHidden();
+  await phone.getByTestId("phone-more").tap();
+  await phone.getByTestId("scene-drawer").tap();
+  await phone.getByTestId("scene-card").last().tap();
+  await expect(phone.getByTestId("scene-note")).toBeVisible();
+  await expect(phone.locator(".pl-bar.scene")).toBeVisible();
+  for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 800 }]) {
+    await phone.setViewportSize(vp);
+    const metrics = await phone.evaluate(() => {
+      const nav = document.querySelector(".p-nav")!.getBoundingClientRect();
+      return {
+        scrollH: document.documentElement.scrollHeight,
+        innerH: window.innerHeight,
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+        navBottom: nav.bottom,
+      };
+    });
+    expect(metrics.scrollW, `${vp.width}x${vp.height} horizontal`).toBeLessThanOrEqual(metrics.innerW);
+    expect(metrics.scrollH, `${vp.width}x${vp.height} vertical`).toBeLessThanOrEqual(metrics.innerH);
+    expect(metrics.navBottom, `${vp.width}x${vp.height} .p-nav bottom`).toBeLessThanOrEqual(vp.height + 0.5);
+    await checkPhoneLayout(phone);
+  }
+  await ctx.close();
+  await desk.context().close();
+});
+
+async function setupPhoneSessionNoAccess(browser: import("@playwright/test").Browser, id: string) {
+  const links = [await newBoardUrl(server, "Game 1"), await newBoardUrl(server, "Revoked Tab")];
+  const [, b0, t0] = /\/b\/([^#]+)#(.+)$/.exec(links[0]!)!;
+  const [, b1, t1] = /\/b\/([^#]+)#(.+)$/.exec(links[1]!)!;
+  const created = await fetch(`${server.url}/api/sessions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "Final Edit", board: b0, board_token: t0 }),
+  });
+  const s = (await created.json()) as { session: string; owner_token: string };
+  const ownerUrl = `${server.url}/s/${s.session}#${s.owner_token}`;
+  const viewRes = await fetch(`${server.url}/api/sessions/${s.session}/links`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${s.owner_token}` },
+    body: JSON.stringify({ role: "view", label: "Phone Viewer" }),
+  });
+  const view = (await viewRes.json()) as { token: string };
+  const viewUrl = `${server.url}/s/${s.session}#${view.token}`;
+
+  const presenter = await joinNew(browser, ownerUrl, "Coach A");
+  await presenter.getByTestId("add-game").click();
+  await presenter.getByTestId("add-paste").fill(links[1]!);
+  await presenter.getByTestId("add-paste-go").click();
+  await expect(presenter.getByTestId("game-tab")).toHaveCount(2);
+  await presenter.getByTestId("game-tab").nth(0).click();
+  await expect.poll(() => presenter.getByTestId("board").getAttribute("data-board")).toBe(b0);
+  await open(presenter, id);
+
+  // Revoke Tab 2's Session grant.
+  const b1Auth = { authorization: `Bearer ${t1}` };
+  const b1Links = (await (await fetch(`${server.url}/api/boards/${b1}/links`, { headers: b1Auth })).json()) as Array<{ link_id: string; label: string }>;
+  const grant = b1Links.find((l) => l.label.startsWith("Session: "))!;
+  expect((await fetch(`${server.url}/api/boards/${b1}/links/${grant.link_id}`, { method: "DELETE", headers: b1Auth })).status).toBe(204);
+
+  // Another follower makes Coach A a presenter.
+  const follower = await joinNew(browser, viewUrl, "DeskViewer");
+  await follower.getByTestId("follow-Coach A").click();
+
+  const ctx = await phoneContext(browser, { width: 390, height: 844 });
+  const phone = await ctx.newPage();
+  await phone.goto(viewUrl);
+  await phone.locator("#join-name").fill("PhoneViewer");
+  await phone.keyboard.press("Enter");
+  await expect(phone.getByTestId("join-card")).toBeHidden();
+  await phone.getByTestId("follow-presenter").tap();
+  await expect(phone.getByTestId("match-tier")).toHaveText("Full replay");
+
+  // Presenter switches to revoked Tab 2 -> phone follower stays in Player on Tab 1 with No access.
+  await presenter.getByTestId("game-tab").nth(1).click();
+  await expect(presenter.getByTestId("no-access")).toBeVisible();
+  await expect(phone.getByTestId("follow-where")).toHaveText("No access");
+  return { presenter, follower, ctx, phone };
+}
+
+test("Pass 010 #3: phone Player-in-Session follow-where No access stays legible with non-zero width and zero overflow", async ({ browser }) => {
+  const { presenter, follower, ctx, phone } = await setupPhoneSessionNoAccess(browser, "90103");
+  for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 800 }]) {
+    await phone.setViewportSize(vp);
+    const m = await phone.evaluate(() => {
+      const chip = document.querySelector("[data-testid=follow-chip]")!.getBoundingClientRect();
+      const where = document.querySelector("[data-testid=follow-where]")! as HTMLElement;
+      const wr = where.getBoundingClientRect();
+      const stop = document.querySelector("[data-testid=stop-following]")!.getBoundingClientRect();
+      return {
+        position: getComputedStyle(where).position,
+        whereW: wr.width,
+        whereScrollW: where.scrollWidth,
+        whereClientW: where.clientWidth,
+        insideChip: wr.left >= chip.left - 1 && wr.right <= chip.right + 1,
+        stopRight: stop.right,
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+      };
+    });
+    expect(m.position).toBe("static");
+    expect(m.insideChip).toBe(true);
+    expect(m.whereW, `${vp.width}x${vp.height} follow-where width`).toBeGreaterThanOrEqual(48);
+    expect(m.whereScrollW, `${vp.width}x${vp.height} follow-where not clipped`).toBeLessThanOrEqual(m.whereClientW + 1);
+    expect(m.stopRight, `${vp.width}x${vp.height} stop button on-screen`).toBeLessThanOrEqual(vp.width + 0.5);
+    expect(m.scrollW, `${vp.width}x${vp.height} horizontal overflow`).toBeLessThanOrEqual(m.innerW);
+  }
+  // Returning to Tab 1 clears No access and restores Full replay tier chip.
+  await presenter.getByTestId("game-tab").nth(0).click();
+  await expect(phone.getByTestId("follow-where")).not.toHaveText("No access");
+  await expect(phone.getByTestId("match-tier")).toBeVisible();
+
+  await ctx.close();
+  await follower.context().close();
+  await presenter.context().close();
+});
+
+test("Pass 010 #4: phone Games sheet peer subtitle preserves spacing around the middot before No access", async ({ browser }) => {
+  const { presenter, follower, ctx, phone } = await setupPhoneSessionNoAccess(browser, "90104");
+  await phone.getByTestId("games-open").tap();
+  await expect(phone.getByTestId("games-sheet")).toBeVisible();
+  await expect(phone.getByTestId("games-person-no-access")).toHaveText("No access");
+
+  const spacing = await phone.evaluate(() => {
+    const tab = document.querySelector("[data-testid=games-person-tab]")!;
+    const textEl = tab.querySelector(".games-person-tab-text")!;
+    const sepEl = tab.querySelector(".games-person-sep")!;
+    const noAccEl = tab.querySelector("[data-testid=games-person-no-access]")!;
+    const sepText = sepEl.firstChild!;
+    const dotIdx = (sepText.textContent ?? "").indexOf("·");
+    const r = document.createRange();
+    r.setStart(sepText, dotIdx);
+    r.setEnd(sepText, dotIdx + 1);
+    const dotRect = r.getBoundingClientRect();
+    const textRect = textEl.getBoundingClientRect();
+    const noAccRect = noAccEl.getBoundingClientRect();
+    return {
+      leftGap: dotRect.left - textRect.right,
+      rightGap: noAccRect.left - dotRect.right,
+      sepW: sepEl.getBoundingClientRect().width,
+      dotW: dotRect.width,
+      textContent: tab.textContent ?? "",
+    };
+  });
+  expect(spacing.leftGap, "space before middot").toBeGreaterThanOrEqual(2);
+  expect(spacing.rightGap, "space after middot").toBeGreaterThanOrEqual(2);
+  expect(spacing.sepW, "sep box preserves leading and trailing spaces").toBeGreaterThan(spacing.dotW + 4);
+  expect(spacing.textContent).toContain(" · No access");
 
   await ctx.close();
   await follower.context().close();
