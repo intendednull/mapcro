@@ -290,10 +290,11 @@ function matchFeatureRows(entry, validFms) {
     for (const id of ids) if (validFms.has(id)) hits.add(id);
   };
 
-  // Explicit unmapped new UI surfaces (added after Pass 009; no FM row yet):
-  if (f.includes("ChromeTip.tsx") || /^chrome-tip/.test(t)) return [];
-  if (/^phone-notes/.test(t) || t === "live-callout-list") return [];
-  if (/^(match-client-stale|match-credit-source|client-parsed|stale-reparse|parse-cancel)/.test(t)) return [];
+  // Post-Pass-009 surfaces mapped in Pass 011 (FM-149, FM-150, FM-151, FM-052):
+  if (f.includes("ChromeTip.tsx") || /^chrome-tip/.test(t)) { add("FM-150"); return [...hits]; }
+  if (/^phone-notes/.test(t) || t === "live-callout-list") { add("FM-149"); return [...hits]; }
+  if (/^(match-client-stale|match-credit-source|client-parsed|stale-reparse|parse-cancel)/.test(t)) { add("FM-151"); return [...hits]; }
+  if (t === "teleporter-link") { add("FM-052"); return [...hits]; }
 
   // Routes
   if (entry.kind === "route") {
@@ -446,8 +447,8 @@ function inferTriggersAndCategory(entry, attrs) {
 function buildNonClickSurfaces() {
   return [
     // Hover-only UI (tooltips, nested/pinned, hover cards, hover labels)
-    { id: "nc:hover:chrome-tip-pointer", testid: "chrome-tip", kind: "interaction", label: "ChromeTip pointer hover (`data-tip`)", file: "web/src/ui/ChromeTip.tsx", line: 491, component: "ChromeTip", surface: "global", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: [] },
-    { id: "nc:focus:chrome-tip-keyboard", testid: "chrome-tip", kind: "interaction", label: "ChromeTip keyboard focus (`data-tip`)", file: "web/src/ui/ChromeTip.tsx", line: 491, component: "ChromeTip", surface: "global", viewport: "both", triggers: ["focus", "key"], interactionCategory: "keyboard-focus", fm: [] },
+    { id: "nc:hover:chrome-tip-pointer", testid: "chrome-tip", kind: "interaction", label: "ChromeTip pointer hover (`data-tip`)", file: "web/src/ui/ChromeTip.tsx", line: 491, component: "ChromeTip", surface: "global", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-150"] },
+    { id: "nc:focus:chrome-tip-keyboard", testid: "chrome-tip", kind: "interaction", label: "ChromeTip keyboard focus (`data-tip`)", file: "web/src/ui/ChromeTip.tsx", line: 491, component: "ChromeTip", surface: "global", viewport: "both", triggers: ["focus", "key"], interactionCategory: "keyboard-focus", fm: ["FM-150"] },
     { id: "nc:hover:game-tooltip-item", testid: "game-tooltip", kind: "interaction", label: "Item GameTooltip hover", file: "web/src/player/GameTooltip.tsx", line: 146, component: "GameTooltip", surface: "board:player", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-091"] },
     { id: "nc:hover:game-tooltip-ability", testid: "game-tooltip", kind: "interaction", label: "Ability GameTooltip hover (with T1-T3 upgrades)", file: "web/src/player/GameTooltip.tsx", line: 231, component: "GameTooltip", surface: "board:player", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-091"] },
     { id: "nc:hover:game-tooltip-nested", testid: "game-tooltip-float", kind: "interaction", label: "Nested / component GameTooltip hover", file: "web/src/player/GameTooltip.tsx", line: 210, component: "GameTooltip", surface: "board:player", viewport: "both", triggers: ["hover"], interactionCategory: "hover-ui", fm: ["FM-091"] },
