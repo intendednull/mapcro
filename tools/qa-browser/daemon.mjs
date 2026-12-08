@@ -22,6 +22,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseCoordinate, parseOnOff, parseTimeArg } from "./args.mjs";
+import { WalkTrace, probePageInBrowser } from "./trace.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "../..");
@@ -732,8 +733,204 @@ async function main() {
     headless: headless !== false,
   });
 
-  // tabName -> { context, page, logs }
+  // tabName -> { context, page, logs, touch, coverageOn }
   const tabs = new Map();
+
+  const traceDir = opts.traceDir || `/tmp/qa-browser-traces/${id}`;
+  const coverageEnabled = !opts.noCoverage;
+  let headCommit = null;
+  try {
+    headCommit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    // ignore
+  }
+  let activePack = null;
+  if (baseUrl) {
+    try {
+      const r = await fetch(`${baseUrl}/api/packs`, { signal: AbortSignal.timeout(2000) });
+      if (r.ok) {
+        const list = await r.json();
+        const first = Array.isArray(list) ? list[0] : list?.packs?.[0];
+        if (first) {
+          activePack = {
+            id: first.id || first.name || null,
+            clientVersion: first.client_version ?? first.game?.client_version ?? null,
+          };
+        }
+      }
+    } catch {
+      // ignore if packs endpoint unavailable
+    }
+  }
+  const trace = new WalkTrace({
+    id,
+    traceDir,
+    webDir: serverInfo?.webDir || opts.webDir || null,
+    sourcemapDir: opts.sourcemapDir || null,
+    commit: headCommit,
+    pack: activePack,
+  });
+  let cmdCounter = 0;
+
+  async function startTabCoverage(entry) {
+    if (!coverageEnabled || !entry.page.coverage) return;
+    try {
+      await entry.page.coverage.startJSCoverage({ resetOnNavigation: false });
+      entry.coverageOn = true;
+    } catch {
+      entry.coverageOn = false;
+    }
+  }
+
+  async function flushTabCoverage(entry, restart = false) {
+    if (!entry?.coverageOn || !entry.page.coverage) return;
+    entry.coverageOn = false;
+    try {
+      const entries = await entry.page.coverage.stopJSCoverage();
+      await trace.coverage.ingest(entries);
+    } catch {
+      // ignore closed page / coverage errors
+    }
+    if (restart) await startTabCoverage(entry);
+  }
+
+  async function flushAllCoverage(restart = false) {
+    for (const entry of tabs.values()) {
+      await flushTabCoverage(entry, restart);
+    }
+    return trace.save();
+  }
+
+  const PROBE_CMDS = new Set([
+    "open",
+    "resize",
+    "snapshot",
+    "click",
+    "rclick",
+    "dblclick",
+    "tap",
+    "focus",
+    "click-at",
+    "rclick-at",
+    "dblclick-at",
+    "long-press",
+    "hover",
+    "move",
+    "fill",
+    "upload",
+    "press",
+    "drag",
+    "wheel",
+    "scrub",
+    "download",
+    "offline",
+  ]);
+  const INTERACT_CMDS = new Set([
+    "click",
+    "rclick",
+    "dblclick",
+    "tap",
+    "focus",
+    "click-at",
+    "rclick-at",
+    "dblclick-at",
+    "long-press",
+    "hover",
+    "move",
+    "fill",
+    "upload",
+    "press",
+    "drag",
+    "wheel",
+    "scrub",
+    "download",
+  ]);
+
+  function selectorFallbackKey(rawSel) {
+    if (!rawSel) return null;
+    const m = /testid:([A-Za-z0-9_.:-]+)|data-testid=["']?([A-Za-z0-9_.:-]+)/.exec(String(rawSel));
+    const tid = m && (m[1] || m[2]);
+    return tid ? `testid:${tid}` : null;
+  }
+
+  async function safeProbe(entry, probeOpts) {
+    try {
+      return await entry.page.evaluate(probePageInBrowser, probeOpts || {});
+    } catch {
+      return null;
+    }
+  }
+
+  async function runCommandWithTrace(req) {
+    const { cmd, args = {} } = req;
+    trace.recordCommand(cmd);
+
+    let preProbe = null;
+    let preVp = null;
+    if (cmd === "resize" && args.tab && tabs.has(args.tab)) {
+      preVp = tabs.get(args.tab).page.viewportSize();
+    }
+    if (INTERACT_CMDS.has(cmd) && args.tab && tabs.has(args.tab)) {
+      const entry = tabs.get(args.tab);
+      const probeOpts = {};
+      if (args.selector) probeOpts.selector = normalizeSelector(args.selector);
+      else if (cmd === "scrub") probeOpts.selector = '[data-testid="match-time"]';
+      else if (Number.isFinite(Number(args.x)) && Number.isFinite(Number(args.y))) {
+        probeOpts.x = Number(args.x);
+        probeOpts.y = Number(args.y);
+      } else if (Number.isFinite(Number(args.x1)) && Number.isFinite(Number(args.y1))) {
+        probeOpts.x = Number(args.x1);
+        probeOpts.y = Number(args.y1);
+      } else if (cmd === "wheel" && args.at) {
+        const [wx, wy] = String(args.at).split(",").map(Number);
+        if (Number.isFinite(wx) && Number.isFinite(wy)) {
+          probeOpts.x = wx;
+          probeOpts.y = wy;
+        }
+      } else if (cmd === "press") {
+        probeOpts.activeElement = true;
+      }
+      preProbe = await safeProbe(entry, probeOpts);
+    }
+
+    const res = await handleCommand(req);
+
+    if (PROBE_CMDS.has(cmd) && args.tab && tabs.has(args.tab)) {
+      const entry = tabs.get(args.tab);
+      if (cmd === "resize") {
+        trace.recordResize(preVp, entry.page.viewportSize(), entry.touch);
+      }
+      if (preProbe) {
+        trace.recordProbe(preProbe, {
+          action: INTERACT_CMDS.has(cmd) ? cmd : undefined,
+          touch: entry.touch,
+          key: cmd === "press" ? String(args.key || "") : undefined,
+          fallbackKey: cmd === "scrub" ? "testid:match-time" : selectorFallbackKey(args.selector),
+        });
+      }
+      const postProbe = await safeProbe(entry, {});
+      if (postProbe) {
+        // Attribute hover/focus/tap/long-press/press results (e.g., newly visible chrome-tip / game-tooltip / hover-label)
+        const postAction = ["hover", "move", "focus", "tap", "long-press", "rclick", "rclick-at", "press"].includes(cmd)
+          ? cmd
+          : undefined;
+        trace.recordProbe(postProbe, {
+          action: postAction,
+          touch: entry.touch,
+          key: cmd === "press" ? String(args.key || "") : undefined,
+        });
+      }
+      cmdCounter++;
+      if (cmdCounter % 10 === 0 || cmd === "open" || cmd === "snapshot") {
+        trace.save();
+      }
+    }
+    return res;
+  }
 
   function requireTab(name) {
     const t = tabs.get(name);
@@ -769,9 +966,14 @@ async function main() {
           serverBin: serverInfo?.bin ?? null,
           webDir: serverInfo?.webDir ?? null,
           packsDir: serverInfo?.packsDir ?? null,
+          traceDir,
+          coverageEnabled,
           mockReplay: mockReplayInfo,
           tabs: [...tabs.keys()],
         };
+
+      case "trace-flush":
+        return await flushAllCoverage(true);
 
       case "feed-replay":
         return registerReplayFeed(args.matchId, args.source);
@@ -829,8 +1031,9 @@ async function main() {
               });
             }
           });
-          entry = { context, page, logs };
+          entry = { context, page, logs, touch: Boolean(args.touch), coverageOn: false };
           tabs.set(name, entry);
+          await startTabCoverage(entry);
         } else if (vp) {
           await entry.page.setViewportSize(vp);
         }
@@ -846,8 +1049,10 @@ async function main() {
 
       case "close": {
         const entry = requireTab(args.tab);
+        await flushTabCoverage(entry, false);
         await entry.context.close();
         tabs.delete(args.tab);
+        trace.save();
         return { closed: args.tab };
       }
 
@@ -908,6 +1113,34 @@ async function main() {
         const loc = args.any ? entry.page.locator(sel).first() : entry.page.locator(sel).filter({ visible: true }).first();
         await loc.hover({ timeout, force: Boolean(args.force) });
         return { ok: true, tab: args.tab, action: "hover", selector: sel, force: Boolean(args.force) };
+      }
+
+      case "tap": {
+        const entry = requireTab(args.tab);
+        const sel = normalizeSelector(args.selector);
+        const loc = args.any ? entry.page.locator(sel).first() : entry.page.locator(sel).filter({ visible: true }).first();
+        await loc.tap({ timeout, force: Boolean(args.force) });
+        return { ok: true, tab: args.tab, action: "tap", selector: sel, force: Boolean(args.force) };
+      }
+
+      case "focus": {
+        const entry = requireTab(args.tab);
+        const sel = normalizeSelector(args.selector);
+        const loc = args.any ? entry.page.locator(sel).first() : entry.page.locator(sel).filter({ visible: true }).first();
+        await loc.focus({ timeout });
+        return { ok: true, tab: args.tab, action: "focus", selector: sel };
+      }
+
+      case "long-press": {
+        const entry = requireTab(args.tab);
+        const x = parseCoordinate(args.x, "x");
+        const y = parseCoordinate(args.y, "y");
+        const ms = Math.max(200, Math.min(3000, Number(args.ms) || 600));
+        await entry.page.mouse.move(x, y);
+        await entry.page.mouse.down();
+        await entry.page.waitForTimeout(ms);
+        await entry.page.mouse.up();
+        return { ok: true, tab: args.tab, action: "long-press", x, y, ms };
       }
 
       case "click-at":
@@ -1177,10 +1410,12 @@ async function main() {
         };
       }
 
-      case "stop":
+      case "stop": {
+        const summary = await flushAllCoverage(false);
         // Reply first, then shut down cleanly.
         setImmediate(() => shutdown(0));
-        return { stopping: true, id };
+        return { stopping: true, id, trace: summary };
+      }
 
       default:
         throw new Error(`Unknown command "${cmd}"`);
@@ -1200,6 +1435,7 @@ async function main() {
       // ignore
     }
     try {
+      await flushAllCoverage(false).catch(() => {});
       for (const entry of tabs.values()) {
         await entry.context.close().catch(() => {});
       }
@@ -1253,7 +1489,7 @@ async function main() {
         (async () => {
           try {
             const req = JSON.parse(line);
-            const data = await handleCommand(req);
+            const data = await runCommandWithTrace(req);
             conn.write(JSON.stringify({ ok: true, data }) + "\n");
           } catch (err) {
             conn.write(
