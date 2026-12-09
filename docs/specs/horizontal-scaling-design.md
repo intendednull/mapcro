@@ -220,7 +220,7 @@ timelines, not demos, and those take no parse.
 | # | Step | Trigger | Helps on one machine? |
 |---|---|---|---|
 | 0 | **Measured (2026-12-09, §7.1).** Built `tools/load-bench/bench.mjs`, made `MAX_SOCKETS_PER_IP` env-configurable (default 32), and measured `shared-cpu-4x`, `performance-1x`, and `performance-2x` (all 4 GB) on a throwaway Fly app. Caps deploy to prod together with the VM size the operator picks (§7.1) | done (measurements); caps staged on VM choice | yes: replaces guessed 256 MB caps with measured ceilings |
-| — | **A bigger machine** (`fly scale vm`, e.g. `shared-cpu-4x` → `performance-1x` → `performance-2x` / `4x`) | `fly_app_concurrency` past half the chosen size's sustained ceiling for 15 m (§7.1: `500` on `shared-cpu-4x`, `1,024` on `performance-1x`, `2,048` on `performance-2x`); or `rate(fly_instance_cpu_throttle[5m]) > 0` for 5 m; or VM memory used `>= 75%` for 10 m (§7.1) | yes |
+| — | **A bigger machine** (`fly scale vm`, `shared-cpu-4x` → `performance-1x` → `performance-2x`) | `fly_app_concurrency` past half the chosen size's sustained ceiling for 15 m (§7.1: `500` on `shared-cpu-4x`, `1,024` on `performance-1x`, `1,536` on `performance-2x` → Step 3 Cells, since >2 vCPU won't help `mapcro`'s 1-core commit path); or `rate(fly_instance_cpu_throttle[5m]) > 0` for 5 m; or VM memory used `>= 75%` for 10 m (§7.1) | yes (up to `performance-2x`) |
 | 1 | **Blobs to Tigris** (§5.1) | blobs past ~2 GB (the growth plan's trigger), or before any second machine, whichever is first | yes |
 | 2 | **Parser pool** (§5.2) | replay wait p95 over 2 min for a week; or commit latency rising while parses run; or wanting the board server back at ≤ 2 GB | yes |
 | 3 | **Cells** (§3): the cell tag in new ids, `fly-replay` routing, the three session calls, per-cell backups and stats | regular users whose round trip to `sjc` is over ~150 ms; or one machine past half its ceiling at the largest size we'd pay for | no: this is the first step that needs a second machine |
@@ -267,8 +267,10 @@ edits/s, commit p95 4.3 ms, edit RTT p95 106.3 ms, `mapcro` RSS 349 MB, VM RAM 9
 1.08 vCPU, and zero throttling while burst credit lasted. Pushing to 560 rooms refused the 48 excess
 rooms cleanly as `closed:busy` with 0 dropped live connections and 100% edit acks on all 512 live
 rooms (edit RTT p95 119.3 ms, VM RAM 921 MB). However, `shared-cpu-4x`'s `0.25 vCPU` sustained
-baseline empties its ~217 vCPU-s burst bucket in ~4.0 min at 512 active rooms (~8.4 min at 256,
-~2.5 min at 768).
+baseline drained `cpu_balance` at ~4,000/min at 512 active rooms (~1.05 vCPU). The freshly
+redeployed throwaway started at ~20,000 balance (~5 min of burst); **prod idles at the maximum
+200,000 balance**, which buys **~50 minutes** at 512 continuously active rooms before throttling
+collapses commit latency to seconds (as in Sweep A).
 
 #### Pass 3 (`performance-1x` / 4 GB, 1 dedicated vCPU) & Pass 4 (`performance-2x` / 4 GB, 2 dedicated vCPUs)
 
@@ -281,8 +283,8 @@ throttling throughout):
 | `performance-1x` | 384 | 1,536 | 1 min | 255.3 | 86 / 112 ms | 8.2 ms | 261.3 MB | 748 MB (19%) | 0.39c | 0.66–0.67 (66%) | 0% |
 | **`performance-1x`** | **512** | **2,048** | **10 min soak** | **339** | **94–105 / 134–215 ms** | **9.7–37.2 ms** | **361→419 MB (flat)** | **918→955 MB (24%)** | **0.44–0.50c** | **0.79–0.85 (82%)** | **0%** |
 | `performance-2x` | 512 | 2,048 | 1 min | 339.0 | 86 / 155 ms | 13.5 ms | 343.8 MB | 909 MB (23%) | 0.58c | 0.97–1.02 (50%) | 0% |
-| `performance-2x` | 768 | 3,072 | 2 min | 507.0 | 91–92 / 199–235 ms | 20.0–20.9 ms | 525→545 MB | 1,200→1,249 MB (32%) | 0.77c | 1.20–1.36 (64%) | 0% |
-| **`performance-2x`** | **1,024** | **4,096** | **3 min** | **679** | **111–114 / 280–312 ms** | **73.2–94.1 ms** | **734→802 MB** | **1,541→1,622 MB (41%)** | **0.94–1.00c** | **1.57–1.69 (81%)** | **0%** |
+| **`performance-2x`** | **768** | **3,072** | **2 min** | **507.0** | **91–92 / 199–235 ms** | **20.0–20.9 ms** | **525→545 MB** | **1,200→1,249 MB (32%)** | **0.77c** | **1.20–1.36 (64%)** | **0%** |
+| `performance-2x` | 1,024 | 4,096 | 3 min | 679 | 111–114 / 280–312 ms | 73.2–94.1 ms | 734→802 MB | 1,541→1,622 MB (41%) | 0.94–1.00c | 1.57–1.69 (81%) | 0% |
 
 #### Measured per-unit costs
 
@@ -292,8 +294,11 @@ throttling throughout):
     arenas after idle room unload until process restart (reusing them for later rooms without
     growing RSS).
   - CPU: **`~1.17 mCPU`** in `mapcro-server` / **`~2.14 mCPU`** whole-VM on `shared-cpu-4x`; on
-    dedicated `performance-1x`/`2x` cores, **`~0.95 mCPU`** `mapcro-server` / **`~1.60 mCPU`**
-    whole-VM. In-Machine Caddy + kernel accounts for ~40–45% of total VM CPU and RAM per room.
+    dedicated `performance-1x`/`2x` cores, **`~0.95 mCPU`** `mapcro-server` / **`~1.60–1.90 mCPU`**
+    whole-VM (Machine `cpu_busy_vcpu` is the source of truth for sizing, not the sum of per-process
+    figures). In-Machine Caddy + kernel accounts for ~40–45% of total VM CPU and RAM per room;
+    trimming Caddy's WebSocket overhead (skipping `encode` on `/ws`, or letting `mapcro` read
+    `Fly-Client-IP` directly) is a separate infra follow-up that could lift every size's ceiling.
 - **Per additional socket (Sweep B: 64 active rooms, constant 32 edits/s, varying 1 → 8 → 16
   peers/room = 64 → 512 → 1,024 sockets):**
   - Memory: **`~112–152 KiB`** whole-VM RAM per socket (consistent with `~145 KiB/socket` in
@@ -301,10 +306,14 @@ throttling throughout):
   - CPU: **`~0.33–0.49 mCPU`** `mapcro-server` (`~0.65–0.80 mCPU` whole-VM on `shared-cpu-4x`),
     growing slightly super-linearly with peers/room due to O(N²) intra-room presence fan-out
     (`~0.53 mCPU/socket` whole-VM at 4 peers/room).
-- **Bottleneck order:** CPU (and `shared-cpu-4x`'s `0.25 vCPU` baseline) hits long before memory on
-  a 4 GB VM (even 1,024 rooms used only 41% of 4 GB). On `performance-2x` at 1,024 rooms (~680
-  edits/s), SQLite single-writer commit p95 also bends 4× from 20 ms → 73–94 ms alongside 81% VM
-  CPU.
+- **Bottleneck order & single-machine wall:** CPU (and `shared-cpu-4x`'s `0.25 vCPU` baseline) hits
+  long before memory on a 4 GB VM (even 1,024 rooms used only 41% of 4 GB). On `performance-2x` at
+  1,024 rooms / 4,096 sockets (~680 edits/s), the Machine still had ~20% CPU spare (1.62 of 2.0
+  vCPU), but **`mapcro` itself pinned ~0.94–1.00 core and SQLite `commit95` jumped 4× from 20 ms →
+  73–94 ms**. That ~1-core commit loop sets the single-machine clean ceiling at **~768 rooms /
+  ~3,072 sockets** on `performance-2x`; **going wider than `performance-2x` (e.g. `performance-4x`)
+  will not help** until that path parallelises — beyond `performance-2x`, the next step is **Step 3
+  (Cells)**.
 
 #### Comparison by VM size: sustained ceilings, ~70% caps, cost, and Fly alert triggers
 
@@ -319,17 +328,17 @@ Caps are sized to ~70% of each VM's sustained ceiling (keeping `ROOM_MEMORY_BYTE
 OS/Caddy/Litestream and two 1 GiB-capped replay workers, and `MAX_SOCKETS_PER_IP=64` so ~20–30
 people in Sessions behind one NAT work cleanly):
 
-| VM size (all 4 GB, suspend) | Cost / awake hr | Sustained ceiling (continuous 2ed+2fw) | Proposed caps (~70% of sustained) | Fly alert: **Getting busy** (15 m) | Fly alert: **Time to scale** |
+| VM size (all 4 GB, suspend) | Cost / awake hr | Sustained ceiling (continuous 2ed+2fw) | Proposed caps (~70% of sustained) | Fly alert: **Getting busy** | Fly alert: **Time to scale** |
 |---|---|---|---|---|---|
-| **`shared-cpu-4x`** (today; `0.25 vCPU` baseline + ~217 vCPU-s burst) | ~$0.037 | **~65 rooms / ~260 socks** continuous (~180–260 rooms / ~720–1,040 socks at 25–35% coaching duty cycle; short burst knee ~768 rooms / ~3,072 socks) | Keep **`MAX_OPEN_ROOMS=256`**, raise **`ROOM_MEMORY_BYTES=512 MiB`**, **`MAX_SOCKETS_PER_IP=64`**, keep proxy **`500 / 1,000`** *(already at realistic sustained envelope; raising to 512 only holds <4 min bursts)* | `fly_app_concurrency >= 350` (15 m); or `cpu_balance < 10000` (5 m); or VM RAM `>= 60%` (15 m) | `fly_app_concurrency >= 500` (15 m); or `rate(fly_instance_cpu_throttle[5m]) > 0` (5 m); or VM RAM `>= 75%` (10 m); or `mem_pressure_some > 0` → scale to `performance-1x` |
-| **`performance-1x`** (1 dedicated vCPU; **recommended step-up**) | ~$0.063 | **~512 rooms / ~2,048 socks** (10-min soak at 0.82 vCPU, 24% RAM, 0% err, 0 throttle; hard 1.0 vCPU wall ~600 rooms) | **`MAX_OPEN_ROOMS=384`**, **`ROOM_MEMORY_BYTES=1 GiB`**, **`MAX_SOCKETS_PER_IP=64`**, proxy **`1,100 / 1,650`** *(384 rooms measured at 0.66 vCPU, RTT p95 112 ms, commit p95 8.2 ms)* | `fly_app_concurrency >= 750` (15 m); or VM RAM `>= 60%` (15 m) | `fly_app_concurrency >= 1,024` (15 m, half sustained ceiling ≈ 256 rooms); or `rate(fly_instance_cpu_throttle[5m]) > 0` (5 m); or `cpu_busy_vcpu >= 0.75` (15 m); or VM RAM `>= 75%` (10 m); or `mem_pressure_some > 0` → scale to `performance-2x` |
-| **`performance-2x`** (2 dedicated vCPUs) | ~$0.092 | **~1,024 rooms / ~4,096 socks** (3-min hold at 1.62 vCPU / 81%, 41% RAM, 0% err, 0 throttle; SQLite commit p95 bends 4× to 73–94 ms) | **`MAX_OPEN_ROOMS=768`**, **`ROOM_MEMORY_BYTES=1 GiB`**, **`MAX_SOCKETS_PER_IP=64`**, proxy **`2,000 / 3,200`** *(768 rooms measured at 1.27 vCPU, RTT p95 199–235 ms, commit p95 20 ms)* | `fly_app_concurrency >= 1,500` (15 m); or VM RAM `>= 60%` (15 m) | `fly_app_concurrency >= 2,048` (15 m, half sustained ceiling ≈ 512 rooms); or `rate(fly_instance_cpu_throttle[5m]) > 0` (5 m); or `cpu_busy_vcpu >= 1.50` (15 m); or VM RAM `>= 75%` (10 m); or `mem_pressure_some > 0` → scale to `performance-4x` or Step 3 (Cells) |
+| **`shared-cpu-4x`** (today; `0.25 vCPU` baseline + 200k prod burst balance) | ~$0.037 | **~65–75 rooms / ~260–300 socks** continuous (`0.24 vCPU`, 9% RAM); **~180–260 rooms / ~720–1,040 socks** at 25–35% coaching duty cycle *(burst from full 200k prod balance holds 512 active rooms for ~50 min)* | Keep **`MAX_OPEN_ROOMS=256`**, raise **`ROOM_MEMORY_BYTES=512 MiB`**, **`MAX_SOCKETS_PER_IP=64`**, keep proxy **`500 / 1,000`** *(already at realistic sustained envelope; 512 rooms / 2,048 socks is burst-only)* | `fly_app_concurrency >= 350` (15 m); or `cpu_balance < 100000` (<50% of prod's 200k max, 5 m); or VM RAM `>= 60%` (15 m) | `fly_app_concurrency >= 500` (15 m); or `rate(fly_instance_cpu_throttle[5m]) > 0` (5 m); or VM RAM `>= 75%` (10 m); or `mem_pressure_some > 0` → scale to `performance-1x` |
+| **`performance-1x`** (1 dedicated vCPU; **recommended step-up**) | ~$0.063 | **~512 rooms / ~2,048 socks** (10-min soak at 0.82 vCPU, 24% RAM, 0% err, 0 throttle; hard 1.0 vCPU wall ~600–625 rooms / ~2,500 socks) | **`MAX_OPEN_ROOMS=384`–`430`**, **`ROOM_MEMORY_BYTES=1 GiB`**, **`MAX_SOCKETS_PER_IP=64`**, proxy **`1,100 / 1,750`** *(384 rooms measured at 0.66 vCPU, RTT p95 112 ms, commit p95 8.2 ms; 1,750 socks = 70% of 2,500 CPU wall)* | `fly_app_concurrency >= 750` (15 m); or VM RAM `>= 60%` (15 m) | `fly_app_concurrency >= 1,024` (15 m, half sustained ≈ 256 rooms); or `rate(fly_instance_cpu_throttle[5m]) > 0` (5 m); or `cpu_busy_vcpu >= 0.75` (15 m); or VM RAM `>= 75%` (10 m); or `mem_pressure_some > 0` → scale to `performance-2x` |
+| **`performance-2x`** (2 dedicated vCPUs; single-machine ceiling) | ~$0.092 | **~768 rooms / ~3,072 socks** clean (`mapcro` 0.77 core, VM 1.27/2.0 vCPU, 32% RAM, commit p95 20 ms); **1,024 rooms / 4,096 socks** hits `mapcro`'s 1-core commit loop (`commit95 73–94 ms`, VM still 81%) | **`MAX_OPEN_ROOMS=560`**, **`ROOM_MEMORY_BYTES=1 GiB`**, **`MAX_SOCKETS_PER_IP=64`**, proxy **`1,500 / 2,300`** *(~73% of 768-room / 3,072-socket clean ceiling)* | `fly_app_concurrency >= 1,100` (15 m); or VM RAM `>= 60%` (15 m) | `fly_app_concurrency >= 1,536` (15 m, half of 3,072 clean ceiling ≈ 384 rooms); or `rate(fly_instance_cpu_throttle[5m]) > 0` (5 m); or `cpu_busy_vcpu >= 1.50` (15 m); or VM RAM `>= 75%` (10 m); or `mem_pressure_some > 0` → **Step 3 (Cells)** *(wider VM won't help)* |
 
 Exact Fly Prometheus expressions (all scoped to `app="mapcro"`):
 - Connections proxy: `sum(fly_app_concurrency{app="mapcro"})`
 - Memory % used: `1 - sum(fly_instance_memory_mem_available{app="mapcro"}) / sum(fly_instance_memory_mem_total{app="mapcro"})`
 - CPU throttle rate: `sum(rate(fly_instance_cpu_throttle{app="mapcro"}[5m]))` (any `> 0` sustained 5 m fires)
-- Shared-CPU burst credit (`shared-cpu-4x` only): `sum(fly_instance_cpu_balance{app="mapcro"})`
+- Shared-CPU burst credit (`shared-cpu-4x` only, prod max 200,000): `sum(fly_instance_cpu_balance{app="mapcro"})`
 - Memory pressure: `sum(fly_instance_memory_pressure_some{app="mapcro"}) > 0`
 
 Steps 1–3 triggers remain unchanged: **Step 1 (Tigris)** at >2 GB volume blobs or before any second
