@@ -2027,6 +2027,22 @@ async fn open_rooms_are_capped_and_idle_ones_make_way() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn sockets_per_ip_is_configurable_from_env() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let server = Server::start_with(dir.path(), None, &[("MAX_SOCKETS_PER_IP", "2")]);
+    let (board, token) = server.create_board();
+    let mut a = Client::new(0xf4);
+    let mut b = Client::new(0xf5);
+    a.connect(server.port, &board, &token).await.expect("a");
+    b.connect(server.port, &board, &token).await.expect("b");
+    let err = Client::new(0xf6).connect(server.port, &board, &token).await;
+    assert!(
+        err.is_err(),
+        "third socket past MAX_SOCKETS_PER_IP=2 must fail"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_csp_forbids_plugins() {
     // L1: `object-src` falls back to `'self'` unless set.
     let dir = tempfile::tempdir().expect("tempdir");

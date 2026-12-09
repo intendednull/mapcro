@@ -30,6 +30,9 @@ pub struct Config {
     /// are 87 MB resident. At the cap, an idle room is unloaded early; if none is idle, joins
     /// are refused with `busy` (M-B; journal 2026-11-07-security-fixes).
     pub max_open_rooms: usize,
+    /// Open WebSockets allowed per client address (`MAX_SOCKETS_PER_IP`, 32; IPv6 counts per /64,
+    /// security review M1).
+    pub max_sockets_per_ip: usize,
     /// What open rooms may occupy together by their estimates (`ROOM_MEMORY_BYTES`, 128 MiB). A
     /// room costs its document (kilobytes, up to ~20 MB at the schema's limits) plus a fixed
     /// base. Measured with `MALLOC_ARENA_MAX=2`: rooms of the largest documents fill the budget
@@ -144,6 +147,7 @@ const BOARD_MAX_OPS: usize = 100_000;
 const BOARD_MAX_BYTES: usize = 20 * 1024 * 1024;
 const MAX_OPEN_ROOMS: usize = 256;
 const ROOM_MEMORY_BYTES: usize = 128 * 1024 * 1024;
+const MAX_SOCKETS_PER_IP: usize = 32;
 
 fn num<T: std::str::FromStr>(
     var: &impl Fn(&str) -> Option<String>,
@@ -228,6 +232,10 @@ impl Config {
         if max_open_rooms == 0 {
             return Err("MAX_OPEN_ROOMS must be at least 1".into());
         }
+        let max_sockets_per_ip = num(&var, "MAX_SOCKETS_PER_IP", MAX_SOCKETS_PER_IP)?;
+        if max_sockets_per_ip == 0 {
+            return Err("MAX_SOCKETS_PER_IP must be at least 1".into());
+        }
         let room_memory_bytes = num(&var, "ROOM_MEMORY_BYTES", ROOM_MEMORY_BYTES)?;
         let max_boards = num(&var, "MAX_BOARDS", 5000)?;
         let max_storage_bytes = num(&var, "MAX_STORAGE_BYTES", 2 * 1024 * 1024 * 1024)?;
@@ -266,6 +274,7 @@ impl Config {
             room_idle,
             quota,
             max_open_rooms,
+            max_sockets_per_ip,
             room_memory_bytes,
             max_boards,
             max_storage_bytes,

@@ -35,9 +35,6 @@ const DEAD_AFTER: Duration = Duration::from_secs(40);
 const RATE_PER_SEC: f64 = 60.0;
 const BURST: f64 = 300.0;
 
-/// Open WebSockets per client address (security review M1). IPv6 counts per /64.
-pub const MAX_SOCKETS_PER_IP: usize = 32;
-
 /// Releases its slot in the per-IP count when the session ends, however it ends.
 struct IpSlot(AppState, std::net::IpAddr);
 impl Drop for IpSlot {
@@ -70,7 +67,7 @@ pub async fn upgrade(
     {
         let mut m = app.sockets.lock().unwrap_or_else(|e| e.into_inner());
         let n = m.entry(ip).or_insert(0);
-        if *n >= MAX_SOCKETS_PER_IP {
+        if *n >= app.config.max_sockets_per_ip {
             crate::metrics::get()
                 .ws_closes
                 .inc((crate::metrics::WsEnd::TooMany,));
