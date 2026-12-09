@@ -408,16 +408,22 @@ for (const target of LEVELS) {
 
   const srvBefore = await scrapeMetrics();
   stats = freshStats();
+  const holdStartUtc = new Date().toISOString();
   const holdStart = performance.now();
   await sleep(HOLD_S * 1000);
   const elapsed = (performance.now() - holdStart) / 1000;
+  const holdEndUtc = new Date().toISOString();
   const srvAfter = await scrapeMetrics();
 
   const openRooms = rooms.filter((r) => r.peers.some((p) => p.open)).length;
   const openSockets = rooms.reduce((a, r) => a + r.peers.filter((p) => p.open).length, 0);
+  const expectedSockets = target * (EDITORS + FOLLOWERS);
+  const missingSockets = Math.max(0, expectedSockets - openSockets);
   const totalCloses = Object.values(stats.wsCloses).reduce((a, b) => a + b, 0);
   const totalOpenErr = Object.values(rampErrors.wsOpenErr).reduce((a, b) => a + b, 0);
-  const errRate = (totalOpenErr + totalCloses) / Math.max(1, target * (EDITORS + FOLLOWERS));
+  const totalHttpErr = Object.values(rampErrors.httpErr).reduce((a, b) => a + b, 0);
+  const errRate = Math.max(missingSockets, totalOpenErr + totalCloses + totalHttpErr) / Math.max(1, expectedSockets);
+  const ackRate = stats.editsSent ? Math.round((stats.editsAcked / stats.editsSent) * 1000) / 1000 : 1;
   const p50 = quantile(stats.editRtt, 0.5), p95 = quantile(stats.editRtt, 0.95), p99 = quantile(stats.editRtt, 0.99);
   const maxRtt = stats.editRtt.length ? Math.round(Math.max(...stats.editRtt) * 10) / 10 : null;
   const fanP95 = quantile(stats.fanout, 0.95), tlP95 = quantile(stats.tlMs, 0.95);
@@ -430,9 +436,9 @@ for (const target of LEVELS) {
   } : null;
 
   const row = {
-    ts: new Date().toISOString(), targetRooms: target, openRooms, openSockets, rampSec,
+    startUtc: holdStartUtc, endUtc: holdEndUtc, targetRooms: target, openRooms, openSockets, rampSec,
     holdSec: Math.round(elapsed * 10) / 10, editsSent: stats.editsSent, editsAcked: stats.editsAcked,
-    editsPerSec: Math.round((stats.editsAcked / elapsed) * 10) / 10,
+    ackRate, editsPerSec: Math.round((stats.editsAcked / elapsed) * 10) / 10,
     editP50Ms: p50, editP95Ms: p95, editP99Ms: p99, editMaxMs: maxRtt, fanoutP95Ms: fanP95,
     presPerSec: Math.round((stats.presSent / elapsed) * 10) / 10,
     tlOk: stats.tlOk, tl304: stats.tl304, tlErr: stats.tlErr, tlP95Ms: tlP95,
@@ -441,10 +447,10 @@ for (const target of LEVELS) {
   };
   if (OUT_FILE) appendFileSync(OUT_FILE, JSON.stringify(row) + "\n");
   console.log(
-    `level=${target} rooms=${openRooms} socks=${openSockets} (ramp ${rampSec}s) | ` +
-    `edits=${row.editsPerSec}/s rtt p50=${p50} p95=${p95} p99=${p99} max=${maxRtt}ms fan95=${fanP95}ms | ` +
+    `[${holdStartUtc.slice(11, 19)}..${holdEndUtc.slice(11, 19)}] level=${target} rooms=${openRooms} socks=${openSockets}/${expectedSockets} (ramp ${rampSec}s) | ` +
+    `edits=${row.editsPerSec}/s(${Math.round(ackRate * 100)}%) rtt p50=${p50} p95=${p95} p99=${p99} max=${maxRtt}ms fan95=${fanP95}ms | ` +
     `pres=${row.presPerSec}/s tl=${stats.tlOk}/${stats.tl304}e${stats.tlErr}(p95=${tlP95}ms) | ` +
-    `err=${(errRate * 100).toFixed(1)}% openErr=${JSON.stringify(rampErrors.wsOpenErr)} closes=${JSON.stringify(stats.wsCloses)} rej=${JSON.stringify(stats.editsRejected)}` +
+    `err=${(errRate * 100).toFixed(1)}% httpErr=${JSON.stringify(rampErrors.httpErr)} openErr=${JSON.stringify(rampErrors.wsOpenErr)} closes=${JSON.stringify(stats.wsCloses)} rej=${JSON.stringify(stats.editsRejected)}` +
     (srv ? ` | srv rooms=${srv.rooms_open} conns=${srv.conns_open} rss=${srv.rss_mb}MB anon=${srv.anon_mb}MB cpu=${srv.cpu_cores}c commit95=${srv.commit_p95_ms}ms ack95=${srv.ack_p95_ms}ms` : "")
   );
 
