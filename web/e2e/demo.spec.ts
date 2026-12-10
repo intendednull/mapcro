@@ -1,4 +1,4 @@
-// One-click "Try the demo" flow backed by the rotating public-match pool (desktop and phone):
+// One-click "Try it now" flow backed by the rotating public-match pool (desktop and phone):
 // - one click creates a personal copy of a welcome board with a random pooled public match loaded
 //   at Full replay tier (ready to scrub, play, and draw), skipping JoinCard;
 // - empty pool hides the demo button cleanly;
@@ -83,7 +83,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => server.stop());
 
-test("desktop: Try the demo opens a personal copy in Full replay Player, ready to play, draw, and browse Welcome scene", async ({ browser }) => {
+test("desktop: Try it now opens a personal copy in Full replay Player, ready to play, draw, and browse Welcome scene", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const errors: string[] = [];
@@ -95,6 +95,7 @@ test("desktop: Try the demo opens a personal copy in Full replay Player, ready t
   await page.goto(server.url);
   const demoBtn = page.getByTestId("try-demo");
   await expect(demoBtn).toBeVisible();
+  await expect(demoBtn).toHaveText("Try it now");
   const demoBox = (await demoBtn.boundingBox())!;
   const openBox = (await page.getByTestId("open-match").boundingBox())!;
   expect(demoBox.y).toBeLessThan(openBox.y);
@@ -127,7 +128,7 @@ test("desktop: Try the demo opens a personal copy in Full replay Player, ready t
   await ctx.close();
 });
 
-test("phone: Try the demo fits cleanly above the fold and lands in Phone Player with Full replay", async ({ browser }) => {
+test("phone: Try it now fits cleanly above the fold and lands in Phone Player with Full replay", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   const errors: string[] = [];
@@ -139,6 +140,7 @@ test("phone: Try the demo fits cleanly above the fold and lands in Phone Player 
   await page.goto(server.url);
   const demoBtn = page.getByTestId("try-demo");
   await expect(demoBtn).toBeVisible();
+  await expect(demoBtn).toHaveText("Try it now");
   const box = (await demoBtn.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   expect(box.y + box.height).toBeLessThan(844);
@@ -162,7 +164,7 @@ test("phone: Try the demo fits cleanly above the fold and lands in Phone Player 
   await ctx.close();
 });
 
-test("empty pool hides the Try the demo button cleanly", async ({ browser }) => {
+test("empty pool hides the Try it now button cleanly", async ({ browser }) => {
   const replayDir = mkdtempSync(join(tmpdir(), "mapcro-e2e-demo-empty-"));
   const empty = new Server(undefined, {
     REPLAY_DIR: replayDir,

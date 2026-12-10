@@ -137,7 +137,7 @@ export function Landing() {
     if (match) markOpened(r.board, match);
     location.assign(shareUrl(location.origin, r.board, r.owner_token));
   };
-  // ---- Try the demo: personal copy of a recent public match from the server's rotating pool ----
+  // ---- Try it now: personal copy of a recent public match from the server's rotating pool ----
   const [demoReady, setDemoReady] = createSignal(true);
   const [demoing, setDemoing] = createSignal(false);
   const [demoError, setDemoError] = createSignal("");
@@ -185,7 +185,7 @@ export function Landing() {
               <svg class="ico demo-play" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M8 5.5v13l11-6.5-11-6.5z" fill="currentColor" stroke="none" />
               </svg>
-              {demoing() ? "Opening…" : "Try the demo"}
+              {demoing() ? "Opening…" : "Try it now"}
             </button>
             <span class="muted demo-hint">Jump into a recent public Deadlock match</span>
           </div>
