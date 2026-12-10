@@ -452,6 +452,8 @@ design; `pack.rs` is the manifest (`SCHEMA` = 4).
   input and the scoreboard's values (kills, assists, level, max health) at `floor(t)` are those
   at t: 0 of 27,540 and 28,548 hero-frames differ on the two matches (2026-11-14).
 
+- **deadlock-api public match discovery (`GET /v1/matches/recently-fetched`) & `ECitadelMatchMode`:** returns ~2–3k matches fetched in the last 10 minutes (100 req/s per IP, no ClickHouse budget) with `game_mode` (`1` = standard 6v6 Normal) and `match_mode` (`0` Invalid, `1` Unranked, `2` PrivateLobby, `3` CoopBot, `4` Ranked, `5` ServerTest, `6` Tutorial, `7` HeroLabs, `8` NewPlayerPlacement). About 25% of recent public matches already carry free stored replay salts under `/v1/matches/{id}/salts?disable_steam=true` (zero Steam quota). Never deserialise `players` / `account_id` from the response (`crates/server/src/demo.rs`).
+
 ## Keeping this current
 
 Any agent that learns something about replay data, game files or an external source adds a line

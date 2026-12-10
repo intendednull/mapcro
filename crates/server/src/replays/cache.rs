@@ -4,7 +4,7 @@ use super::{ATTACHED_MAX, EXTS, scope_of};
 use crate::{AppState, links};
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path as FsPath, PathBuf};
 use std::time::{Duration, SystemTime};
 use tokio::io::AsyncReadExt;
@@ -180,7 +180,7 @@ pub(super) fn age(path: &FsPath) -> Duration {
         .unwrap_or_default()
 }
 
-pub(super) fn write_atomic(path: &FsPath, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &FsPath, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
@@ -204,11 +204,12 @@ pub(super) fn publish(dir: &FsPath, name: &str, bytes: &[u8]) -> std::io::Result
 /// last name goes.
 #[cfg(test)]
 pub(super) fn trim_cache(cache: &FsPath, max: u64) {
-    trim_cache_keeping(cache, max, None);
+    trim_cache_keeping(cache, max, &HashSet::new());
 }
 
-/// Like [`trim_cache`], preserving `keep` (e.g. the demo match's `-cdn.json`) from eviction.
-pub(super) fn trim_cache_keeping(cache: &FsPath, max: u64, keep: Option<&str>) {
+/// Like [`trim_cache`], preserving every filename in `keep` (e.g. pooled demo matches' `-cdn.json`)
+/// from eviction while they remain in the pool.
+pub(super) fn trim_cache_keeping(cache: &FsPath, max: u64, keep: &HashSet<String>) {
     use std::os::unix::fs::MetadataExt;
     let Ok(rd) = std::fs::read_dir(cache) else {
         return;
@@ -237,7 +238,10 @@ pub(super) fn trim_cache_keeping(cache: &FsPath, max: u64, keep: Option<&str>) {
         if total <= max {
             break;
         }
-        if keep.is_some_and(|k| p.file_name().and_then(|n| n.to_str()) == Some(k)) {
+        if p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| keep.contains(n))
+        {
             continue;
         }
         if std::fs::remove_file(&p).is_ok() {

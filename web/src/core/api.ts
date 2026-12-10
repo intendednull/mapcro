@@ -156,8 +156,16 @@ export interface DemoCreated {
 export function demoRefusal(status: number, code?: string): string {
   if (status === 429 || code === "rate_limited") return "Too many boards created. Try again later.";
   if (status === 507) return "Server is full right now. Try again later.";
-  if (status === 503 || code === "demo_unavailable") return "Demo unavailable right now.";
+  if (status === 503 || code === "demo_unavailable") return "Demo is being refreshed. Try again soon.";
   return "Couldn't open the demo. Try again.";
+}
+
+/** Whether the server's rotating public demo pool currently has at least one ready match. */
+export async function demoAvailable(): Promise<boolean> {
+  const r = await fetch("/api/demo").catch(() => undefined);
+  if (!r || !r.ok) return true;
+  const body = (await r.json().catch(() => undefined)) as { available?: unknown } | undefined;
+  return body?.available !== false;
 }
 
 /** Create a personal copy of the curated demo board with its pre-cached match attached. */

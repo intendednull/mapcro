@@ -151,7 +151,9 @@ fn trim_cache_keeping_protects_the_demo_timeline() {
             .and_then(|f| f.set_modified(t))
             .expect("mtime");
     }
-    trim_cache_keeping(dir.path(), 200, Some("demo-cdn.json"));
+    let keep: std::collections::HashSet<String> =
+        ["demo-cdn.json".to_owned()].into_iter().collect();
+    trim_cache_keeping(dir.path(), 200, &keep);
     assert!(dir.path().join("demo-cdn.json").exists());
     assert!(!dir.path().join("older.json").exists());
     assert!(dir.path().join("newer.json").exists());

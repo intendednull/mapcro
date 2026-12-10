@@ -50,6 +50,8 @@ pub struct AppState {
     pub imports: Arc<tokio::sync::Semaphore>,
     /// In-flight board imports per client address key (boardfile.rs, TD-44).
     pub imports_by_ip: Arc<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>>,
+    /// Rotating pool of recent public matches served by `GET/POST /api/demo` (demo.rs).
+    pub demo_pool: demo::DemoPool,
 }
 
 /// Gzip or zstd for a client that accepts it: for the timeline routes, whose JSON is 1–2 MB and
@@ -189,9 +191,15 @@ async fn serve() {
         exports: Arc::new(tokio::sync::Semaphore::new(boardfile::export_budget_kib())),
         imports: Arc::new(tokio::sync::Semaphore::new(boardfile::IMPORTS_AT_ONCE)),
         imports_by_ip: Arc::default(),
+        demo_pool: demo::DemoPool::load(
+            &config.data_dir,
+            config.demo_pool_size.max(1),
+            config.demo_seed_match_id,
+        ),
         config: Arc::new(config.clone()),
     };
     replays::spawn(state.clone());
+    demo::spawn(state.clone());
     sessions::spawn_housekeeping(state.clone());
     metrics::spawn(state.clone());
     // Bound before the public listener, so its address is out before "listening on" below.
@@ -204,7 +212,7 @@ async fn serve() {
     let mut app = Router::new()
         .route("/healthz", get(api::healthz))
         .route("/ws", get(ws::upgrade))
-        .route("/api/demo", post(demo::create_demo))
+        .route("/api/demo", get(demo::status).post(demo::create_demo))
         .route("/api/boards", post(api::create_board))
         .route(
             "/api/boards/{board}/links",

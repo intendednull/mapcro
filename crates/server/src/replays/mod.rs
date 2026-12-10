@@ -47,9 +47,10 @@ use std::path::Path as FsPath;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use cache::{attached_path, cache_dir, cached_path, read_attached, write_atomic};
+pub(crate) use cache::write_atomic;
+use cache::{attached_path, cache_dir, cached_path, exists_any, read_attached};
 use fetch::auto_fetch;
-use state::{SALT_PASS_S, lock, queue_usage};
+use state::{SALT_PASS_S, lock, queue_usage, schedule};
 
 /// Limits, from the environment, read once (spec §11 lists them with their defaults).
 pub struct Settings {
@@ -322,4 +323,110 @@ pub async fn attach_cached_only(app: &AppState, board: &str, id: u64) -> bool {
         return false;
     }
     true
+}
+
+/// Base URL of deadlock-api (honours `MATCH_API_BASE` for tests).
+pub fn api_base() -> &'static str {
+    &settings().api_base
+}
+
+/// Free salts lookup (`disable_steam=true` ONLY — never spends Steam quota). Blocking.
+pub fn free_salts(id: &str) -> Result<Option<(u32, u64)>, &'static str> {
+    match fetch::read_salts(id, false)? {
+        fetch::Read::Salts(cluster, salt) => Ok(Some((cluster, salt))),
+        fetch::Read::Limited(_) => Err("upstream_limited"),
+        fetch::Read::NoSalt | fetch::Read::NoRow | fetch::Read::HasMetadata => Ok(None),
+    }
+}
+
+/// True when the replay queue is completely idle: no user uploads, fetches, downloads, waiting
+/// reservations, queued inbox demos, or active parses. Used by the demo pool scanner so background
+/// demo refreshes never starve real users' parses.
+pub fn queue_is_idle(app: &AppState) -> bool {
+    let Some(root) = root(app) else {
+        return false;
+    };
+    let j = lock();
+    if !(j.fetching.is_empty()
+        && j.uploading.is_empty()
+        && j.downloading.is_empty()
+        && j.line.is_empty()
+        && j.granted.is_empty()
+        && j.queued_order.is_empty()
+        && j.parsing_now == 0)
+    {
+        return false;
+    }
+    drop(j);
+    !std::fs::read_dir(root.join("inbox"))
+        .map(|mut rd| {
+            rd.any(|e| {
+                e.ok()
+                    .is_some_and(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Whether a CDN replay job for `id` recently failed in the worker.
+pub fn cdn_job_failed(id: u64) -> bool {
+    let job = job_name(&id.to_string(), "cdn");
+    lock().failed.contains_key(&job)
+}
+
+/// Download a public demo directly into the sandboxed replay worker's `inbox/` ONLY if the queue
+/// is currently idle. Uses the normal download cap, magic check, and worker sandbox.
+pub async fn enqueue_low_priority_cdn(
+    app: &AppState,
+    id: u64,
+    cluster: u32,
+    salt: u64,
+) -> Result<(), &'static str> {
+    let Some(root) = root(app).map(FsPath::to_owned) else {
+        return Err("off");
+    };
+    let id_str = id.to_string();
+    let job = job_name(&id_str, "cdn");
+    if !queue_is_idle(app) {
+        return Err("busy");
+    }
+    if cached_path(app, &job).exists() {
+        return Ok(());
+    }
+    {
+        let mut j = lock();
+        if !j.fetching.is_empty()
+            || !j.uploading.is_empty()
+            || !j.downloading.is_empty()
+            || !j.line.is_empty()
+            || !j.granted.is_empty()
+            || j.parsing_now > 0
+            || exists_any(&root.join("inbox"), &job)
+        {
+            return Err("busy");
+        }
+        j.failed.remove(&job);
+        j.fetching.insert(job.clone());
+        j.downloading.insert(job.clone());
+        j.flight.insert(job.clone(), settings().max_download);
+        let seq = j.seq;
+        j.seq += 1;
+        j.owner.insert(job.clone(), ("demo-pool".to_owned(), seq));
+    }
+    let (r2, id2, j2) = (root.clone(), id_str.clone(), job.clone());
+    let outcome =
+        tokio::task::spawn_blocking(move || fetch::download(&r2, &id2, &j2, cluster, salt))
+            .await
+            .unwrap_or(Err("internal"));
+    {
+        let mut j = lock();
+        j.fetching.remove(&job);
+        j.downloading.remove(&job);
+        j.flight.remove(&job);
+        if outcome.is_err() {
+            j.owner.remove(&job);
+        }
+        schedule(&mut j, &root);
+    }
+    outcome.map(|_| ())
 }

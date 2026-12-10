@@ -24,10 +24,13 @@ pub fn spawn(app: AppState) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let demo_file = crate::demo::cache_filename(app.config.demo_match_id);
         loop {
             tick.tick().await;
-            let (root, cache, keep) = (root.clone(), cache_dir(&app), demo_file.clone());
+            let (root, cache, keep) = (
+                root.clone(),
+                cache_dir(&app),
+                app.demo_pool.protected_filenames(),
+            );
             let _ = tokio::task::spawn_blocking(move || collect(&root, &cache, &keep)).await;
         }
     });
@@ -112,7 +115,7 @@ fn ingest(r: &mapcro_replay::JobStats) {
     }
 }
 
-fn collect(root: &FsPath, cache: &FsPath, keep: &str) {
+fn collect(root: &FsPath, cache: &FsPath, keep: &HashSet<String>) {
     let s = settings();
     let fail = |job: &str, why: &'static str| {
         lock().failed.insert(job.to_owned(), (why, Instant::now()));
@@ -291,7 +294,7 @@ fn collect(root: &FsPath, cache: &FsPath, keep: &str) {
     }
     lock().failed.retain(|_, (_, at)| at.elapsed() < FAILED_FOR);
     order(root);
-    trim_cache_keeping(cache, s.max_cache_bytes, Some(keep));
+    trim_cache_keeping(cache, s.max_cache_bytes, keep);
 }
 
 /// The queue as it stands: note what's parsing and since when, put the queued files in the fair

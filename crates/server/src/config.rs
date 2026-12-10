@@ -53,8 +53,14 @@ pub struct Config {
     /// The feedback form (spec §11a, feedback.rs): on when `FEEDBACK_GITHUB_TOKEN_FILE` names a
     /// file holding a usable token. Unset, unreadable or empty: off (the client hides it).
     pub feedback: Option<FeedbackConfig>,
-    /// Pre-cached match id attached to one-click demo boards (`DEMO_MATCH_ID`, demo.rs).
-    pub demo_match_id: u64,
+    /// Target number of recent public matches in the rotating demo pool (`DEMO_POOL_SIZE`, default 6).
+    /// Set to 0 to disable background scanning.
+    pub demo_pool_size: usize,
+    /// Interval between background demo pool scans (`DEMO_SCAN_INTERVAL_S`, default 4 hours).
+    pub demo_scan_interval: std::time::Duration,
+    /// Optional verified-public cached match id used to seed an empty pool on first boot before
+    /// the scanner fills current-patch matches (`DEMO_SEED_MATCH_ID`, default `142815246`; `none`/`0` disables).
+    pub demo_seed_match_id: Option<u64>,
 }
 
 /// Where feedback goes and how much of it is allowed.
@@ -265,12 +271,25 @@ impl Config {
             }
         }
         let feedback = feedback(&var)?;
-        let demo_match_id = num(&var, "DEMO_MATCH_ID", crate::demo::DEFAULT_MATCH_ID)?;
-        if !crate::matches::valid_id(&demo_match_id.to_string()) {
-            return Err(format!(
-                "DEMO_MATCH_ID {demo_match_id} is not a valid match id"
-            ));
-        }
+        let demo_pool_size = num(&var, "DEMO_POOL_SIZE", crate::demo::DEFAULT_POOL_SIZE)?.min(12);
+        let demo_scan_interval = std::time::Duration::from_secs(num(
+            &var,
+            "DEMO_SCAN_INTERVAL_S",
+            crate::demo::DEFAULT_SCAN_INTERVAL_S,
+        )?);
+        let demo_seed_match_id = match var("DEMO_SEED_MATCH_ID") {
+            None => Some(crate::demo::DEFAULT_SEED_MATCH_ID),
+            Some(v) if v.eq_ignore_ascii_case("none") || v == "0" => None,
+            Some(v) => {
+                let id: u64 = v
+                    .parse()
+                    .map_err(|_| "DEMO_SEED_MATCH_ID must be a match id or 'none'")?;
+                if !crate::matches::valid_id(&id.to_string()) {
+                    return Err(format!("DEMO_SEED_MATCH_ID {id} is not a valid match id"));
+                }
+                Some(id)
+            }
+        };
         Ok(Config {
             addr: SocketAddr::new(host, port),
             data_dir,
@@ -289,7 +308,9 @@ impl Config {
             replay_dir,
             metrics_addr,
             feedback,
-            demo_match_id,
+            demo_pool_size,
+            demo_scan_interval,
+            demo_seed_match_id,
         })
     }
 }

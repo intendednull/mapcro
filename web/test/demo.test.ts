@@ -10,7 +10,7 @@ describe("demo API helpers", () => {
   it("maps refusal statuses to friendly messages", () => {
     expect(demoRefusal(429, "rate_limited")).toContain("Too many boards");
     expect(demoRefusal(507)).toContain("full");
-    expect(demoRefusal(503, "demo_unavailable")).toContain("unavailable");
+    expect(demoRefusal(503, "demo_unavailable")).toContain("refreshed");
     expect(demoRefusal(500)).toContain("Try again");
   });
 

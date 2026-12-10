@@ -37,7 +37,7 @@ pub(super) async fn auto_fetch(app: &AppState, board: &str, id: &str, client: Cl
     let refresh = match job_state(app, &job) {
         State_::None => false,
         State_::Done => {
-            if crate::demo::is_demo_match(app, id) {
+            if app.demo_pool.contains(id) {
                 return;
             }
             let tried = lock().refreshed.contains(id);
@@ -224,7 +224,7 @@ fn agent(timeout: Duration) -> ureq::Agent {
 
 /// How one salts read went.
 #[derive(Debug, PartialEq)]
-enum Read {
+pub(super) enum Read {
     Salts(u32, u64),
     /// A stored row without a replay salt.
     NoSalt,
@@ -268,7 +268,7 @@ fn salts(id: &str, ended: Option<u64>) -> Result<(u32, u64), (&'static str, Opti
 
 /// One read of the salts endpoint: free (`steam: false`, `disable_steam=true`) or one that may
 /// ask Steam. Counted under its own endpoint, so `stats` shows the Steam-capable ones apart.
-fn read_salts(id: &str, steam: bool) -> Result<Read, &'static str> {
+pub(super) fn read_salts(id: &str, steam: bool) -> Result<Read, &'static str> {
     use crate::metrics::{ApiResult, Endpoint};
     let s = settings();
     let (endpoint, query) = if steam {
@@ -335,7 +335,7 @@ fn read_salts(id: &str, steam: bool) -> Result<Read, &'static str> {
 }
 
 /// The demo, streamed to `inbox/.<job>.part` under the size cap. Blocking.
-fn download(
+pub(super) fn download(
     root: &FsPath,
     id: &str,
     job: &str,

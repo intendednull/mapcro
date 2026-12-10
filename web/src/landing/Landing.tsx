@@ -2,8 +2,8 @@
 // sandbox board (you get its owner link, kept on this device), or reopen one. In the Windows
 // app, a replay comes from its replay picker (`ReplayPicker.tsx`), not a file dialog.
 
-import { For, Show, createSignal, onCleanup } from "solid-js";
-import { Api, createDemo, sessionUrl, shareUrl } from "../core/api";
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { Api, createDemo, demoAvailable, sessionUrl, shareUrl } from "../core/api";
 import { type KnownBoard, askRename, askStartAt, forgetBoard, knownBoards, loadMe, markJoined, markOpened, rememberBoard, restoreBoard, saveMe } from "../core/device";
 import { Wordmark } from "../ui/Wordmark";
 import { FRESH_BOARD } from "../board/roster";
@@ -137,9 +137,15 @@ export function Landing() {
     if (match) markOpened(r.board, match);
     location.assign(shareUrl(location.origin, r.board, r.owner_token));
   };
-  // ---- Try the demo: personal copy of a curated board with a cached match loaded ----
+  // ---- Try the demo: personal copy of a recent public match from the server's rotating pool ----
+  const [demoReady, setDemoReady] = createSignal(true);
   const [demoing, setDemoing] = createSignal(false);
   const [demoError, setDemoError] = createSignal("");
+  onMount(() => {
+    void demoAvailable().then((ok) => {
+      if (!left) setDemoReady(ok);
+    });
+  });
   const tryDemo = async () => {
     if (demoing()) return;
     setDemoing(true);
@@ -173,15 +179,17 @@ export function Landing() {
       </header>
       <main class="landing-body">
         <h1>A shared minimap for macro coaching.</h1>
-        <div class="landing-demo" data-testid="demo-cta">
-          <button class="btn accent demo-btn" type="button" data-testid="try-demo" disabled={demoing()} onClick={() => void tryDemo()}>
-            <svg class="ico demo-play" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M8 5.5v13l11-6.5-11-6.5z" fill="currentColor" stroke="none" />
-            </svg>
-            {demoing() ? "Opening…" : "Try the demo"}
-          </button>
-          <span class="muted demo-hint">Jump into a loaded Deadlock match</span>
-        </div>
+        <Show when={demoReady()}>
+          <div class="landing-demo" data-testid="demo-cta">
+            <button class="btn accent demo-btn" type="button" data-testid="try-demo" disabled={demoing()} onClick={() => void tryDemo()}>
+              <svg class="ico demo-play" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 5.5v13l11-6.5-11-6.5z" fill="currentColor" stroke="none" />
+              </svg>
+              {demoing() ? "Opening…" : "Try the demo"}
+            </button>
+            <span class="muted demo-hint">Jump into a recent public Deadlock match</span>
+          </div>
+        </Show>
         <Show when={demoError()}>
           <p class="error demo-error" data-testid="demo-error">
             {demoError()}
