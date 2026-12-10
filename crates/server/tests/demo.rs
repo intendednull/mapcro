@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod support;
 
-const DEMO_MATCH_ID: u64 = 147_692_438;
+const DEMO_MATCH_ID: u64 = 142_815_246;
 
 struct Server {
     child: Child,
@@ -159,7 +159,7 @@ fn demo_creates_distinct_personal_copies_and_serves_cached_replay_with_zero_upst
     assert_ne!(token1, token2);
     assert_eq!(v1["title"], "Demo match");
     assert_eq!(v1["match_id"], DEMO_MATCH_ID);
-    assert_eq!(v1["t"], 730);
+    assert_eq!(v1["t"], 600);
 
     // Attached match list holds the demo match, and fetching its timeline serves the cached replay.
     let (ms_status, ms_json) = srv.get_json(&format!("/api/boards/{board1}/matches"), token1);

@@ -10,11 +10,11 @@ import { expect, test } from "./fixtures";
 import { range } from "./match-helpers";
 import { Server, TIMELINE_FORMAT } from "./server";
 
-const DEMO_MATCH_ID = 147_692_438;
+const DEMO_MATCH_ID = 142_815_246;
 
 /** Write a synthetic full-replay timeline for the demo match into `server`'s replay cache. */
 function seedCachedDemoReplay(dataDir: string) {
-  const N = 1200; // 20:00 — covers the 12:10 (730 s) demo start timestamp
+  const N = 1200; // 20:00 — covers the 10:00 (600 s) demo start timestamp
   const dir = join(dataDir, "replays");
   mkdirSync(dir, { recursive: true });
   const tl = {
@@ -93,9 +93,9 @@ test("desktop: Try the demo opens a personal copy in Full replay Player, ready t
   await expect(page).toHaveURL(/\/b\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{43}$/);
   // First-time visitor skips the JoinCard modal.
   await expect(page.getByTestId("join-card")).toHaveCount(0);
-  // Full replay loaded and positioned at the curated 12:10 moment.
+  // Full replay loaded and positioned at the 10:00 moment.
   await expect(page.getByTestId("match-tier")).toHaveText("Full replay");
-  await expect(page.getByTestId("match-clock")).toContainText("12:10 /");
+  await expect(page.getByTestId("match-clock")).toContainText("10:00 /");
   await expect(page.locator(".mm-overlay.map .tok")).toHaveCount(12);
 
   // Play / pause works.
@@ -113,14 +113,10 @@ test("desktop: Try the demo opens a personal copy in Full replay Player, ready t
   await page.mouse.up();
   await expect(page.locator(".mm-overlay.map .ink")).toHaveCount(1);
 
-  // Curated scenes exist with their illustrative arrows/callouts/notes.
+  // Welcome scene exists.
   const sceneCards = page.locator('[data-testid="scene-card"]');
-  await expect(sceneCards).toHaveCount(2);
-  await expect(sceneCards.nth(0)).toContainText("Yellow Rift contest");
-  await expect(sceneCards.nth(1)).toContainText("Mid-Boss setup");
-  await sceneCards.nth(0).click();
-  await expect(page.locator(".mm-overlay.map .arrow")).toHaveCount(2);
-  await expect(page.locator(".mm-overlay.map .co")).toHaveCount(2);
+  await expect(sceneCards).toHaveCount(1);
+  await expect(sceneCards.nth(0)).toContainText("Welcome");
 
   expect(errors).toEqual([]);
   await ctx.close();
@@ -148,7 +144,7 @@ test("phone: Try the demo fits cleanly above the fold and lands in Phone Player 
   await expect(page).toHaveURL(/\/b\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{43}$/);
   await expect(page.getByTestId("join-card")).toHaveCount(0);
   await expect(page.getByTestId("match-tier")).toHaveText("Full replay");
-  await expect(page.getByTestId("match-clock")).toContainText("12:10 /");
+  await expect(page.getByTestId("match-clock")).toContainText("10:00 /");
 
   const boardOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(boardOverflow).toBeLessThanOrEqual(0);
