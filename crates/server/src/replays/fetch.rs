@@ -37,6 +37,9 @@ pub(super) async fn auto_fetch(app: &AppState, board: &str, id: &str, client: Cl
     let refresh = match job_state(app, &job) {
         State_::None => false,
         State_::Done => {
+            if crate::demo::is_demo_match(app, id) {
+                return;
+            }
             let tried = lock().refreshed.contains(id);
             if tried || !stale(app, &job).await {
                 return;

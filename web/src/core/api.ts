@@ -144,6 +144,33 @@ export async function canOpen(board: string, token: string, via?: Via): Promise<
   return r && (r.status === 401 || r.status === 403 || r.status === 404) ? "no" : "unknown";
 }
 
+export interface DemoCreated {
+  board: string;
+  owner_token: string;
+  title: string;
+  match_id: number;
+  t: number;
+}
+
+/** Friendly refusal text for `POST /api/demo`. */
+export function demoRefusal(status: number, code?: string): string {
+  if (status === 429 || code === "rate_limited") return "Too many boards created. Try again later.";
+  if (status === 507) return "Server is full right now. Try again later.";
+  if (status === 503 || code === "demo_unavailable") return "Demo unavailable right now.";
+  return "Couldn't open the demo. Try again.";
+}
+
+/** Create a personal copy of the curated demo board with its pre-cached match attached. */
+export async function createDemo(): Promise<DemoCreated | { error: string }> {
+  const r = await fetch("/api/demo", { method: "POST" }).catch(() => undefined);
+  if (!r) return { error: "Offline. Try again." };
+  if (!r.ok) {
+    const body = (await r.json().catch(() => undefined)) as { error?: unknown } | undefined;
+    return { error: demoRefusal(r.status, typeof body?.error === "string" ? body.error : undefined) };
+  }
+  return (await r.json()) as DemoCreated;
+}
+
 /** Session links: `https://host/s/<session>?tab=<tab>#<token>` (§3.1, §7.1). */
 export function sessionUrl(origin: string, session: string, token: string, tab?: string) {
   return `${origin}/s/${session}${tab ? `?tab=${tab}` : ""}#${token}`;

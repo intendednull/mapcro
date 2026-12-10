@@ -40,6 +40,11 @@
 .landing-body h1 { font: 400 40px/1.1 var(--display); margin: 0 0 12px; }
 .landing-body h2 { font: 600 13px var(--ui); margin: 36px 0 8px; color: var(--muted); }
 .landing-body .muted { font-size: 14px; max-width: 54ch; }
+.landing-demo { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 22px 0 4px; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 88%, var(--accent) 12%); border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line)); }
+.demo-btn { height: 46px; padding: 0 20px; font-size: 14px; font-weight: 700; gap: 8px; }
+.demo-play { width: 15px; height: 15px; }
+.demo-hint { margin: 0; color: var(--muted); }
+.demo-error { margin: 8px 0 0; }
 .new-board { display: flex; gap: 10px; margin-top: 28px; }
 .new-board .input { flex: 1; }
 .new-board .btn { height: 46px; padding: 0 18px; font-size: 14px; }
@@ -536,6 +541,10 @@ svg[data-tool="select"] .pl-skull[data-recap] { pointer-events: auto; cursor: po
 /* Nothing to drag from on a touch screen. */
 @media (pointer: coarse) { .replay-help-drop { display: none; } }
 @media (max-width: 699px) {
+  .landing-body { padding-top: 32px; }
+  .landing-body h1 { font-size: 32px; }
+  .landing-demo { gap: 8px; }
+  .demo-btn { width: 100%; justify-content: center; }
   /* The match id gets the whole row; the file and Open match share the next. */
   .open-match { flex-wrap: wrap; }
   .open-match .input { flex: 1 0 100%; }

@@ -15,6 +15,7 @@ label! {
     pub enum Route: "route" {
         Healthz => "healthz",
         Ws => "ws",
+        Demo => "demo",
         Boards => "boards",
         BoardLinks => "board_links",
         BoardLink => "board_link",
@@ -51,6 +52,7 @@ impl Route {
         match t {
             "/healthz" => Route::Healthz,
             "/ws" => Route::Ws,
+            "/api/demo" => Route::Demo,
             "/api/boards" => Route::Boards,
             "/api/boards/{board}/links" => Route::BoardLinks,
             "/api/boards/{board}/links/{link}" => Route::BoardLink,
@@ -210,7 +212,7 @@ impl From<&mapcro_schema::Reject> for RejectReason {
 
 label! {
     /// How a board came to be.
-    pub enum How: "how" { New => "new", Clone => "clone", Import => "import" }
+    pub enum How: "how" { New => "new", Clone => "clone", Import => "import", Demo => "demo" }
 }
 
 label! {

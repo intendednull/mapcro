@@ -47,7 +47,7 @@ use std::path::Path as FsPath;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use cache::{attached_path, cache_dir, read_attached, write_atomic};
+use cache::{attached_path, cache_dir, cached_path, read_attached, write_atomic};
 use fetch::auto_fetch;
 use state::{SALT_PASS_S, lock, queue_usage};
 
@@ -297,4 +297,29 @@ pub async fn attach_imported(app: &AppState, board: &str, ids: &[u64], client: C
     }
     auto_fetch(app, board, &first.to_string(), client).await;
     kept
+}
+
+/// Whether the server has the replay tier enabled and a cached `-cdn.json` timeline for `id`.
+pub async fn has_cached_cdn(app: &AppState, id: u64) -> bool {
+    if root(app).is_none() {
+        return false;
+    }
+    let path = cached_path(app, &job_name(&id.to_string(), "cdn"));
+    tokio::fs::try_exists(path).await.unwrap_or(false)
+}
+
+/// Attach a pre-cached match to `board` without triggering a Steam/CDN fetch or queue parse.
+pub async fn attach_cached_only(app: &AppState, board: &str, id: u64) -> bool {
+    let path = attached_path(app, board);
+    let bytes = serde_json::to_vec(&[id]).unwrap_or_default();
+    let written = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(path.parent().unwrap_or(FsPath::new(".")))?;
+        write_atomic(&path, &bytes)
+    })
+    .await;
+    if !matches!(written, Ok(Ok(()))) {
+        tracing::warn!("demo board match list not written");
+        return false;
+    }
+    true
 }

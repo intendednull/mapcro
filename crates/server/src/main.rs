@@ -5,6 +5,7 @@ mod auth;
 mod boardfile;
 mod codec;
 mod config;
+mod demo;
 mod feedback;
 mod links;
 mod lookup;
@@ -203,6 +204,7 @@ async fn serve() {
     let mut app = Router::new()
         .route("/healthz", get(api::healthz))
         .route("/ws", get(ws::upgrade))
+        .route("/api/demo", post(demo::create_demo))
         .route("/api/boards", post(api::create_board))
         .route(
             "/api/boards/{board}/links",

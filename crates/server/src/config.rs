@@ -53,6 +53,8 @@ pub struct Config {
     /// The feedback form (spec §11a, feedback.rs): on when `FEEDBACK_GITHUB_TOKEN_FILE` names a
     /// file holding a usable token. Unset, unreadable or empty: off (the client hides it).
     pub feedback: Option<FeedbackConfig>,
+    /// Pre-cached match id attached to one-click demo boards (`DEMO_MATCH_ID`, demo.rs).
+    pub demo_match_id: u64,
 }
 
 /// Where feedback goes and how much of it is allowed.
@@ -263,6 +265,12 @@ impl Config {
             }
         }
         let feedback = feedback(&var)?;
+        let demo_match_id = num(&var, "DEMO_MATCH_ID", crate::demo::DEFAULT_MATCH_ID)?;
+        if !crate::matches::valid_id(&demo_match_id.to_string()) {
+            return Err(format!(
+                "DEMO_MATCH_ID {demo_match_id} is not a valid match id"
+            ));
+        }
         Ok(Config {
             addr: SocketAddr::new(host, port),
             data_dir,
@@ -281,6 +289,7 @@ impl Config {
             replay_dir,
             metrics_addr,
             feedback,
+            demo_match_id,
         })
     }
 }

@@ -3,8 +3,8 @@
 // app, a replay comes from its replay picker (`ReplayPicker.tsx`), not a file dialog.
 
 import { For, Show, createSignal, onCleanup } from "solid-js";
-import { Api, sessionUrl, shareUrl } from "../core/api";
-import { type KnownBoard, askRename, forgetBoard, knownBoards, markOpened, rememberBoard, restoreBoard } from "../core/device";
+import { Api, createDemo, sessionUrl, shareUrl } from "../core/api";
+import { type KnownBoard, askRename, askStartAt, forgetBoard, knownBoards, loadMe, markJoined, markOpened, rememberBoard, restoreBoard, saveMe } from "../core/device";
 import { Wordmark } from "../ui/Wordmark";
 import { FRESH_BOARD } from "../board/roster";
 import { openMatchBoard, validateMatchInput } from "../match/openMatch";
@@ -137,8 +137,28 @@ export function Landing() {
     if (match) markOpened(r.board, match);
     location.assign(shareUrl(location.origin, r.board, r.owner_token));
   };
+  // ---- Try the demo: personal copy of a curated board with a cached match loaded ----
+  const [demoing, setDemoing] = createSignal(false);
+  const [demoError, setDemoError] = createSignal("");
+  const tryDemo = async () => {
+    if (demoing()) return;
+    setDemoing(true);
+    setDemoError("");
+    const r = await createDemo();
+    if (left) return;
+    if ("error" in r) {
+      setDemoing(false);
+      return setDemoError(r.error);
+    }
+    const match = String(r.match_id);
+    rememberBoard({ board: r.board, token: r.owner_token, title: r.title, match, edit: true });
+    if (!loadMe()) saveMe({ name: "Guest", color: 0 });
+    markJoined(r.board);
+    askStartAt(r.board, r.t);
+    location.assign(shareUrl(location.origin, r.board, r.owner_token));
+  };
   const dragging = createDemDrop({
-    enabled: () => !opening() && !importing(),
+    enabled: () => !opening() && !importing() && !demoing(),
     onFile: dropped,
     onRefuse: fail,
     // A dropped JSON file is taken as a board file; only a board's own download is sent.
@@ -153,6 +173,20 @@ export function Landing() {
       </header>
       <main class="landing-body">
         <h1>A shared minimap for macro coaching.</h1>
+        <div class="landing-demo" data-testid="demo-cta">
+          <button class="btn accent demo-btn" type="button" data-testid="try-demo" disabled={demoing()} onClick={() => void tryDemo()}>
+            <svg class="ico demo-play" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5.5v13l11-6.5-11-6.5z" fill="currentColor" stroke="none" />
+            </svg>
+            {demoing() ? "Opening…" : "Try the demo"}
+          </button>
+          <span class="muted demo-hint">Jump into a loaded Deadlock match</span>
+        </div>
+        <Show when={demoError()}>
+          <p class="error demo-error" data-testid="demo-error">
+            {demoError()}
+          </p>
+        </Show>
         <p class="entry-label">Load a game</p>
         <form class="new-board open-match" onSubmit={openMatch} data-testid="open-match">
           <input

@@ -318,7 +318,7 @@ fn json_len(value: &impl Serialize) -> usize {
     }
 }
 
-fn random_id() -> RecordId {
+pub(crate) fn random_id() -> RecordId {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).expect("OS random number generator unavailable");
     RecordId(u128::from_le_bytes(b))

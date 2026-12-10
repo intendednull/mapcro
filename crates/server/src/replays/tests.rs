@@ -1,4 +1,4 @@
-use super::cache::trim_cache;
+use super::cache::{trim_cache, trim_cache_keeping};
 use super::state::{Jobs, NEGATIVE_FOR, SALT_PASS_S, fresh, line_place, no_replay_for};
 use super::{job_name, scope_of, settings};
 use crate::replay_queue::{Kind, Waiting};
@@ -131,4 +131,28 @@ fn the_cache_counts_a_linked_timeline_once() {
     trim_cache(dir.path(), 150);
     assert!(!dir.path().join("a.json").exists() && !dir.path().join("a2.json").exists());
     assert!(dir.path().join("b.json").exists());
+}
+
+#[test]
+fn trim_cache_keeping_protects_the_demo_timeline() {
+    let dir = tempfile::tempdir().expect("dir");
+    let now = SystemTime::now();
+    for (name, age_s) in [
+        ("demo-cdn.json", 300),
+        ("older.json", 200),
+        ("newer.json", 100),
+    ] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, vec![0u8; 100]).expect("write");
+        let t = now - Duration::from_secs(age_s);
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .and_then(|f| f.set_modified(t))
+            .expect("mtime");
+    }
+    trim_cache_keeping(dir.path(), 200, Some("demo-cdn.json"));
+    assert!(dir.path().join("demo-cdn.json").exists());
+    assert!(!dir.path().join("older.json").exists());
+    assert!(dir.path().join("newer.json").exists());
 }

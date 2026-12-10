@@ -178,6 +178,29 @@ export function takeRename(board: string): boolean {
   }
 }
 
+const START_AT = "mapcro.startAt";
+
+/** Seek a freshly opened demo board's Player to `t` seconds on its first load (tab-local, one-shot). */
+export function askStartAt(board: string, t: number) {
+  try {
+    sessionStorage.setItem(START_AT, JSON.stringify({ board, t }));
+  } catch {}
+}
+
+/** Take and clear the one-shot starting timestamp for `board`, if one was queued. */
+export function takeStartAt(board: string): number | undefined {
+  try {
+    const raw = sessionStorage.getItem(START_AT);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { board?: unknown; t?: unknown };
+    if (parsed.board !== board || typeof parsed.t !== "number" || !Number.isFinite(parsed.t) || parsed.t < 0) return undefined;
+    sessionStorage.removeItem(START_AT);
+    return parsed.t;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether this device shows a board's comments expanded (the Comments toggle). */
 export function commentsOpen(board: string): boolean {
   return read<string[]>(COMMENTS, []).includes(board);

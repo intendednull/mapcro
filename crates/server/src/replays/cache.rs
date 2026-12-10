@@ -202,7 +202,13 @@ pub(super) fn publish(dir: &FsPath, name: &str, bytes: &[u8]) -> std::io::Result
 /// Past the cache's byte cap, the least recently written timelines go. A clone's upload is a
 /// hard link to its source's (`carry_to_clone`): its bytes count once, and free only when the
 /// last name goes.
+#[cfg(test)]
 pub(super) fn trim_cache(cache: &FsPath, max: u64) {
+    trim_cache_keeping(cache, max, None);
+}
+
+/// Like [`trim_cache`], preserving `keep` (e.g. the demo match's `-cdn.json`) from eviction.
+pub(super) fn trim_cache_keeping(cache: &FsPath, max: u64, keep: Option<&str>) {
     use std::os::unix::fs::MetadataExt;
     let Ok(rd) = std::fs::read_dir(cache) else {
         return;
@@ -230,6 +236,9 @@ pub(super) fn trim_cache(cache: &FsPath, max: u64) {
     for (_, ino, len, p) in files {
         if total <= max {
             break;
+        }
+        if keep.is_some_and(|k| p.file_name().and_then(|n| n.to_str()) == Some(k)) {
+            continue;
         }
         if std::fs::remove_file(&p).is_ok() {
             let n = names.entry(ino).or_default();

@@ -17,7 +17,7 @@ import { type Handoff, takeHandoff } from "./handoff";
 import { type Playback, SPEEDS, clampT, follow, rebase, tAt } from "./clock";
 import { type Pt, worldToMap } from "../map/transform";
 import { type EventGroup, GROUPS, eventKey } from "./events";
-import { mapCratesShown, mapHealsShown, setMapCratesShown, setMapHealsShown, chooseSummary, markOpened, openedHere, playerLastSeenShown, playerNamesShown, playerVision, setPlayerLastSeenShown, setPlayerNamesShown, setPlayerVision, summaryChosen } from "../core/device";
+import { mapCratesShown, mapHealsShown, setMapCratesShown, setMapHealsShown, chooseSummary, markOpened, openedHere, playerLastSeenShown, playerNamesShown, playerVision, setPlayerLastSeenShown, setPlayerNamesShown, setPlayerVision, summaryChosen, takeStartAt } from "../core/device";
 import type { Vision } from "./vision";
 import type { PlayerVision } from "../gen/PlayerVision";
 import type { DeathRef } from "../gen/DeathRef";
@@ -1061,8 +1061,9 @@ export function createPlayerHost(
     setMatches(ms ?? []);
     // A match no longer attached is dropped with its playback, and the board opens as it would cold.
     const back = remembered?.match !== undefined && ms?.includes(Number(remembered.match)) ? remembered : undefined;
+    const at = takeStartAt(board);
     if (back?.match !== undefined && !matchId()) await open(back.match, { attach: false, back, auto: true });
-    else if (ms?.length && !matchId()) await open(String(ms[0]), { attach: false, auto: true });
+    else if (ms?.length && !matchId()) await open(String(ms[0]), { attach: false, ...(at !== undefined ? { at } : {}), auto: true });
     // The matches unknown (offline): what was remembered stays.
     if (ms) setSettled(true);
   };

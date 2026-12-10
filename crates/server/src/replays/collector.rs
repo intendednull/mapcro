@@ -1,6 +1,8 @@
 //! Background worker collector: results in, stale jobs out, fair queue ordering, and metrics.
 
-use super::cache::{age, cache_dir, exists_any, publish, read_capped, trim_cache, write_atomic};
+use super::cache::{
+    age, cache_dir, exists_any, publish, read_capped, trim_cache_keeping, write_atomic,
+};
 use super::state::{FAILED_FOR, lock, schedule};
 use super::{EXTS, root, settings};
 use crate::AppState;
@@ -22,10 +24,11 @@ pub fn spawn(app: AppState) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let demo_file = crate::demo::cache_filename(app.config.demo_match_id);
         loop {
             tick.tick().await;
-            let (root, cache) = (root.clone(), cache_dir(&app));
-            let _ = tokio::task::spawn_blocking(move || collect(&root, &cache)).await;
+            let (root, cache, keep) = (root.clone(), cache_dir(&app), demo_file.clone());
+            let _ = tokio::task::spawn_blocking(move || collect(&root, &cache, &keep)).await;
         }
     });
 }
@@ -109,7 +112,7 @@ fn ingest(r: &mapcro_replay::JobStats) {
     }
 }
 
-fn collect(root: &FsPath, cache: &FsPath) {
+fn collect(root: &FsPath, cache: &FsPath, keep: &str) {
     let s = settings();
     let fail = |job: &str, why: &'static str| {
         lock().failed.insert(job.to_owned(), (why, Instant::now()));
@@ -288,7 +291,7 @@ fn collect(root: &FsPath, cache: &FsPath) {
     }
     lock().failed.retain(|_, (_, at)| at.elapsed() < FAILED_FOR);
     order(root);
-    trim_cache(cache, s.max_cache_bytes);
+    trim_cache_keeping(cache, s.max_cache_bytes, Some(keep));
 }
 
 /// The queue as it stands: note what's parsing and since when, put the queued files in the fair
